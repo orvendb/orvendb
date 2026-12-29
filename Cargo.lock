@@ -151,6 +151,7 @@ version = "0.1.0-dev.0"
 name = "orven-storage"
 version = "0.1.0-dev.0"
 dependencies = [
+ "getrandom",
  "orven-core",
  "private-fs",
 ]

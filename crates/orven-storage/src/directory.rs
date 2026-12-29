@@ -9,6 +9,7 @@ use crate::StorageConfig;
 
 pub struct NewDataDirectory {
     pub(crate) root: PrivateDir,
+    pub(crate) parent: PrivateDir,
 }
 
 impl NewDataDirectory {
@@ -23,7 +24,7 @@ impl NewDataDirectory {
             }
             error => DirectoryError::Filesystem(error),
         })?;
-        Ok(Self { root })
+        Ok(Self { root, parent })
     }
 
     pub fn is_empty(&self) -> Result<bool, DirectoryError> {
@@ -45,6 +46,12 @@ pub enum DirectoryError {
     AlreadyExists,
     Parent(private_fs::Error),
     Filesystem(private_fs::Error),
+    NotEmpty,
+    Unowned,
+    InvalidOwnershipMarker,
+    Publication(private_fs::Error),
+    Io(io::Error),
+    Random(getrandom::Error),
 }
 
 impl DirectoryError {
@@ -52,7 +59,18 @@ impl DirectoryError {
         match self {
             Self::InvalidLocation => ErrorKind::InvalidInput,
             Self::AlreadyExists => ErrorKind::Conflict,
-            Self::Parent(error) | Self::Filesystem(error) => filesystem_error_kind(error),
+            Self::NotEmpty => ErrorKind::Conflict,
+            Self::Unowned => ErrorKind::InvalidInput,
+            Self::InvalidOwnershipMarker => ErrorKind::Corruption,
+            Self::Random(_) => ErrorKind::Io,
+            Self::Io(error) => match error.kind() {
+                io::ErrorKind::PermissionDenied => ErrorKind::PermissionDenied,
+                io::ErrorKind::Unsupported => ErrorKind::Unsupported,
+                _ => ErrorKind::Io,
+            },
+            Self::Parent(error) | Self::Filesystem(error) | Self::Publication(error) => {
+                filesystem_error_kind(error)
+            }
         }
     }
 }
@@ -88,6 +106,18 @@ impl fmt::Display for DirectoryError {
                 "storage parent must already exist and be private to the current user"
             }
             Self::Filesystem(_) => "private storage directory operation failed",
+            Self::NotEmpty => {
+                "new storage directory contains unexpected entries; initialization refused"
+            }
+            Self::Unowned => {
+                "storage directory has no ownership marker; existing directories are not adopted"
+            }
+            Self::InvalidOwnershipMarker => "storage ownership marker is invalid or unsupported",
+            Self::Publication(_) => {
+                "storage ownership publication failed; inspect the directory before retrying"
+            }
+            Self::Io(_) => "storage control file operation failed",
+            Self::Random(_) => "could not obtain operating-system randomness for store identity",
         })
     }
 }
@@ -104,7 +134,9 @@ impl fmt::Debug for DirectoryError {
 impl StdError for DirectoryError {
     fn source(&self) -> Option<&(dyn StdError + 'static)> {
         match self {
-            Self::Parent(error) | Self::Filesystem(error) => Some(error),
+            Self::Parent(error) | Self::Filesystem(error) | Self::Publication(error) => Some(error),
+            Self::Io(error) => Some(error),
+            Self::Random(error) => Some(error),
             _ => None,
         }
     }
