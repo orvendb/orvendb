@@ -3,11 +3,11 @@ use std::fmt;
 use std::io::Read;
 use std::num::NonZeroU16;
 
-use orven_core::format::FormatVersion;
+use orven_core::format::{FormatError, FormatSupport, FormatVersion};
 use orven_core::identifier::StoreId;
 use orven_core::{Error, ErrorKind};
 
-use crate::PageSizeCandidate;
+use crate::{PageSizeCandidate, StorageConfig};
 
 pub const MANIFEST_FILE: &str = "manifest";
 pub const MANIFEST_BYTES: usize = 164;
@@ -49,6 +49,24 @@ impl Manifest {
 
     pub fn store_id(&self) -> &StoreId {
         &self.store_id
+    }
+
+    pub fn check_compatibility(&self, config: &StorageConfig) -> Result<(), ManifestError> {
+        FormatSupport {
+            major: NonZeroU16::MIN,
+            maximum_minor: 0,
+        }
+        .check(self.version)
+        .map_err(ManifestError::UnsupportedVersion)?;
+        if self.required_features != 0 {
+            return Err(ManifestError::UnsupportedFeatures);
+        }
+        PageSizeCandidate::try_from(u64::from(self.page_size_bytes))
+            .map_err(|_| ManifestError::UnsupportedPageSize)?;
+        if u64::from(self.page_size_bytes) != config.page_size_candidate().bytes() {
+            return Err(ManifestError::PageSizeMismatch);
+        }
+        Ok(())
     }
 
     pub fn encode(&self) -> [u8; MANIFEST_BYTES] {
@@ -134,12 +152,20 @@ pub enum ManifestError {
     ChecksumMismatch,
     StoreIdentityMismatch,
     ChangedDuringOpen,
+    UnsupportedVersion(FormatError),
+    UnsupportedFeatures,
+    UnsupportedPageSize,
+    PageSizeMismatch,
 }
 
 impl ManifestError {
     pub fn kind(self) -> ErrorKind {
         match self {
             Self::ChangedDuringOpen => ErrorKind::Conflict,
+            Self::UnsupportedVersion(_) | Self::UnsupportedFeatures | Self::UnsupportedPageSize => {
+                ErrorKind::Unsupported
+            }
+            Self::PageSizeMismatch => ErrorKind::InvalidInput,
             _ => ErrorKind::Corruption,
         }
     }
@@ -154,11 +180,24 @@ impl fmt::Display for ManifestError {
             Self::ChecksumMismatch => "storage manifest checksum does not match",
             Self::StoreIdentityMismatch => "storage manifest and ownership identities differ",
             Self::ChangedDuringOpen => "storage manifest changed after opening",
+            Self::UnsupportedVersion(error) => return fmt::Display::fmt(error, formatter),
+            Self::UnsupportedFeatures => {
+                "storage manifest requires unsupported file-format features"
+            }
+            Self::UnsupportedPageSize => "storage manifest page size is unsupported",
+            Self::PageSizeMismatch => "configured page size differs from the storage manifest",
         })
     }
 }
 
-impl StdError for ManifestError {}
+impl StdError for ManifestError {
+    fn source(&self) -> Option<&(dyn StdError + 'static)> {
+        match self {
+            Self::UnsupportedVersion(error) => Some(error),
+            _ => None,
+        }
+    }
+}
 
 impl From<ManifestError> for Error {
     fn from(source: ManifestError) -> Self {

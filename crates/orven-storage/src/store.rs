@@ -29,6 +29,9 @@ impl ReadOnlyStorage {
                 .map_err(missing_manifest)?,
         )?;
         verify_identity(&manifest, directory.store_id())?;
+        manifest
+            .check_compatibility(config)
+            .map_err(DirectoryError::Manifest)?;
         directory.verify()?;
         Ok(Self {
             directory,
@@ -68,8 +71,14 @@ impl WritableStorage {
     pub fn open(config: &StorageConfig) -> Result<Self, DirectoryError> {
         let directory = OwnedDataDirectory::open(config)?;
         let manifest = read_owned_manifest(&directory)?;
+        manifest
+            .check_compatibility(config)
+            .map_err(DirectoryError::Manifest)?;
         let writer = directory.try_writer()?;
         let locked_manifest = read_owned_manifest(writer.directory())?;
+        locked_manifest
+            .check_compatibility(config)
+            .map_err(DirectoryError::Manifest)?;
         if locked_manifest != manifest {
             return Err(DirectoryError::Manifest(ManifestError::ChangedDuringOpen));
         }
