@@ -3,11 +3,12 @@ use std::io::{self, Read, Write};
 use std::path::Path;
 
 use orven_core::identifier::StoreId;
-use private_fs::{Durability, PrivateDir, Publication};
+use private_fs::{Durability, FileAccess, OpenOptions, PrivateDir, PrivateFile, Publication};
 
 use crate::{
-    DirectoryError, MANIFEST_BYTES, MANIFEST_FILE, Manifest, ManifestError, NewDataDirectory,
-    OwnedDataDirectory, ReadOnlyDataDirectory, ReadOnlyFile, StorageConfig, WriterGuard,
+    CloseError, DirectoryError, MANIFEST_BYTES, MANIFEST_FILE, Manifest, ManifestError,
+    NewDataDirectory, OwnedDataDirectory, ReadOnlyDataDirectory, ReadOnlyFile, StorageConfig,
+    WriterGuard,
 };
 
 pub struct ReadOnlyStorage {
@@ -15,8 +16,10 @@ pub struct ReadOnlyStorage {
     manifest: Manifest,
 }
 
+#[must_use = "call close to report storage flush and writer-release failures"]
 pub struct WritableStorage {
-    pub(crate) writer: WriterGuard,
+    manifest_file: PrivateFile,
+    writer: WriterGuard,
     manifest: Manifest,
 }
 
@@ -46,6 +49,10 @@ impl ReadOnlyStorage {
     pub fn open_file(&self, name: impl AsRef<Path>) -> Result<ReadOnlyFile<'_>, DirectoryError> {
         self.directory.open_file(name)
     }
+
+    pub fn close(self) -> Result<(), DirectoryError> {
+        self.directory.verify()
+    }
 }
 
 impl WritableStorage {
@@ -65,7 +72,7 @@ impl WritableStorage {
             .map_err(DirectoryError::Io)?;
         publication.commit().map_err(DirectoryError::Publication)?;
         writer.verify()?;
-        Ok(Self { writer, manifest })
+        Self::retain_manifest(writer, manifest)
     }
 
     pub fn open(config: &StorageConfig) -> Result<Self, DirectoryError> {
@@ -83,7 +90,7 @@ impl WritableStorage {
             return Err(DirectoryError::Manifest(ManifestError::ChangedDuringOpen));
         }
         writer.verify()?;
-        Ok(Self { writer, manifest })
+        Self::retain_manifest(writer, manifest)
     }
 
     pub fn manifest(&self) -> &Manifest {
@@ -91,11 +98,66 @@ impl WritableStorage {
     }
 
     pub fn verify(&self) -> Result<(), DirectoryError> {
+        self.manifest_file
+            .verify()
+            .map_err(DirectoryError::Filesystem)?;
         self.writer.verify()?;
         if read_owned_manifest(self.writer.directory())? != self.manifest {
             return Err(DirectoryError::Manifest(ManifestError::ChangedDuringOpen));
         }
         Ok(())
+    }
+
+    pub fn close(self) -> Result<(), CloseError> {
+        let verification = self.verify().err();
+        let manifest_flush = self
+            .manifest_file
+            .sync_all()
+            .map_err(DirectoryError::Filesystem)
+            .err();
+        let directory_flush = self
+            .writer
+            .directory()
+            .root
+            .sync_all()
+            .map_err(DirectoryError::Filesystem)
+            .err();
+        let Self {
+            manifest_file,
+            writer,
+            ..
+        } = self;
+        drop(manifest_file);
+        let writer_release = writer.release().map(drop).err();
+        CloseError::finish(
+            verification,
+            manifest_flush,
+            directory_flush,
+            writer_release,
+        )
+    }
+
+    fn retain_manifest(writer: WriterGuard, manifest: Manifest) -> Result<Self, DirectoryError> {
+        let mut manifest_file = writer
+            .directory()
+            .root
+            .open_file_with(
+                MANIFEST_FILE,
+                OpenOptions {
+                    access: FileAccess::ReadWrite,
+                    ..OpenOptions::default()
+                },
+            )
+            .map_err(DirectoryError::Filesystem)?;
+        if read_manifest(&mut manifest_file)? != manifest {
+            return Err(DirectoryError::Manifest(ManifestError::ChangedDuringOpen));
+        }
+        writer.verify()?;
+        Ok(Self {
+            manifest_file,
+            writer,
+            manifest,
+        })
     }
 }
 
