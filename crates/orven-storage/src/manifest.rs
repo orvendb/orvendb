@@ -1,0 +1,152 @@
+use std::error::Error as StdError;
+use std::fmt;
+use std::io::Read;
+use std::num::NonZeroU16;
+
+use orven_core::format::FormatVersion;
+use orven_core::identifier::StoreId;
+use orven_core::{Error, ErrorKind};
+
+use crate::PageSizeCandidate;
+
+pub const MANIFEST_FILE: &str = "manifest";
+pub const MANIFEST_BYTES: usize = 160;
+const MAGIC: &[u8; 8] = b"ORVENDB\0";
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Manifest {
+    version: FormatVersion,
+    page_size_bytes: u32,
+    required_features: u64,
+    store_id: StoreId,
+}
+
+impl Manifest {
+    pub fn new(page_size: PageSizeCandidate, store_id: StoreId) -> Self {
+        Self {
+            version: FormatVersion {
+                major: NonZeroU16::MIN,
+                minor: 0,
+            },
+            page_size_bytes: page_size.bytes() as u32,
+            required_features: 0,
+            store_id,
+        }
+    }
+
+    pub fn version(&self) -> FormatVersion {
+        self.version
+    }
+
+    pub fn page_size_bytes(&self) -> u32 {
+        self.page_size_bytes
+    }
+
+    pub fn required_features(&self) -> u64 {
+        self.required_features
+    }
+
+    pub fn store_id(&self) -> &StoreId {
+        &self.store_id
+    }
+
+    pub fn encode(&self) -> [u8; MANIFEST_BYTES] {
+        let major = self.version.major.get().to_le_bytes();
+        let minor = self.version.minor.to_le_bytes();
+        let page_size = self.page_size_bytes.to_le_bytes();
+        let features = self.required_features.to_le_bytes();
+        let identity_length = (self.store_id.as_str().len() as u16).to_le_bytes();
+        let fields: [&[u8]; 8] = [
+            MAGIC,
+            &major,
+            &minor,
+            &page_size,
+            &features,
+            &identity_length,
+            &[0; 6],
+            self.store_id.as_str().as_bytes(),
+        ];
+        let mut bytes = [0; MANIFEST_BYTES];
+        for (destination, source) in bytes.iter_mut().zip(fields.into_iter().flatten()) {
+            *destination = *source;
+        }
+        bytes
+    }
+
+    pub fn decode(bytes: &[u8]) -> Result<Self, ManifestError> {
+        if bytes.len() != MANIFEST_BYTES {
+            return Err(ManifestError::InvalidLength);
+        }
+        let mut input = bytes;
+        if &read_field::<8>(&mut input)? != MAGIC {
+            return Err(ManifestError::InvalidMagic);
+        }
+        let major = NonZeroU16::new(u16::from_le_bytes(read_field(&mut input)?))
+            .ok_or(ManifestError::InvalidEncoding)?;
+        let minor = u16::from_le_bytes(read_field(&mut input)?);
+        let page_size_bytes = u32::from_le_bytes(read_field(&mut input)?);
+        let required_features = u64::from_le_bytes(read_field(&mut input)?);
+        let identity_length = usize::from(u16::from_le_bytes(read_field(&mut input)?));
+        if read_field::<6>(&mut input)? != [0; 6] {
+            return Err(ManifestError::InvalidEncoding);
+        }
+        let identity = input
+            .get(..identity_length)
+            .ok_or(ManifestError::InvalidEncoding)?;
+        let padding = input
+            .get(identity_length..)
+            .ok_or(ManifestError::InvalidEncoding)?;
+        if padding.iter().any(|byte| *byte != 0) {
+            return Err(ManifestError::InvalidEncoding);
+        }
+        let store_id = std::str::from_utf8(identity)
+            .map_err(|_| ManifestError::InvalidEncoding)?
+            .parse()
+            .map_err(|_| ManifestError::InvalidEncoding)?;
+        Ok(Self {
+            version: FormatVersion { major, minor },
+            page_size_bytes,
+            required_features,
+            store_id,
+        })
+    }
+}
+
+fn read_field<const N: usize>(input: &mut &[u8]) -> Result<[u8; N], ManifestError> {
+    let mut bytes = [0; N];
+    input
+        .read_exact(&mut bytes)
+        .map_err(|_| ManifestError::InvalidLength)?;
+    Ok(bytes)
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ManifestError {
+    InvalidLength,
+    InvalidMagic,
+    InvalidEncoding,
+}
+
+impl ManifestError {
+    pub fn kind(self) -> ErrorKind {
+        ErrorKind::Corruption
+    }
+}
+
+impl fmt::Display for ManifestError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str(match self {
+            Self::InvalidLength => "storage manifest length is invalid",
+            Self::InvalidMagic => "storage manifest signature is invalid",
+            Self::InvalidEncoding => "storage manifest encoding is invalid",
+        })
+    }
+}
+
+impl StdError for ManifestError {}
+
+impl From<ManifestError> for Error {
+    fn from(source: ManifestError) -> Self {
+        Self::with_source(source.kind(), source)
+    }
+}
