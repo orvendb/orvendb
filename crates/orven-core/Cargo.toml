@@ -1,6 +1,6 @@
 [package]
 name = "orven-core"
-description = "Core identifiers, revisions, and recoverable errors for OrvenDB"
+description = "Semantic contracts and core types for OrvenDB"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

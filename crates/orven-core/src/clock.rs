@@ -15,6 +15,9 @@ impl Timestamp {
     }
 
     pub fn checked_add(self, duration: Duration) -> Result<Self> {
+        if !duration.subsec_nanos().is_multiple_of(1_000) {
+            return Err(Error::new(ErrorKind::InvalidInput));
+        }
         let delta =
             i64::try_from(duration.as_micros()).map_err(|_| Error::new(ErrorKind::InvalidInput))?;
         self.0
