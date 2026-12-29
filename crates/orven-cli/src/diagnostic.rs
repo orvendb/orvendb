@@ -16,8 +16,8 @@ pub enum CliError {
 impl CliError {
     pub const fn kind(&self) -> ErrorKind {
         match self {
-            Self::Configuration(ConfigError::Read(_)) | Self::Output => ErrorKind::Io,
-            Self::Configuration(_) => ErrorKind::InvalidInput,
+            Self::Output => ErrorKind::Io,
+            Self::Configuration(error) => error.kind(),
             Self::LicenseInventory(_) => ErrorKind::Io,
         }
     }

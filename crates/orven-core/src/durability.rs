@@ -1,5 +1,6 @@
 use std::error::Error as StdError;
 use std::fmt;
+use std::str::FromStr;
 
 use crate::{Error, ErrorKind};
 
@@ -8,6 +9,52 @@ pub enum DurabilityMode {
     Synchronous,
     Asynchronous,
     Ephemeral,
+}
+
+impl DurabilityMode {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Synchronous => "synchronous",
+            Self::Asynchronous => "asynchronous",
+            Self::Ephemeral => "ephemeral",
+        }
+    }
+}
+
+impl FromStr for DurabilityMode {
+    type Err = InvalidDurabilityMode;
+
+    fn from_str(value: &str) -> Result<Self, Self::Err> {
+        match value {
+            "synchronous" => Ok(Self::Synchronous),
+            "asynchronous" => Ok(Self::Asynchronous),
+            "ephemeral" => Ok(Self::Ephemeral),
+            _ => Err(InvalidDurabilityMode),
+        }
+    }
+}
+
+impl fmt::Display for DurabilityMode {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str(self.as_str())
+    }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct InvalidDurabilityMode;
+
+impl fmt::Display for InvalidDurabilityMode {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str("invalid durability mode")
+    }
+}
+
+impl StdError for InvalidDurabilityMode {}
+
+impl From<InvalidDurabilityMode> for Error {
+    fn from(source: InvalidDurabilityMode) -> Self {
+        Self::with_source(ErrorKind::InvalidInput, source)
+    }
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

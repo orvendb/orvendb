@@ -73,9 +73,15 @@ fn run(cli: Cli) -> Result<Value, CliError> {
             config.apply_environment(std::env::vars_os())?;
             let config = config.validate()?;
             let limits = config.budget_limits();
+            let storage = config.storage_config();
             Ok(json!({
                 "valid": true,
                 "request_timeout_ms": config.request_timeout().as_millis(),
+                "storage": {
+                    "page_size_candidate_bytes": storage.page_size_candidate().bytes(),
+                    "page_cache_bytes": storage.cache_budget_bytes(),
+                    "requested_durability": storage.durability().as_str()
+                },
                 "budgets": {
                     "storage_bytes": limits.storage_bytes,
                     "memory_bytes": limits.memory_bytes,

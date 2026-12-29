@@ -92,6 +92,7 @@ version = "0.1.0-dev.0"
 dependencies = [
  "clap",
  "orven-core",
+ "orven-storage",
  "serde",
  "serde_json",
  "toml",
@@ -100,6 +101,13 @@ dependencies = [
 [[package]]
 name = "orven-core"
 version = "0.1.0-dev.0"
+
+[[package]]
+name = "orven-storage"
+version = "0.1.0-dev.0"
+dependencies = [
+ "orven-core",
+]
 
 [[package]]
 name = "proc-macro2"

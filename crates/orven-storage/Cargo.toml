@@ -1,0 +1,15 @@
+[package]
+name = "orven-storage"
+description = "Validated storage configuration for OrvenDB"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+orven-core.workspace = true
+
+[lints]
+workspace = true
