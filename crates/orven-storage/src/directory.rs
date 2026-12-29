@@ -1,0 +1,117 @@
+use std::error::Error as StdError;
+use std::fmt;
+use std::io;
+
+use orven_core::{Error, ErrorKind};
+use private_fs::PrivateDir;
+
+use crate::StorageConfig;
+
+pub struct NewDataDirectory {
+    pub(crate) root: PrivateDir,
+}
+
+impl NewDataDirectory {
+    pub fn create(config: &StorageConfig) -> Result<Self, DirectoryError> {
+        let path = config.directory();
+        let parent = path.parent().ok_or(DirectoryError::InvalidLocation)?;
+        let name = path.file_name().ok_or(DirectoryError::InvalidLocation)?;
+        let parent = PrivateDir::open(parent).map_err(DirectoryError::Parent)?;
+        let root = parent.create_dir(name).map_err(|error| match error {
+            private_fs::Error::Io(error) if error.kind() == io::ErrorKind::AlreadyExists => {
+                DirectoryError::AlreadyExists
+            }
+            error => DirectoryError::Filesystem(error),
+        })?;
+        Ok(Self { root })
+    }
+
+    pub fn is_empty(&self) -> Result<bool, DirectoryError> {
+        self.root
+            .entries()
+            .map(|entries| entries.is_empty())
+            .map_err(DirectoryError::Filesystem)
+    }
+}
+
+impl fmt::Debug for NewDataDirectory {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str("NewDataDirectory { .. }")
+    }
+}
+
+pub enum DirectoryError {
+    InvalidLocation,
+    AlreadyExists,
+    Parent(private_fs::Error),
+    Filesystem(private_fs::Error),
+}
+
+impl DirectoryError {
+    pub fn kind(&self) -> ErrorKind {
+        match self {
+            Self::InvalidLocation => ErrorKind::InvalidInput,
+            Self::AlreadyExists => ErrorKind::Conflict,
+            Self::Parent(error) | Self::Filesystem(error) => filesystem_error_kind(error),
+        }
+    }
+}
+
+fn filesystem_error_kind(error: &private_fs::Error) -> ErrorKind {
+    match error {
+        private_fs::Error::Io(error) => match error.kind() {
+            io::ErrorKind::NotFound => ErrorKind::NotFound,
+            io::ErrorKind::AlreadyExists | io::ErrorKind::WouldBlock => ErrorKind::Conflict,
+            io::ErrorKind::PermissionDenied => ErrorKind::PermissionDenied,
+            io::ErrorKind::Unsupported => ErrorKind::Unsupported,
+            _ => ErrorKind::Io,
+        },
+        private_fs::Error::UnsupportedPolicy { .. }
+        | private_fs::Error::UnsupportedFilesystem { .. } => ErrorKind::Unsupported,
+        private_fs::Error::InvalidRelativePath => ErrorKind::InvalidInput,
+        private_fs::Error::IdentityChanged => ErrorKind::Conflict,
+        private_fs::Error::AtomicCommit { source, .. }
+        | private_fs::Error::Removal { source, .. } => filesystem_error_kind(source),
+        private_fs::Error::WriterFailed => ErrorKind::Io,
+        _ => ErrorKind::PermissionDenied,
+    }
+}
+
+impl fmt::Display for DirectoryError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str(match self {
+            Self::InvalidLocation => "invalid storage directory location",
+            Self::AlreadyExists => {
+                "storage directory already exists; existing directories are not adopted"
+            }
+            Self::Parent(_) => {
+                "storage parent must already exist and be private to the current user"
+            }
+            Self::Filesystem(_) => "private storage directory operation failed",
+        })
+    }
+}
+
+impl fmt::Debug for DirectoryError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("DirectoryError")
+            .field("kind", &self.kind())
+            .finish_non_exhaustive()
+    }
+}
+
+impl StdError for DirectoryError {
+    fn source(&self) -> Option<&(dyn StdError + 'static)> {
+        match self {
+            Self::Parent(error) | Self::Filesystem(error) => Some(error),
+            _ => None,
+        }
+    }
+}
+
+impl From<DirectoryError> for Error {
+    fn from(source: DirectoryError) -> Self {
+        Self::with_source(source.kind(), source)
+    }
+}
