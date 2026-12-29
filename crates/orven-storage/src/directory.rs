@@ -52,13 +52,14 @@ pub enum DirectoryError {
     Publication(private_fs::Error),
     Io(io::Error),
     Random(getrandom::Error),
+    WriterBusy,
 }
 
 impl DirectoryError {
     pub fn kind(&self) -> ErrorKind {
         match self {
             Self::InvalidLocation => ErrorKind::InvalidInput,
-            Self::AlreadyExists => ErrorKind::Conflict,
+            Self::AlreadyExists | Self::WriterBusy => ErrorKind::Conflict,
             Self::NotEmpty => ErrorKind::Conflict,
             Self::Unowned => ErrorKind::InvalidInput,
             Self::InvalidOwnershipMarker => ErrorKind::Corruption,
@@ -118,6 +119,9 @@ impl fmt::Display for DirectoryError {
             }
             Self::Io(_) => "storage control file operation failed",
             Self::Random(_) => "could not obtain operating-system randomness for store identity",
+            Self::WriterBusy => {
+                "storage directory already has an active writer; stop the other writer and retry"
+            }
         })
     }
 }
