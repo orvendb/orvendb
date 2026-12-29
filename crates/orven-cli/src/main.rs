@@ -1,0 +1,144 @@
+use std::io::{self, Write};
+use std::path::PathBuf;
+use std::process::ExitCode;
+
+use clap::{Parser, Subcommand};
+use orven_cli::config::Config;
+use orven_cli::diagnostic::CliError;
+use orven_cli::license::license_inventory;
+use orven_cli::provenance::build_provenance;
+use orven_core::ErrorKind;
+use orven_core::capability::{CapabilityStatus, compiled_capabilities};
+use orven_core::storage_candidate::StorageCandidateCapabilities;
+use serde_json::{Value, json};
+
+#[derive(Parser)]
+#[command(
+    name = "orvendb",
+    version,
+    about = "OrvenDB foundation and configuration tools"
+)]
+struct Cli {
+    #[command(subcommand)]
+    command: Option<Command>,
+}
+
+#[derive(Subcommand)]
+enum Command {
+    Version,
+    Capabilities,
+    Config {
+        #[command(subcommand)]
+        command: ConfigCommand,
+    },
+    Licenses {
+        #[arg(long, default_value = "Cargo.toml")]
+        manifest_path: PathBuf,
+    },
+    StorageRequirements,
+}
+
+#[derive(Subcommand)]
+enum ConfigCommand {
+    Check {
+        #[arg(long)]
+        file: Option<PathBuf>,
+    },
+}
+
+fn run(cli: Cli) -> Result<Value, CliError> {
+    match cli.command.unwrap_or(Command::Version) {
+        Command::Version => serde_json::to_value(build_provenance()).map_err(|_| CliError::Output),
+        Command::Capabilities => {
+            let capabilities = compiled_capabilities();
+            let storage_available = capabilities.iter().any(|capability| {
+                capability.name == "document_storage"
+                    && capability.status == CapabilityStatus::Available
+            });
+            Ok(json!({
+                "release_channel": "development",
+                "database_operations_available": storage_available,
+                "core": capabilities.iter().map(|capability| json!({ "name": capability.name, "status": capability.status.as_str() })).collect::<Vec<_>>(),
+                "tools": ["version", "config_check", "license_inventory", "storage_requirements"]
+            }))
+        }
+        Command::Config {
+            command: ConfigCommand::Check { file },
+        } => {
+            let mut config = match file {
+                Some(path) if path.as_os_str() == "-" => Config::read(io::stdin().lock())?,
+                Some(path) => Config::from_path(&path)?,
+                None => Config::default(),
+            };
+            config.apply_environment(std::env::vars_os())?;
+            let config = config.validate()?;
+            let limits = config.budget_limits();
+            Ok(json!({
+                "valid": true,
+                "request_timeout_ms": config.request_timeout().as_millis(),
+                "budgets": {
+                    "storage_bytes": limits.storage_bytes,
+                    "memory_bytes": limits.memory_bytes,
+                    "execution_units": limits.execution_units,
+                    "branches": limits.branches,
+                    "transactions": limits.transactions
+                }
+            }))
+        }
+        Command::Licenses { manifest_path } => {
+            serde_json::to_value(license_inventory(&manifest_path)?).map_err(|_| CliError::Output)
+        }
+        Command::StorageRequirements => {
+            let unmet = StorageCandidateCapabilities::unverified().unmet_requirements();
+            Ok(json!({
+                "candidate_selected": false,
+                "requirements": unmet.into_iter().map(|requirement| json!({"requirement": format!("{requirement:?}"), "evidence": "unverified"})).collect::<Vec<_>>()
+            }))
+        }
+    }
+}
+
+fn main() -> ExitCode {
+    let cli = match Cli::try_parse() {
+        Ok(cli) => cli,
+        Err(error) => {
+            if matches!(
+                error.kind(),
+                clap::error::ErrorKind::DisplayHelp | clap::error::ErrorKind::DisplayVersion
+            ) {
+                return if error.print().is_ok() {
+                    ExitCode::SUCCESS
+                } else {
+                    ExitCode::FAILURE
+                };
+            }
+            if writeln!(
+                io::stderr().lock(),
+                "invalid_input: invalid command-line arguments; use --help"
+            )
+            .is_err()
+            {
+                return ExitCode::FAILURE;
+            }
+            return ExitCode::from(2);
+        }
+    };
+    let result = run(cli).and_then(|output| {
+        let mut stdout = io::stdout().lock();
+        serde_json::to_writer_pretty(&mut stdout, &output).map_err(|_| CliError::Output)?;
+        writeln!(stdout).map_err(|_| CliError::Output)
+    });
+    match result {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            if writeln!(io::stderr().lock(), "{}: {error}", error.kind().code()).is_err() {
+                return ExitCode::FAILURE;
+            }
+            if error.kind() == ErrorKind::InvalidInput {
+                ExitCode::from(2)
+            } else {
+                ExitCode::FAILURE
+            }
+        }
+    }
+}

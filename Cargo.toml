@@ -1,0 +1,33 @@
+[workspace]
+members = ["crates/orven-core", "crates/orven-cli"]
+default-members = ["crates/orven-cli"]
+resolver = "3"
+
+[workspace.package]
+version = "0.1.0-dev.0"
+edition = "2024"
+rust-version = "1.95"
+license = "Apache-2.0"
+repository = "https://github.com/orvendb/orvendb"
+publish = false
+
+[workspace.dependencies]
+orven-core = { path = "crates/orven-core", version = "=0.1.0-dev.0" }
+clap = { version = "=4.6.10", default-features = false, features = ["derive", "std", "help", "usage", "error-context"] }
+serde = { version = "=1.0.230", features = ["derive"] }
+serde_json = "=1.0.157"
+toml = { version = "=1.2.3", default-features = false, features = ["parse", "serde", "std"] }
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+unused_must_use = "deny"
+
+[workspace.lints.clippy]
+dbg_macro = "deny"
+expect_used = "deny"
+indexing_slicing = "deny"
+panic = "deny"
+todo = "deny"
+unimplemented = "deny"
+unreachable = "deny"
+unwrap_used = "deny"
