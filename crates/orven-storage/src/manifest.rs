@@ -10,7 +10,8 @@ use orven_core::{Error, ErrorKind};
 use crate::PageSizeCandidate;
 
 pub const MANIFEST_FILE: &str = "manifest";
-pub const MANIFEST_BYTES: usize = 160;
+pub const MANIFEST_BYTES: usize = 164;
+const PAYLOAD_BYTES: usize = 160;
 const MAGIC: &[u8; 8] = b"ORVENDB\0";
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -70,6 +71,8 @@ impl Manifest {
         for (destination, source) in bytes.iter_mut().zip(fields.into_iter().flatten()) {
             *destination = *source;
         }
+        let (payload, checksum) = bytes.split_at_mut(PAYLOAD_BYTES);
+        checksum.copy_from_slice(&crc32fast::hash(payload).to_le_bytes());
         bytes
     }
 
@@ -77,7 +80,10 @@ impl Manifest {
         if bytes.len() != MANIFEST_BYTES {
             return Err(ManifestError::InvalidLength);
         }
-        let mut input = bytes;
+        let (mut input, mut checksum) = bytes.split_at(PAYLOAD_BYTES);
+        if crc32fast::hash(input) != u32::from_le_bytes(read_field(&mut checksum)?) {
+            return Err(ManifestError::ChecksumMismatch);
+        }
         if &read_field::<8>(&mut input)? != MAGIC {
             return Err(ManifestError::InvalidMagic);
         }
@@ -125,6 +131,7 @@ pub enum ManifestError {
     InvalidLength,
     InvalidMagic,
     InvalidEncoding,
+    ChecksumMismatch,
 }
 
 impl ManifestError {
@@ -139,6 +146,7 @@ impl fmt::Display for ManifestError {
             Self::InvalidLength => "storage manifest length is invalid",
             Self::InvalidMagic => "storage manifest signature is invalid",
             Self::InvalidEncoding => "storage manifest encoding is invalid",
+            Self::ChecksumMismatch => "storage manifest checksum does not match",
         })
     }
 }

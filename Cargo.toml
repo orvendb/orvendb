@@ -16,6 +16,7 @@ orven-core = { path = "crates/orven-core", version = "=0.1.0-dev.0" }
 orven-storage = { path = "crates/orven-storage", version = "=0.1.0-dev.0" }
 private-fs = "=0.2.2"
 getrandom = "=0.4.4"
+crc32fast = "=1.5.0"
 clap = { version = "=4.6.10", default-features = false, features = ["derive", "std", "help", "usage", "error-context"] }
 serde = { version = "=1.0.230", features = ["derive"] }
 serde_json = "=1.0.157"
