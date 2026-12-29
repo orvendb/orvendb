@@ -58,17 +58,8 @@ The intended workflow is **Fork, Explore, Evaluate, Validate, Commit**.
 
 OrvenDB is designed as a standalone database engine, not as a layer requiring PostgreSQL, MongoDB, Redis, or an external AI service.
 
-| Component | Design |
-|-----------|--------|
-| Core | Rust and a Cargo workspace |
-| Storage | Persistent copy-on-write pages and versioned branch roots, storage architecture subject to validation |
-| Transactions | MVCC snapshots, conflict detection, and atomic commits |
-| Query engine | OrvenQL, SQL-inspired query language, and structured SDK queries |
-| Lifecycle engine | Validity, dependencies, state machines, and temporal history |
-| Speculative engine | Writable branches, shared execution, comparison, and guarded promotion |
-| Server | HTTP API with real-time streaming |
-| Developer tools | CLI, TypeScript/JavaScript, Python and Rust SDKs, and OrvenDB Console |
-| Deployment | Docker-based self-hosting |
+<img width="1920" height="1080" alt="OrvenDB-Architecture" src="https://github.com/user-attachments/assets/2cd6f370-6da6-4cfc-bc9c-df2ed0346e16" />
+
 
 The database core is intended to operate without an LLM, GPU, or paid inference API. Applications provide their own models, embeddings, business objectives, and candidate-generation logic.
 
