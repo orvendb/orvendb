@@ -1,0 +1,65 @@
+{
+  "schema_version": 1,
+  "product": "Mavibase",
+  "status": "legacy",
+  "repository": "https://github.com/orvendb/orvendb",
+  "main_cutoff": "da22b2565ec9731fc3bd1dc446f66039a665d362",
+  "main_archive_tag": "legacy/mavibase-main",
+  "license": {
+    "spdx_id": "Apache-2.0",
+    "path": "LICENCE",
+    "sha256": "db90b0836aa1b65cc5075e0a33742009c79a91df36a7961b1e5256b28be53e8c",
+    "copyright": "Copyright 2026 Eightve Technology Ltd."
+  },
+  "branch_heads": {
+    "refs/heads/feat/backup-provisioning-foundation": {
+      "commit": "36bda9939fafc932ed8bd1507ed4893ead3e9ed1",
+      "archive_tag": "legacy/mavibase-feat-backup-provisioning-foundation"
+    },
+    "refs/heads/feat/monorepo-foundation": {
+      "commit": "bb7872e0f8193777e8fcf5c707b669bd4e48983e",
+      "archive_tag": "legacy/mavibase-feat-monorepo-foundation"
+    },
+    "refs/heads/feat/postgresql-capabilities": {
+      "commit": "260325cb27c3f703e32c1b7ca6361a8bd2d3c7f3",
+      "archive_tag": "legacy/mavibase-feat-postgresql-capabilities"
+    },
+    "refs/heads/feat/postgresql-schema": {
+      "commit": "98bd7146af71c8fa655ea17b259ce9611b834c2c",
+      "archive_tag": "legacy/mavibase-feat-postgresql-schema"
+    },
+    "refs/heads/feat/redis-coordination": {
+      "commit": "557431d308f1dc41b453f9958f216ea7b7cae470",
+      "archive_tag": "legacy/mavibase-feat-redis-coordination"
+    },
+    "refs/heads/feat/redis-sessions": {
+      "commit": "d35caab33fcc1a540ffa546d84f851b1f7bd0a46",
+      "archive_tag": "legacy/mavibase-feat-redis-sessions"
+    },
+    "refs/heads/feat/usage-buffer": {
+      "commit": "04ef52b3563156525dd7f2f764b5f5dcc475ae1b",
+      "archive_tag": "legacy/mavibase-feat-usage-buffer"
+    },
+    "refs/heads/main": {
+      "commit": "da22b2565ec9731fc3bd1dc446f66039a665d362",
+      "archive_tag": "legacy/mavibase-main"
+    },
+    "refs/heads/rebuild/v1": {
+      "commit": "1d2e7e030220975fba8f05296a59071737f8a513",
+      "archive_tag": "legacy/mavibase-rebuild-v1"
+    }
+  },
+  "release_tags": {
+    "legacy-v0": "cd04a2b5343c9d9dbfcfc3b835380f434b4f4c5f",
+    "v0.1.0-mvp": "e82667c41765094de2653ef81942475bc99b29e3",
+    "v0.1.1": "399ae3f42a603b5af12ae080351fba9dc5e3d65c",
+    "v0.1.2": "5a14d47d61a879cf1f864796d38f347bf29d492e",
+    "v0.1.3": "c02623ee1db617f3f7bf0b9a1373e256552da737",
+    "v0.1.4-alpha.1": "5f20e69ecf4d161f7f04085513cf3b6d910977c0",
+    "v0.1.4-beta": "6dc14efe477ab2ac0e6f210d635ac235d56fb2f0"
+  },
+  "retained_legacy_documents": [
+    "CONTRIBUTING.md",
+    "SECURITY.md"
+  ]
+}
