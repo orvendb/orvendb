@@ -11,6 +11,10 @@ pub enum IdentifierKind {
     Collection,
     Record,
     Deployment,
+    Branch,
+    Snapshot,
+    Transaction,
+    Store,
 }
 
 impl IdentifierKind {
@@ -30,6 +34,10 @@ impl fmt::Display for IdentifierKind {
             Self::Collection => "collection",
             Self::Record => "record",
             Self::Deployment => "deployment",
+            Self::Branch => "branch",
+            Self::Snapshot => "snapshot",
+            Self::Transaction => "transaction",
+            Self::Store => "store",
         })
     }
 }
@@ -188,3 +196,10 @@ identifier!(DatabaseId, Database);
 identifier!(CollectionId, Collection);
 identifier!(RecordId, Record);
 identifier!(DeploymentId, Deployment);
+identifier!(BranchId, Branch);
+identifier!(SnapshotId, Snapshot);
+identifier!(TransactionId, Transaction);
+identifier!(StoreId, Store);
+
+pub const CAPABILITY: crate::capability::CapabilityStatus =
+    crate::capability::CapabilityStatus::Available;

@@ -114,3 +114,6 @@ fn decode_hex(byte: u8) -> std::result::Result<u8, RevisionError> {
         _ => Err(RevisionError::InvalidEncoding),
     }
 }
+
+pub const CAPABILITY: crate::capability::CapabilityStatus =
+    crate::capability::CapabilityStatus::Available;
