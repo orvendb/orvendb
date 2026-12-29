@@ -1,145 +1,94 @@
 <p align="center">
-  <a href="https://mavibase.com">
-    <img width="1600" height="572" alt="mvbs_banner_github" src="https://github.com/user-attachments/assets/e31f81d0-5fe8-449c-92c4-5a415b63d670" />
+  <a href="https://github.com/orvendb/orvendb">
+    <img width="1920" height="750" alt="OrvenDB - The lifecycle-native speculative database for applications and AI Agents" src="https://github.com/user-attachments/assets/5f5a7fa8-e19a-4296-8e25-e0b6e8939d2f" />
+
   </a>
 </p>
 
-<h1 align="center"></h1>
-
 <p align="center">
-  <a href="https://github.com/mavibase/mavibase/releases"><img src="https://img.shields.io/github/v/release/mavibase/mavibase?style=flat-square" alt="GitHub Release" /></a>
-  <a href="https://github.com/mavibase/mavibase/stargazers"><img src="https://img.shields.io/github/stars/mavibase/mavibase?style=flat-square" alt="GitHub Stars" /></a>
-  <a href="https://github.com/mavibase/mavibase/blob/main/LICENSE"><img src="https://img.shields.io/github/license/mavibase/mavibase?style=flat-square" alt="License" /></a>
+  <a href="https://github.com/orvendb/orvendb"><img src="https://img.shields.io/badge/status-pre--alpha-748C70?style=flat-square" alt="Development Status" /></a>
+  <a href="https://github.com/orvendb/orvendb/stargazers"><img src="https://img.shields.io/github/stars/orvendb/orvendb?style=flat-square" alt="GitHub Stars" /></a>
+  <a href="https://github.com/orvendb/orvendb/blob/main/LICENSE"><img src="https://img.shields.io/github/license/orvendb/orvendb?style=flat-square" alt="License" /></a>
+  <img src="https://img.shields.io/badge/language-Rust-748C70?style=flat-square&logo=rust&logoColor=white" alt="Rust" />
 </p>
 
 <p align="center">
-  <a href="https://demo.mavibase.com">Mavibase Live Demo</a>
+  <a href="https://github.com/orvendb/orvendb/issues">Issues</a> ·
+  <a href="https://github.com/orvendb/orvendb/releases">Releases</a>
 </p>
 
-Mavibase is an open-source Backend-as-a-Service (BaaS) platform that provides authentication, document database, and API management in one place. Self-host on your own infrastructure with full control over your data, or use managed databases from providers you trust.
+OrvenDB is an open-source, self-hostable document database being built in Rust for applications and AI agents that need to manage changing data, explore alternative states, and safely commit decisions.
 
-Built with TypeScript and designed for multi-tenancy, it handles the backend primitives every application needs without vendor lock-in.
+OrvenDB is designed to make data validity, dependency tracking, and alternative state evaluation explicit database primitives, rather than leaving them entirely to application code.
 
-**Databases:** PostgreSQL (vanilla), Neon, AWS RDS, or any PostgreSQL-compatible database
-
-**Cache:** Redis, Upstash, or any Redis-compatible store
-
-**Deployment:** Docker, Docker Compose, any Linux server, VPS, or cloud provider
-
-For documentation, visit the [`/docs`](./docs) folder.
+OrvenDB brings together native data lifecycles, lightweight writable database branches, shared computation across branches, and guarded commits in a single database engine.
 
 > [!WARNING]
-> This project is under active development. Full backward compatibility is not guaranteed before v1.0.0.
+> OrvenDB is in early development. The features, architecture, and SDK examples below describe the planned system, not a production-ready release.
 
----
+## Why OrvenDB?
 
-## Use Cases
+Applications often implement expiration, dependency tracking, state transitions, and decision validation separately from their database. Applications that explore alternative outcomes must also manage isolated environments, duplicated computation, and reconciliation.
 
-Mavibase implements the primitives almost any backend needs. You can use it for:
+OrvenDB aims to address both problems at the database layer.
 
-- **SaaS Products** with multi-tenant data isolation, user management, and team workspaces
-- **Internal Tools** and admin dashboards with role-based access control
-- **Mobile/Web App Backends** with authentication, data storage, and REST APIs
-- **Prototypes & MVPs** to validate ideas quickly without infrastructure overhead
-- **API-First Applications** where you need a reliable backend without vendor lock-in
+- **Lifecycle-native data:** Define when records are valid, how they depend on other records, and which state transitions are permitted.
+- **Speculative execution:** Explore isolated writable alternatives from a shared database snapshot without changing production data.
+- **Shared computation:** Reuse compatible query work across related alternatives rather than independently repeating the same calculations.
+- **Live Decisions:** Revalidate the selected outcome against current production data, constraints, permissions, and approvals before committing it.
 
----
+The intended workflow is **Fork, Explore, Evaluate, Validate, Commit**.
 
 ## Features
 
-- **Authentication** - Email/password, OAuth providers, magic links, MFA, JWT sessions
-- **Document Database** - Flexible schema storage with collections, relationships, and JSONB querying
-- **Permissions** - Role-based access control with document-level security rules
-- **API Keys** - Scoped API keys with secure BLAKE3/HMAC hashing
-- **Multi-tenancy** - Teams, projects, and isolated databases per tenant
-- **Transactions** - ACID transactions with configurable isolation levels
-- **Versioning** - Document version history with configurable retention
-- **Audit Logs** - Track all changes across users, teams, projects, and documents
-- **Admin Console** - Full web UI for managing your backend
+<p align="center">
+  <img width="1920" height="1080" alt="OrvenDB Features" src="https://github.com/user-attachments/assets/7c7d227a-9a1f-4f62-850d-865801b33e17" />
 
----
+</p>
 
-## Structure
+## Use Cases
 
-The project is a TypeScript monorepo with two applications and four packages:
+- **SaaS applications** : Subscriptions, access entitlements, approval workflows, temporary permissions, and business rules.
+- **AI agents** : Explore alternative actions, maintain valid memory, and safely promote selected decisions into production.
+- **Commerce and marketplaces** : Inventory reservations, expiring offers, seller verification, and dependent records.
+- **Planning and simulation** : Compare purchasing strategies, schedules, resource allocations, and what-if scenarios.
+- **Development environments** : Create isolated database branches for experiments, migrations, and recovery exercises.
 
-| Package | Purpose |
-|---------|---------|
-| `@mavibase/core` | Shared types, utilities, error handling |
-| `@mavibase/database` | Document engine, query parser, schema validation, permissions |
-| `@mavibase/api` | REST API routes and controllers |
-| `@mavibase/platform` | Auth, users, teams, projects, API keys, audit logs |
+## Architecture
 
-| App | Purpose |
-|-----|---------|
-| `apps/server` | Express API server (port 5000) |
-| `apps/console` | Next.js admin dashboard (port 3000) |
+OrvenDB is designed as a standalone database engine, not as a layer requiring PostgreSQL, MongoDB, Redis, or an external AI service.
 
----
+| Component | Design |
+|-----------|--------|
+| Core | Rust and a Cargo workspace |
+| Storage | Persistent copy-on-write pages and versioned branch roots, storage architecture subject to validation |
+| Transactions | MVCC snapshots, conflict detection, and atomic commits |
+| Query engine | OrvenQL, SQL-inspired query language, and structured SDK queries |
+| Lifecycle engine | Validity, dependencies, state machines, and temporal history |
+| Speculative engine | Writable branches, shared execution, comparison, and guarded promotion |
+| Server | HTTP API with real-time streaming |
+| Developer tools | CLI, TypeScript/JavaScript, Python and Rust SDKs, and OrvenDB Console |
+| Deployment | Docker-based self-hosting |
 
-## Quick Start
+The database core is intended to operate without an LLM, GPU, or paid inference API. Applications provide their own models, embeddings, business objectives, and candidate-generation logic.
 
-The fastest way to get running with Docker:
+## Getting Started
 
-```bash
-mkdir mavibase && cd mavibase
-
-# Download required files
-curl -O https://raw.githubusercontent.com/mavibase/mavibase/main/infra/docker/docker-compose.yml
-curl -O https://raw.githubusercontent.com/mavibase/mavibase/main/infra/docker/init-db.sh
-
-# Create .env with passwords
-cat > .env << EOF
-DB_PASSWORD=your-secure-password
-REDIS_PASSWORD=your-redis-password
-ACCESS_TOKEN_SECRET=$(openssl rand -base64 32)
-REFRESH_TOKEN_SECRET=$(openssl rand -base64 32)
-JWT_SECRET=$(openssl rand -base64 32)
-API_KEY_PEPPER=$(openssl rand -base64 24)
-INTERNAL_API_KEY=$(openssl rand -base64 24)
-EOF
-
-# Start
-docker compose up -d
-```
-
-- **Console:** http://localhost:3000
-- **API:** http://localhost:5000
-
-For production deployments, BYOD (Bring Your Own Database), and detailed configuration options, see the [Self-Hosting Guide](docs/guides/self-hosting.mdx).
-
----
-
-## Development Setup
-
-```bash
-git clone https://github.com/mavibase/mavibase.git
-cd mavibase
-pnpm install
-cp .env.example .env
-pnpm migrate
-pnpm dev:all
-```
-
----
+OrvenDB is currently being developed. Installation commands, Docker images, SDK packages, and documentation will be provided as the corresponding components become available.
 
 ## Contributing
 
-We welcome contributions! Please read [CONTRIBUTING.md](CONTRIBUTING.md) before getting started. It covers dev setup, project structure, testing, code style, and how to submit changes.
+Ideas, technical feedback, and contributions are welcome.
 
-Before writing code, please open a GitHub Issue so we can align on the approach.
-
----
+Before starting a substantial change, open a [GitHub issue](https://github.com/orvendb/orvendb/issues) to discuss its scope and architectural approach. Storage durability, transaction correctness, branch isolation, and lifecycle semantics are priorities.
 
 ## Contributors
 
-Thank you to everyone who has contributed to Mavibase.
+Thank you to everyone who has contributed to this repository.
 
-<a href="https://github.com/mavibase/mavibase/graphs/contributors">
-  <img src="https://contrib.rocks/image?repo=mavibase/mavibase" />
+<a href="https://github.com/orvendb/orvendb/graphs/contributors">
+  <img src="https://contrib.rocks/image?repo=orvendb/orvendb" alt="Repository contributors" />
 </a>
-
----
 
 ## License
 
