@@ -53,6 +53,8 @@ pub enum DirectoryError {
     Io(io::Error),
     Random(getrandom::Error),
     WriterBusy,
+    IncompleteInitialization,
+    Manifest(crate::ManifestError),
 }
 
 impl DirectoryError {
@@ -63,6 +65,8 @@ impl DirectoryError {
             Self::NotEmpty => ErrorKind::Conflict,
             Self::Unowned => ErrorKind::InvalidInput,
             Self::InvalidOwnershipMarker => ErrorKind::Corruption,
+            Self::IncompleteInitialization => ErrorKind::Corruption,
+            Self::Manifest(error) => error.kind(),
             Self::Random(_) => ErrorKind::Io,
             Self::Io(error) => match error.kind() {
                 io::ErrorKind::PermissionDenied => ErrorKind::PermissionDenied,
@@ -115,13 +119,17 @@ impl fmt::Display for DirectoryError {
             }
             Self::InvalidOwnershipMarker => "storage ownership marker is invalid or unsupported",
             Self::Publication(_) => {
-                "storage ownership publication failed; inspect the directory before retrying"
+                "storage initialization publication failed; inspect the directory before retrying"
             }
             Self::Io(_) => "storage control file operation failed",
             Self::Random(_) => "could not obtain operating-system randomness for store identity",
             Self::WriterBusy => {
                 "storage directory already has an active writer; stop the other writer and retry"
             }
+            Self::IncompleteInitialization => {
+                "storage initialization is incomplete; ownership exists but the manifest is missing"
+            }
+            Self::Manifest(error) => return fmt::Display::fmt(error, formatter),
         })
     }
 }
@@ -141,6 +149,7 @@ impl StdError for DirectoryError {
             Self::Parent(error) | Self::Filesystem(error) | Self::Publication(error) => Some(error),
             Self::Io(error) => Some(error),
             Self::Random(error) => Some(error),
+            Self::Manifest(error) => Some(error),
             _ => None,
         }
     }

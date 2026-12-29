@@ -132,11 +132,16 @@ pub enum ManifestError {
     InvalidMagic,
     InvalidEncoding,
     ChecksumMismatch,
+    StoreIdentityMismatch,
+    ChangedDuringOpen,
 }
 
 impl ManifestError {
     pub fn kind(self) -> ErrorKind {
-        ErrorKind::Corruption
+        match self {
+            Self::ChangedDuringOpen => ErrorKind::Conflict,
+            _ => ErrorKind::Corruption,
+        }
     }
 }
 
@@ -147,6 +152,8 @@ impl fmt::Display for ManifestError {
             Self::InvalidMagic => "storage manifest signature is invalid",
             Self::InvalidEncoding => "storage manifest encoding is invalid",
             Self::ChecksumMismatch => "storage manifest checksum does not match",
+            Self::StoreIdentityMismatch => "storage manifest and ownership identities differ",
+            Self::ChangedDuringOpen => "storage manifest changed after opening",
         })
     }
 }

@@ -47,6 +47,10 @@ impl OwnedDataDirectory {
 }
 
 impl WriterGuard {
+    pub(crate) fn directory(&self) -> &OwnedDataDirectory {
+        &self.directory
+    }
+
     pub fn store_id(&self) -> &StoreId {
         self.directory.store_id()
     }
