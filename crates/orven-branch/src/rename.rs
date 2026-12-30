@@ -47,11 +47,13 @@ impl<R: PageReader + ?Sized> CatalogEdit<'_, '_, R> {
         let descriptor_key = branch_key(identity)?;
         let bytes = replacement.encode()?;
         let id = identity.bytes()?;
+        let sequence = self.sequence_update(identity, cancel)?;
         self.tree.apply_batch(
             &[
                 Mutation::Remove(&old_key),
                 Mutation::Insert(&new_key, LeafValue::Inline(&id)),
                 Mutation::Replace(&descriptor_key, LeafValue::Inline(&bytes)),
+                sequence.mutation(),
             ],
             cancel,
         )?;

@@ -68,9 +68,13 @@ impl<R: PageReader + ?Sized> CatalogEdit<'_, '_, R> {
         cancel: &CancellationToken,
     ) -> Result<(), BranchError> {
         let bytes = entry.encode()?;
-        self.tree.replace(
-            &branch_key(entry.metadata().identity())?,
-            LeafValue::Inline(&bytes),
+        let sequence = self.sequence_update(entry.metadata().identity(), cancel)?;
+        let key = branch_key(entry.metadata().identity())?;
+        self.tree.apply_batch(
+            &[
+                orven_storage::tree::Mutation::Replace(&key, LeafValue::Inline(&bytes)),
+                sequence.mutation(),
+            ],
             cancel,
         )?;
         Ok(())

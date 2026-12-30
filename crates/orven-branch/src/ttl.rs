@@ -88,7 +88,7 @@ impl<R: PageReader + ?Sized> CatalogEdit<'_, '_, R> {
         };
         let bytes = expiration.map(|new| new.encode(identity)).transpose()?;
         let mut operations = Vec::new();
-        operations.try_reserve_exact(3)?;
+        operations.try_reserve_exact(4)?;
         if old_exists {
             operations.push(Mutation::Remove(
                 old_queue.as_deref().ok_or(BranchError::InvalidEncoding)?,
@@ -108,6 +108,14 @@ impl<R: PageReader + ?Sized> CatalogEdit<'_, '_, R> {
             operations.push(Mutation::Insert(queue, LeafValue::Inline(bytes)));
         } else if old.is_some() {
             operations.push(Mutation::Remove(&key));
+        }
+        let sequence = if old != expiration {
+            Some(self.sequence_update(identity, cancel)?)
+        } else {
+            None
+        };
+        if let Some(sequence) = &sequence {
+            operations.push(sequence.mutation());
         }
         self.tree.apply_batch(&operations, cancel)?;
         Ok(())
@@ -172,7 +180,7 @@ impl<R: PageReader + ?Sized> CatalogEdit<'_, '_, R> {
         let descriptor_key = branch_key(identity)?;
         let expiry = expiry_key(identity)?;
         let mut operations = Vec::new();
-        operations.try_reserve_exact(3)?;
+        operations.try_reserve_exact(4)?;
         if increment > 0 {
             operations.push(Mutation::Replace(
                 &descriptor_key,
@@ -182,6 +190,17 @@ impl<R: PageReader + ?Sized> CatalogEdit<'_, '_, R> {
         operations.push(Mutation::Remove(queue));
         if expiration.policy() == ExpirationPolicy::Delete || !target.is_readable() {
             operations.push(Mutation::Remove(&expiry));
+        }
+        let sequence = if increment > 0
+            || expiration.policy() == ExpirationPolicy::Delete
+            || !target.is_readable()
+        {
+            Some(self.sequence_update(identity, cancel)?)
+        } else {
+            None
+        };
+        if let Some(sequence) = &sequence {
+            operations.push(sequence.mutation());
         }
         self.tree.apply_batch(&operations, cancel)?;
         Ok(if target == BranchState::Deleted {

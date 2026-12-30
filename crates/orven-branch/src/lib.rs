@@ -26,6 +26,7 @@ mod reservation;
 mod resolution;
 mod retention;
 mod scoped;
+mod sequence;
 mod snapshot;
 mod ttl;
 mod write;

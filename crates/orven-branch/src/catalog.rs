@@ -370,9 +370,12 @@ impl<R: PageReader + ?Sized> CatalogEdit<'_, '_, R> {
         let order_key = order_key(metadata.creation_order().get());
         let depth_key = super::depth::depth_key(metadata.identity())?;
         let depth = depth.to_le_bytes();
+        let sequence_key = super::sequence::sequence_key(metadata.identity())?;
+        let sequence = 1u64.to_le_bytes();
         self.tree.apply_batch(
             &[
                 Mutation::Insert(&depth_key, LeafValue::Inline(&depth)),
+                Mutation::Insert(&sequence_key, LeafValue::Inline(&sequence)),
                 Mutation::Insert(&branch_key, LeafValue::Inline(&descriptor)),
                 Mutation::Insert(&name_key, LeafValue::Inline(&id)),
                 Mutation::Insert(&order_key, LeafValue::Inline(&id)),
