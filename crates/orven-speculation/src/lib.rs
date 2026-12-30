@@ -15,6 +15,7 @@ mod row_codec;
 mod scan;
 pub use filter::{Comparison, Filter, FilterOp, Truth};
 pub use scan::{ScanLimits, ScanProgress, TypedScan};
+mod sum;
 mod task;
 mod telemetry;
 pub use batch::{BatchLimits, BatchProgress, WorkItem};
@@ -22,6 +23,7 @@ pub use descriptor::{WorkClass, WorkContext, WorkDescriptor, WorkEstimate};
 pub use governor::ScopeLimits;
 pub use reference_error::ReferenceError;
 pub use row::ScanRow;
+pub use sum::{SumAccumulator, SumValue, direct_sum};
 pub use telemetry::{QueueTelemetry, SchedulerSnapshot, ScopeLoad};
 
 pub use completion::WorkHandle;
