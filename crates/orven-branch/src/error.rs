@@ -3,6 +3,12 @@ use std::{collections::TryReserveError, error::Error as StdError, fmt};
 use orven_core::{Error, ErrorKind};
 
 pub enum BranchError {
+    InvalidLimit,
+    MissingParent,
+    InvalidParent,
+    AncestryCycle,
+    AncestryLimit,
+    Source(Error),
     InvalidMetadata,
     InvalidIdentifier,
     InvalidEncoding,
@@ -14,6 +20,11 @@ pub enum BranchError {
 impl BranchError {
     pub fn kind(&self) -> ErrorKind {
         match self {
+            Self::InvalidLimit | Self::InvalidParent => ErrorKind::InvalidInput,
+            Self::MissingParent => ErrorKind::NotFound,
+            Self::AncestryCycle => ErrorKind::Corruption,
+            Self::AncestryLimit => ErrorKind::ResourceExhausted,
+            Self::Source(error) => error.kind(),
             Self::InvalidMetadata => ErrorKind::InvalidInput,
             Self::InvalidIdentifier => ErrorKind::InvalidInput,
             Self::InvalidEncoding => ErrorKind::Corruption,
@@ -25,6 +36,12 @@ impl BranchError {
     }
     pub fn code(&self) -> &'static str {
         match self {
+            Self::InvalidLimit => "branch_limits",
+            Self::MissingParent => "branch_parent_missing",
+            Self::InvalidParent => "branch_parent_invalid",
+            Self::AncestryCycle => "branch_ancestry_cycle",
+            Self::AncestryLimit => "branch_ancestry_limit",
+            Self::Source(_) => "branch_source",
             Self::InvalidMetadata => "branch_metadata",
             Self::InvalidIdentifier => "branch_identifier",
             Self::InvalidEncoding => "branch_encoding",
@@ -51,10 +68,16 @@ impl fmt::Display for BranchError {
 impl StdError for BranchError {
     fn source(&self) -> Option<&(dyn StdError + 'static)> {
         match self {
+            Self::Source(error) => Some(error),
             Self::Entropy(error) => Some(error),
             Self::Allocation(error) => Some(error),
             _ => None,
         }
+    }
+}
+impl From<Error> for BranchError {
+    fn from(error: Error) -> Self {
+        Self::Source(error)
     }
 }
 impl From<TryReserveError> for BranchError {
