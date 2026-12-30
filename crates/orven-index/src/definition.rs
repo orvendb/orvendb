@@ -213,6 +213,7 @@ impl IndexDefinition {
         };
         let mut values = Vec::new();
         values.try_reserve_exact(self.fields.len())?;
+        let mut absent = false;
         for field in &self.fields {
             let mut value = Some(body.value());
             for name in &field.path {
@@ -222,12 +223,15 @@ impl IndexDefinition {
                     _ => return Err(IndexError::Type),
                 };
             }
-            if self.sparse && value.is_none() {
-                return Ok(None);
-            }
+            absent |= value.is_none();
             values.push(value);
         }
-        Ok(Some(self.prefix(&values)?))
+        let key = self.prefix(&values)?;
+        Ok(if self.sparse && absent {
+            None
+        } else {
+            Some(key)
+        })
     }
     pub fn entry_key(&self, values: &[u8], id: &RecordId) -> Result<Vec<u8>, IndexError> {
         if self.unique {

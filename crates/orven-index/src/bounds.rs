@@ -5,12 +5,14 @@ use std::ops::Bound;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct IndexBounds {
+    generation: Option<orven_core::Revision>,
     lower: Bound<Vec<u8>>,
     upper: Bound<Vec<u8>>,
 }
 impl IndexBounds {
     pub fn all() -> Self {
         Self {
+            generation: None,
             lower: Bound::Unbounded,
             upper: Bound::Unbounded,
         }
@@ -25,6 +27,7 @@ impl IndexBounds {
         }
         let upper = prefix_successor(&prefix).map_or(Bound::Unbounded, Bound::Excluded);
         Ok(Self {
+            generation: Some(definition.generation()?),
             lower: Bound::Included(prefix),
             upper,
         })
@@ -63,9 +66,16 @@ impl IndexBounds {
         let lower = match lower {
             Bound::Unbounded => prefix_bounds.lower,
             Bound::Included(value) => Bound::Included(encode(value)?),
-            Bound::Excluded(value) => prefix_successor(&encode(value)?)
-                .map(Bound::Included)
-                .ok_or(IndexError::Definition)?,
+            Bound::Excluded(value) => match prefix_successor(&encode(value)?) {
+                Some(bytes) => Bound::Included(bytes),
+                None => {
+                    return Ok(Self {
+                        generation: Some(definition.generation()?),
+                        lower: Bound::Included(vec![0]),
+                        upper: Bound::Excluded(vec![0]),
+                    });
+                }
+            },
         };
         let upper = match upper {
             Bound::Unbounded => prefix_bounds.upper,
@@ -74,7 +84,19 @@ impl IndexBounds {
                 prefix_successor(&encode(value)?).map_or(Bound::Unbounded, Bound::Excluded)
             }
         };
-        Ok(Self { lower, upper })
+        Ok(Self {
+            generation: Some(definition.generation()?),
+            lower,
+            upper,
+        })
+    }
+    pub fn check_generation(&self, definition: &IndexDefinition) -> Result<(), IndexError> {
+        if let Some(generation) = self.generation
+            && generation != definition.generation()?
+        {
+            return Err(IndexError::StaleGeneration);
+        }
+        Ok(())
     }
     pub fn key_range(&self) -> Result<KeyRange, IndexError> {
         Ok(KeyRange::new(

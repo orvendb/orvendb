@@ -140,6 +140,7 @@ impl<'reader, 'source, R: PageReader + ?Sized> IndexSnapshot<'reader, 'source, R
         if maximum == 0 || maximum > 256 {
             return Err(IndexError::Limit);
         }
+        bounds.check_generation(definition)?;
         let root = self.checked_root(definition, cancel)?;
         if cursor.is_some_and(|c| {
             c.snapshot != *self.root || c.definition != *definition || c.bounds != *bounds
