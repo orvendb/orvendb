@@ -1,10 +1,10 @@
 use std::fmt;
 use std::fs::{File, TryLockError};
-use std::io;
 
 use orven_core::identifier::StoreId;
 use private_fs::{FileAccess, FileCreation, OpenOptions, PrivateFile};
 
+use crate::file_io::duplicate_file;
 use crate::{DirectoryError, OwnedDataDirectory};
 
 pub const WRITER_LOCK_FILE: &str = ".orvendb-writer.lock";
@@ -75,37 +75,5 @@ impl fmt::Debug for WriterGuard {
             .debug_struct("WriterGuard")
             .field("store_id", self.store_id())
             .finish_non_exhaustive()
-    }
-}
-
-fn duplicate_file(file: &PrivateFile) -> io::Result<File> {
-    #[cfg(windows)]
-    {
-        use std::os::windows::io::AsHandle;
-        file.as_handle().try_clone_to_owned().map(File::from)
-    }
-    #[cfg(any(
-        target_os = "linux",
-        target_os = "macos",
-        target_os = "freebsd",
-        target_os = "netbsd"
-    ))]
-    {
-        use std::os::fd::AsFd;
-        file.as_fd().try_clone_to_owned().map(File::from)
-    }
-    #[cfg(not(any(
-        windows,
-        target_os = "linux",
-        target_os = "macos",
-        target_os = "freebsd",
-        target_os = "netbsd"
-    )))]
-    {
-        let _ = file;
-        Err(io::Error::new(
-            io::ErrorKind::Unsupported,
-            "private file locking is unavailable on this platform",
-        ))
     }
 }

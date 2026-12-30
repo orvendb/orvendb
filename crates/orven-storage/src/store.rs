@@ -56,6 +56,10 @@ impl ReadOnlyStorage {
 }
 
 impl WritableStorage {
+    pub(crate) fn root(&self) -> &PrivateDir {
+        &self.writer.directory().root
+    }
+
     pub fn create(config: &StorageConfig) -> Result<Self, DirectoryError> {
         let writer = NewDataDirectory::create(config)?
             .initialize()?
