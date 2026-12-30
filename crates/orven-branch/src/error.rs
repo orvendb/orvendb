@@ -3,6 +3,8 @@ use std::{collections::TryReserveError, error::Error as StdError, fmt};
 use orven_core::{Error, ErrorKind};
 
 pub enum BranchError {
+    RegistryLimit,
+    RegistryPoisoned,
     BranchMissing,
     InvalidState,
     StaleCatalog,
@@ -33,6 +35,8 @@ pub enum BranchError {
 impl BranchError {
     pub fn kind(&self) -> ErrorKind {
         match self {
+            Self::RegistryLimit => ErrorKind::ResourceExhausted,
+            Self::RegistryPoisoned => ErrorKind::Conflict,
             Self::BranchMissing => ErrorKind::NotFound,
             Self::InvalidState => ErrorKind::Conflict,
             Self::StaleCatalog => ErrorKind::Conflict,
@@ -60,6 +64,8 @@ impl BranchError {
     }
     pub fn code(&self) -> &'static str {
         match self {
+            Self::RegistryLimit => "branch_registry_limit",
+            Self::RegistryPoisoned => "branch_registry_poisoned",
             Self::BranchMissing => "branch_missing",
             Self::InvalidState => "branch_state",
             Self::StaleCatalog => "branch_catalog_stale",

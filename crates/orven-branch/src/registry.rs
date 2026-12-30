@@ -1,0 +1,186 @@
+use std::{
+    collections::HashMap,
+    sync::{Arc, Mutex, MutexGuard},
+};
+
+use orven_core::{cancellation::CancellationToken, page::PageReader};
+use orven_storage::{
+    AppendAllocator,
+    tree::{AllocatorTreePages, FrozenTree, TreeReader, TreeRoot},
+};
+
+use super::{
+    BranchCatalog, BranchCatalogEntry, BranchError, BranchHead, BranchIdentity, BranchKind,
+    CatalogEdit, PreparedBranchWrite, catalog::check_identity,
+};
+
+pub(crate) fn entries<R: PageReader + ?Sized>(
+    catalog: &BranchCatalog<'_, '_, R>,
+    cancel: &CancellationToken,
+) -> Result<HashMap<[u8; 16], BranchCatalogEntry>, BranchError> {
+    let mut entries = HashMap::new();
+    let mut cursor = None;
+    loop {
+        let page = catalog.list(catalog.root().database(), 1024, cursor.as_ref(), cancel)?;
+        if entries.len() + page.entries().len() > 65536 {
+            return Err(BranchError::RegistryLimit);
+        }
+        entries.try_reserve(page.entries().len())?;
+        for entry in page.entries() {
+            entries.insert(entry.metadata().identity().bytes()?, entry.clone());
+        }
+        cursor = page.next_cursor().cloned();
+        if cursor.is_none() {
+            break;
+        }
+    }
+    Ok(entries)
+}
+pub struct PreparedCatalog {
+    pub(crate) base: TreeRoot,
+    pub(crate) frozen: FrozenTree,
+    pub(crate) entries: HashMap<[u8; 16], BranchCatalogEntry>,
+}
+impl PreparedCatalog {
+    pub fn root(&self) -> &TreeRoot {
+        self.frozen.root()
+    }
+}
+pub(crate) struct RegistryState {
+    pub(crate) root: TreeRoot,
+    pub(crate) entries: HashMap<[u8; 16], BranchCatalogEntry>,
+    pub(crate) epoch: u64,
+}
+#[derive(Clone)]
+pub struct RootRegistry {
+    pub(crate) state: Arc<Mutex<RegistryState>>,
+}
+impl RootRegistry {
+    pub fn new<R: PageReader + ?Sized>(
+        catalog: &BranchCatalog<'_, '_, R>,
+        cancel: &CancellationToken,
+    ) -> Result<Self, BranchError> {
+        Ok(Self {
+            state: Arc::new(Mutex::new(RegistryState {
+                root: catalog.root().clone(),
+                entries: entries(catalog, cancel)?,
+                epoch: 1,
+            })),
+        })
+    }
+    pub(crate) fn lock(&self) -> Result<MutexGuard<'_, RegistryState>, BranchError> {
+        self.state.lock().map_err(|_| BranchError::RegistryPoisoned)
+    }
+    pub fn root(&self) -> Result<TreeRoot, BranchError> {
+        Ok(self.lock()?.root.clone())
+    }
+    pub fn entry(
+        &self,
+        identity: &BranchIdentity,
+    ) -> Result<Option<BranchCatalogEntry>, BranchError> {
+        let state = self.lock()?;
+        check_identity(&state.root, identity)?;
+        Ok(state.entries.get(&identity.bytes()?).cloned())
+    }
+    pub fn publish(
+        &self,
+        expected: &TreeRoot,
+        prepared: PreparedCatalog,
+        cancel: &CancellationToken,
+    ) -> Result<TreeRoot, BranchError> {
+        cancel.check()?;
+        let mut state = self.lock()?;
+        if !state.root.same_version(expected) || !prepared.base.same_version(expected) {
+            return Err(BranchError::StaleCatalog);
+        }
+        if prepared.root().store_id() != expected.store_id()
+            || prepared.root().database() != expected.database()
+            || prepared.root().page_size() != expected.page_size()
+        {
+            return Err(BranchError::ScopeMismatch);
+        }
+        let old_main = state
+            .entries
+            .values()
+            .find(|entry| entry.metadata().kind() == BranchKind::Main)
+            .map(|entry| entry.metadata().identity());
+        let new_main = prepared
+            .entries
+            .values()
+            .find(|entry| entry.metadata().kind() == BranchKind::Main)
+            .map(|entry| entry.metadata().identity());
+        if old_main.is_some() && old_main != new_main {
+            return Err(BranchError::ProtectedMain);
+        }
+        let epoch = state
+            .epoch
+            .checked_add(1)
+            .ok_or(BranchError::SequenceExhausted)?;
+        cancel.check()?;
+        state.root = prepared.frozen.root().clone();
+        state.entries = prepared.entries;
+        state.epoch = epoch;
+        Ok(state.root.clone())
+    }
+}
+impl<R: PageReader + ?Sized> CatalogEdit<'_, '_, R> {
+    pub fn apply_write(
+        &mut self,
+        prepared: PreparedBranchWrite,
+        cancel: &CancellationToken,
+    ) -> Result<BranchHead, BranchError> {
+        let entry = self
+            .read_entry(&prepared.identity, cancel)?
+            .ok_or(BranchError::BranchMissing)?;
+        if !entry.metadata().state().is_writable() {
+            return Err(BranchError::InvalidState);
+        }
+        if entry.metadata().head() != &prepared.expected {
+            return Err(BranchError::StaleCatalog);
+        }
+        if prepared.tree.root().database() != prepared.identity.database()
+            || prepared.tree.root().store_id() != prepared.identity.store_id()
+            || prepared.tree.root().page_size() != self.tree.base().page_size()
+        {
+            return Err(BranchError::ScopeMismatch);
+        }
+        let generation = prepared
+            .expected
+            .generation()
+            .get()
+            .checked_add(1)
+            .and_then(std::num::NonZeroU64::new)
+            .ok_or(BranchError::SequenceExhausted)?;
+        let head = BranchHead::new(prepared.tree.root().clone(), prepared.revision, generation);
+        let replacement = BranchCatalogEntry::new(
+            entry
+                .metadata()
+                .updated(head.clone(), entry.metadata().state())?,
+            entry.name(),
+        )?;
+        self.replace_descriptor(&replacement, cancel)?;
+        Ok(head)
+    }
+    pub fn prepare(
+        self,
+        allocator: &AppendAllocator<'_>,
+        cancel: &CancellationToken,
+    ) -> Result<PreparedCatalog, BranchError> {
+        let base = self.tree.base().clone();
+        let frozen = self.freeze(allocator, cancel)?;
+        let pages = AllocatorTreePages::new(allocator, base.database().clone());
+        let reader = TreeReader::new(
+            &pages,
+            base.store_id().clone(),
+            base.database().clone(),
+            base.page_size(),
+        );
+        let catalog = BranchCatalog::open(&reader, frozen.root(), cancel)?;
+        let entries = entries(&catalog, cancel)?;
+        Ok(PreparedCatalog {
+            base,
+            frozen,
+            entries,
+        })
+    }
+}
