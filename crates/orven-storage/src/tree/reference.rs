@@ -3,7 +3,7 @@ use orven_core::{identifier::StoreId, scope::DatabaseScope};
 use super::{LocalTreeRoot, LookupValue, TreeError, TreeReader};
 use crate::PageSizeCandidate;
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub struct TreeRoot {
     store: StoreId,
     database: DatabaseScope,
@@ -12,6 +12,9 @@ pub struct TreeRoot {
 }
 
 impl TreeRoot {
+    pub fn same_version(&self, other: &Self) -> bool {
+        self == other
+    }
     pub fn new(
         store: StoreId,
         database: DatabaseScope,
