@@ -17,6 +17,15 @@ pub enum AggregateValue {
     Sum(SumValue),
 }
 impl EvaluationQuery {
+    pub fn memory_bytes(&self) -> usize {
+        size_of::<Self>()
+            + self.collection.name().len()
+            + self.filter.memory_bytes()
+            + match &self.aggregate {
+                AggregateSpec::Count => 0,
+                AggregateSpec::Sum { field } => field.capacity(),
+            }
+    }
     pub fn new(
         collection: RootKey,
         filter: Filter,

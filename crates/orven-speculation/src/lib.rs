@@ -1,5 +1,7 @@
 mod aggregate;
 mod baseline;
+mod baseline_cache;
+pub use baseline_cache::{BaselineCache, BaselineCacheLimits, BaselineCacheUsage, CacheAdmission};
 mod identity;
 pub use identity::{BaselineIdentity, SemanticScope};
 mod query;

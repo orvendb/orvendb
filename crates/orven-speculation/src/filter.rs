@@ -38,6 +38,26 @@ pub struct Filter {
     stack: usize,
 }
 impl Filter {
+    pub fn memory_bytes(&self) -> usize {
+        size_of::<Self>()
+            + self.ops.capacity() * size_of::<FilterOp>()
+            + self
+                .ops
+                .iter()
+                .map(|op| match op {
+                    FilterOp::Compare { field, value, .. } => {
+                        field.capacity()
+                            + match value {
+                                DocumentValue::String(value) => value.capacity(),
+                                DocumentValue::Binary(value) => value.capacity(),
+                                _ => 0,
+                            }
+                    }
+                    FilterOp::Exists(field) | FilterOp::IsNull(field) => field.capacity(),
+                    _ => 0,
+                })
+                .sum::<usize>()
+    }
     pub(crate) fn operations(&self) -> &[FilterOp] {
         &self.ops
     }

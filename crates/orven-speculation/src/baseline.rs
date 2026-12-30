@@ -25,6 +25,12 @@ pub struct BaselineSnapshot {
     result: Mutex<Option<BaselineObservation>>,
 }
 impl BaselineSnapshot {
+    pub fn memory_bytes(&self) -> usize {
+        8192usize
+            .saturating_add(size_of::<Self>())
+            .saturating_add(self.query.memory_bytes())
+            .saturating_add(self.identity.operation.capacity())
+    }
     pub fn new(
         registry: &RootRegistry,
         snapshot: &SnapshotReference,
