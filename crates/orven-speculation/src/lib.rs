@@ -1,7 +1,9 @@
 mod aggregate;
 mod baseline;
 mod baseline_cache;
+mod candidates;
 pub use baseline_cache::{BaselineCache, BaselineCacheLimits, BaselineCacheUsage, CacheAdmission};
+pub use candidates::PinnedCandidates;
 mod identity;
 pub use identity::{BaselineIdentity, SemanticScope};
 mod query;
