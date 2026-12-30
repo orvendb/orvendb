@@ -1,0 +1,83 @@
+use std::{collections::TryReserveError, error::Error as StdError, fmt};
+
+use orven_core::{Error, ErrorKind};
+
+pub enum TransactionError {
+    Limit,
+    Poisoned,
+    StaleHead,
+    Branch(orven_branch::BranchError),
+    Catalog(orven_catalog::CatalogError),
+    Tree(orven_storage::tree::TreeError),
+    Source(Error),
+    Allocation(TryReserveError),
+}
+
+impl TransactionError {
+    pub fn kind(&self) -> ErrorKind {
+        match self {
+            Self::Limit | Self::Allocation(_) => ErrorKind::ResourceExhausted,
+            Self::Poisoned | Self::StaleHead => ErrorKind::Conflict,
+            Self::Branch(error) => error.kind(),
+            Self::Catalog(error) => error.kind(),
+            Self::Tree(error) => error.kind(),
+            Self::Source(error) => error.kind(),
+        }
+    }
+
+    pub fn code(&self) -> &'static str {
+        match self {
+            Self::Limit => "transaction_limit",
+            Self::Poisoned => "transaction_coordinator_poisoned",
+            Self::StaleHead => "transaction_stale_head",
+            Self::Branch(error) => error.code(),
+            Self::Catalog(_) => "transaction_catalog",
+            Self::Tree(error) => error.code(),
+            Self::Source(_) => "transaction_source",
+            Self::Allocation(_) => "transaction_allocation",
+        }
+    }
+}
+
+impl fmt::Debug for TransactionError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("TransactionError")
+            .field("code", &self.code())
+            .finish_non_exhaustive()
+    }
+}
+
+impl fmt::Display for TransactionError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "transaction operation failed: {}", self.code())
+    }
+}
+
+impl StdError for TransactionError {
+    fn source(&self) -> Option<&(dyn StdError + 'static)> {
+        match self {
+            Self::Branch(error) => Some(error),
+            Self::Catalog(error) => Some(error),
+            Self::Tree(error) => Some(error),
+            Self::Source(error) => Some(error),
+            Self::Allocation(error) => Some(error),
+            _ => None,
+        }
+    }
+}
+
+macro_rules! convert {
+    ($source:ty, $variant:ident) => {
+        impl From<$source> for TransactionError {
+            fn from(error: $source) -> Self {
+                Self::$variant(error)
+            }
+        }
+    };
+}
+
+convert!(orven_branch::BranchError, Branch);
+convert!(orven_catalog::CatalogError, Catalog);
+convert!(orven_storage::tree::TreeError, Tree);
+convert!(Error, Source);
+convert!(TryReserveError, Allocation);
