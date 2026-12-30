@@ -9,7 +9,9 @@ pub use datetime::{
 };
 mod identity;
 mod limits;
+mod patch;
 mod record;
+pub use patch::{FieldPath, PatchOperation, PathSegment, patch_body};
 mod schema;
 pub use record::{RECORD_MAGIC, StoredDocument};
 pub use schema::{FieldRule, SchemaDefinition, SchemaIdentity, ValueType, schema_limits};

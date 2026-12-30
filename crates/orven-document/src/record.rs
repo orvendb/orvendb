@@ -35,6 +35,9 @@ impl StoredDocument {
     pub fn body(&self) -> Option<&DocumentBody> {
         self.body.as_ref()
     }
+    pub fn into_body(self) -> Option<DocumentBody> {
+        self.body
+    }
     pub fn is_deleted(&self) -> bool {
         self.body.is_none()
     }

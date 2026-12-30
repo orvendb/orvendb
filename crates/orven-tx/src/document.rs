@@ -85,6 +85,31 @@ impl PendingDocumentWrite {
     }
 }
 impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
+    pub fn patch_document(
+        mut self,
+        collection: &CollectionId,
+        id: &RecordId,
+        operations: &[orven_document::PatchOperation],
+        limits: ValueLimits,
+        cancel: &CancellationToken,
+    ) -> Result<(Self, PendingDocumentWrite), TransactionError> {
+        let metadata = self.document_metadata(collection, cancel)?;
+        let previous = self
+            .read_stored_document(&metadata, id, limits, cancel)?
+            .filter(|record| !record.is_deleted())
+            .ok_or(DocumentError::Missing)?;
+        let identity = previous.identity().clone();
+        let body = orven_document::patch_body(
+            previous.into_body().ok_or(DocumentError::Missing)?,
+            operations,
+            limits,
+        )?;
+        let (body, schema) =
+            self.prepare_document_body(collection, body.into_value(), limits, cancel)?;
+        let document = StoredDocument::new(identity, catalog_revision()?, schema, body);
+        let pending = self.stage_document(&document, limits, cancel)?;
+        Ok((self, pending))
+    }
     pub fn document(
         &mut self,
         collection: &CollectionId,
