@@ -11,6 +11,34 @@ use super::{
 };
 
 impl<R: PageReader + ?Sized> CatalogEdit<'_, '_, R> {
+    pub fn fork_selected(
+        &mut self,
+        parent: &BranchIdentity,
+        reference: &SnapshotReference,
+        name: &str,
+        created_at: Timestamp,
+        cancel: &CancellationToken,
+    ) -> Result<BranchIdentity, BranchError> {
+        let entry = self
+            .read_entry(parent, cancel)?
+            .ok_or(BranchError::MissingParent)?;
+        if matches!(
+            entry.metadata().state(),
+            BranchState::Deleted | BranchState::DeletionPending
+        ) {
+            return Err(BranchError::InvalidState);
+        }
+        let snapshot = self
+            .read_snapshot(reference, cancel)?
+            .ok_or(BranchError::MissingSnapshot)?;
+        if snapshot.source_branch() != parent
+            || snapshot.root() != entry.metadata().head().root()
+            || reference.revision != entry.metadata().head().revision()
+        {
+            return Err(BranchError::InvalidSnapshot);
+        }
+        self.fork_snapshot(reference, name, created_at, cancel)
+    }
     pub fn read_snapshot(
         &mut self,
         reference: &SnapshotReference,
