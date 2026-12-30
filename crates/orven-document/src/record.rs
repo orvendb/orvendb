@@ -41,6 +41,20 @@ impl StoredDocument {
     pub fn is_deleted(&self) -> bool {
         self.body.is_none()
     }
+    pub fn tombstone(&self, revision: Revision) -> Result<Self, DocumentError> {
+        if self.is_deleted() {
+            return Err(DocumentError::Missing);
+        }
+        if self.revision == revision {
+            return Err(DocumentError::Conflict);
+        }
+        Ok(Self {
+            identity: self.identity.clone(),
+            revision,
+            schema: self.schema,
+            body: None,
+        })
+    }
     pub fn encode(&self, limits: ValueLimits) -> Result<Vec<u8>, DocumentError> {
         limits.validate()?;
         if let Some(body) = &self.body {

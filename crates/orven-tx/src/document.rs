@@ -85,6 +85,22 @@ impl PendingDocumentWrite {
     }
 }
 impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
+    pub fn delete_document(
+        mut self,
+        collection: &CollectionId,
+        id: &RecordId,
+        limits: ValueLimits,
+        cancel: &CancellationToken,
+    ) -> Result<(Self, PendingDocumentWrite), TransactionError> {
+        let metadata = self.document_metadata(collection, cancel)?;
+        let previous = self
+            .read_stored_document(&metadata, id, limits, cancel)?
+            .filter(|record| !record.is_deleted())
+            .ok_or(DocumentError::Missing)?;
+        let tombstone = previous.tombstone(catalog_revision()?)?;
+        let pending = self.stage_document(&tombstone, limits, cancel)?;
+        Ok((self, pending))
+    }
     pub fn patch_document(
         mut self,
         collection: &CollectionId,
