@@ -184,6 +184,9 @@ impl<'reader, 'source, R: PageReader + ?Sized> CatalogView<'reader, 'source, R> 
         }) {
             return Err(CatalogError::Encoding);
         };
+        if record.is_some() && self.namespace(&scope.namespace, cancel)?.is_none() {
+            return Err(CatalogError::Encoding);
+        }
         Ok(record)
     }
     pub fn database(

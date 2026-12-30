@@ -60,6 +60,9 @@ impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
         }) {
             return Err(CatalogError::Encoding.into());
         }
+        if record.is_some() && self.namespace(&scope.namespace, cancel)?.is_none() {
+            return Err(CatalogError::Encoding.into());
+        }
         Ok(record)
     }
     pub fn database(

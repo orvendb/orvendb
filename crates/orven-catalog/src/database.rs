@@ -38,6 +38,7 @@ impl DatabaseMetadata {
         revision: Revision,
         created_at: Timestamp,
     ) -> Result<Self, CatalogError> {
+        CatalogName::new(scope.namespace.as_str())?;
         if !valid_id(scope.database.as_str(), "db_") {
             return Err(CatalogError::Key);
         }
@@ -131,6 +132,7 @@ impl DatabaseMetadata {
             namespace,
             database,
         };
+        CatalogName::new(scope.namespace.as_str()).map_err(|_| CatalogError::Encoding)?;
         if initial_root.database() != &scope || !initial_root.local().is_empty() {
             return Err(CatalogError::Encoding);
         }

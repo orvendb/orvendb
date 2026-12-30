@@ -9,6 +9,15 @@ pub struct CatalogName(String);
 impl CatalogName {
     pub fn new(name: &str) -> Result<Self, CatalogError> {
         let _: NamespaceId = name.parse().map_err(|_| CatalogError::Key)?;
+        if ["orven", "system", "information_schema"]
+            .iter()
+            .any(|reserved| name.eq_ignore_ascii_case(reserved))
+            || name.get(..6).is_some_and(|prefix| {
+                prefix.eq_ignore_ascii_case("orven_") || prefix.eq_ignore_ascii_case("orven-")
+            })
+        {
+            return Err(CatalogError::ReservedName);
+        }
         let mut copied = String::new();
         copied.try_reserve_exact(name.len())?;
         copied.push_str(name);
