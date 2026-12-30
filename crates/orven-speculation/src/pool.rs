@@ -5,13 +5,16 @@ use std::{
 };
 
 use crate::{
-    Backpressure, BoundedQueue, ExecutionError, WorkContext, WorkDescriptor, WorkHandle,
+    Backpressure, BoundedQueue, ExecutionError, ScopeLimits, WorkContext, WorkDescriptor,
+    WorkHandle,
     completion::Completion,
+    governor::{BranchWorkKey, Governor},
     task::{Task, TypedTask},
 };
 
 #[derive(Clone, Copy, Debug)]
 pub struct PoolConfig {
+    pub branch_limits: ScopeLimits,
     pub workers: usize,
     pub queue_capacity: usize,
     pub maximum_memory_bytes: u64,
@@ -20,6 +23,10 @@ pub struct PoolConfig {
 impl Default for PoolConfig {
     fn default() -> Self {
         Self {
+            branch_limits: ScopeLimits {
+                maximum_queued: 64,
+                maximum_running: 2,
+            },
             workers: thread::available_parallelism().map_or(1, |count| count.get().min(32)),
             queue_capacity: 1024,
             maximum_memory_bytes: 67_108_864,
@@ -28,10 +35,12 @@ impl Default for PoolConfig {
     }
 }
 struct Job {
+    key: BranchWorkKey,
     descriptor: WorkDescriptor,
     task: Box<dyn Task>,
 }
 struct State {
+    governor: Governor,
     reserved_memory: u64,
     reserved_units: u64,
     config: PoolConfig,
@@ -53,6 +62,7 @@ pub struct CpuPool {
 }
 impl CpuPool {
     pub fn new(config: PoolConfig) -> Result<Self, ExecutionError> {
+        config.branch_limits.validate()?;
         if config.workers == 0
             || config.workers > 256
             || config.maximum_memory_bytes == 0
@@ -63,6 +73,7 @@ impl CpuPool {
         }
         let shared = Arc::new(Shared {
             state: Mutex::new(State {
+                governor: Governor::default(),
                 reserved_memory: 0,
                 reserved_units: 0,
                 config,
@@ -131,7 +142,11 @@ impl CpuExecutor {
             return Err(ExecutionError::Backpressure(Backpressure::GlobalQueue));
         }
         let (completion, handle) = Completion::pair();
+        let key = BranchWorkKey::new(&descriptor)?;
+        let limits = state.config.branch_limits;
+        state.governor.admit(&key, limits)?;
         let job = Job {
+            key,
             descriptor,
             task: Box::new(TypedTask {
                 work: Some(work),
@@ -160,11 +175,25 @@ fn worker_loop(shared: Arc<Shared>) {
             }
         };
         let job = loop {
-            if let Some(job) = state.queue.try_pop() {
+            let position = state
+                .queue
+                .iter()
+                .position(|job| state.governor.can_run(&job.key, state.config.branch_limits));
+            if let Some(position) = position
+                && let Some(job) = state.queue.remove(position)
+            {
+                if state.governor.start(&job.key).is_err() {
+                    state.closing = true;
+                    drop(state);
+                    drop(job.descriptor);
+                    job.task.reject(ExecutionError::Poisoned);
+                    fail_pending(&shared);
+                    return;
+                }
                 state.active += 1;
                 break job;
             }
-            if state.closing {
+            if state.closing && state.queue.is_empty() {
                 return;
             }
             state = match shared.changed.wait(state) {
@@ -183,6 +212,9 @@ fn worker_loop(shared: Arc<Shared>) {
         drop(context);
         match shared.state.lock() {
             Ok(mut state) => {
+                if state.governor.release(&job.key, true).is_err() {
+                    state.closing = true;
+                }
                 state.active = state.active.saturating_sub(1);
                 state.reserved_memory = state
                     .reserved_memory
@@ -205,10 +237,23 @@ fn fail_pending(shared: &Shared) {
                 Err(poisoned) => poisoned.into_inner(),
             };
             state.closing = true;
-            state.queue.try_pop()
+            let job = state.queue.try_pop();
+            if let Some(job) = &job {
+                if state.governor.release(&job.key, false).is_err() {
+                    state.closing = true;
+                }
+                state.reserved_memory = state
+                    .reserved_memory
+                    .saturating_sub(job.descriptor.estimate().memory_bytes());
+                state.reserved_units = state
+                    .reserved_units
+                    .saturating_sub(job.descriptor.estimate().execution_units());
+            }
+            job
         };
         match job {
             Some(job) => {
+                drop(job.descriptor);
                 let _ = catch_unwind(AssertUnwindSafe(|| {
                     job.task.reject(ExecutionError::Poisoned)
                 }));

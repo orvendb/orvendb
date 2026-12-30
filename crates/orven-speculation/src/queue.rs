@@ -12,6 +12,12 @@ pub struct QueueFull<T> {
 }
 
 impl<T> BoundedQueue<T> {
+    pub(crate) fn iter(&self) -> impl Iterator<Item = &T> {
+        self.entries.iter()
+    }
+    pub(crate) fn remove(&mut self, index: usize) -> Option<T> {
+        self.entries.remove(index)
+    }
     pub fn new(capacity: usize) -> Result<Self, Error> {
         if capacity == 0 || capacity > 65_536 {
             return Err(Error::new(ErrorKind::InvalidInput));
