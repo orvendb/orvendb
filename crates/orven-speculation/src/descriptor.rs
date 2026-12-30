@@ -113,6 +113,7 @@ impl WorkDescriptor {
         {
             return Err(ExecutionError::Scope);
         }
+        let cancellation = cancellation.child()?;
         Ok(Self {
             pin,
             branch,

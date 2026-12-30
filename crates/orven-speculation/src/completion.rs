@@ -5,7 +5,7 @@ use std::{
     task::{Context, Poll, Waker},
 };
 
-use crate::ExecutionError;
+use crate::{ExecutionError, WorkCancellation};
 
 struct ResultState<T> {
     outcome: Option<Result<T, ExecutionError>>,
@@ -17,19 +17,19 @@ pub(crate) struct Completion<T> {
     ready: Condvar,
 }
 pub struct WorkHandle<T> {
+    cancellation: WorkCancellation,
     completion: Arc<Completion<T>>,
 }
 impl<T> Completion<T> {
-    pub(crate) fn pair() -> (Arc<Self>, WorkHandle<T>) {
-        let completion = Arc::new(Self {
+    pub(crate) fn new() -> Arc<Self> {
+        Arc::new(Self {
             state: Mutex::new(ResultState {
                 outcome: None,
                 finished: false,
                 waker: None,
             }),
             ready: Condvar::new(),
-        });
-        (completion.clone(), WorkHandle { completion })
+        })
     }
     pub(crate) fn finish(&self, outcome: Result<T, ExecutionError>) {
         let waker = {
@@ -51,6 +51,18 @@ impl<T> Completion<T> {
     }
 }
 impl<T> WorkHandle<T> {
+    pub(crate) fn new(completion: Arc<Completion<T>>, cancellation: WorkCancellation) -> Self {
+        Self {
+            completion,
+            cancellation,
+        }
+    }
+    pub fn cancellation(&self) -> WorkCancellation {
+        self.cancellation.clone()
+    }
+    pub fn cancel(&self) -> Result<bool, ExecutionError> {
+        self.cancellation.cancel()
+    }
     pub fn try_take(&mut self) -> Result<Option<T>, ExecutionError> {
         let mut state = self
             .completion
@@ -82,6 +94,11 @@ impl<T> WorkHandle<T> {
                 .wait(state)
                 .map_err(|_| ExecutionError::Poisoned)?;
         }
+    }
+}
+impl<T> Drop for WorkHandle<T> {
+    fn drop(&mut self) {
+        self.cancellation.cancel_on_drop();
     }
 }
 impl<T> Future for WorkHandle<T> {

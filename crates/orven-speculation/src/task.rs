@@ -41,7 +41,11 @@ where
         let Self {
             work, completion, ..
         } = *self;
-        drop(work);
-        completion.finish(Err(error));
+        let dropped = catch_unwind(AssertUnwindSafe(|| drop(work)));
+        completion.finish(Err(if dropped.is_err() {
+            ExecutionError::Panicked
+        } else {
+            error
+        }));
     }
 }

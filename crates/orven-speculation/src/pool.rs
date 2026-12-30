@@ -1,6 +1,7 @@
 use std::{
+    collections::HashMap,
     panic::{AssertUnwindSafe, catch_unwind},
-    sync::{Arc, Condvar, Mutex},
+    sync::{Arc, Condvar, Mutex, Weak},
     thread::{self, JoinHandle},
 };
 
@@ -45,11 +46,14 @@ impl Default for PoolConfig {
     }
 }
 struct Job {
+    id: u64,
     key: BranchWorkKey,
     descriptor: WorkDescriptor,
     task: Box<dyn Task>,
 }
 struct State {
+    next_id: u64,
+    running: HashMap<u64, orven_core::cancellation::CancellationToken>,
     production_streak: usize,
     governor: Governor,
     reserved_memory: u64,
@@ -71,6 +75,56 @@ pub struct CpuPool {
     executor: CpuExecutor,
     workers: Vec<JoinHandle<()>>,
 }
+#[derive(Clone)]
+pub struct WorkCancellation {
+    shared: Weak<Shared>,
+    id: u64,
+}
+impl WorkCancellation {
+    pub fn cancel(&self) -> Result<bool, ExecutionError> {
+        let Some(shared) = self.shared.upgrade() else {
+            return Ok(false);
+        };
+        let mut state = shared.state.lock().map_err(|_| ExecutionError::Poisoned)?;
+        let position = state.queue.iter().position(|job| job.id == self.id);
+        if let Some(position) = position {
+            let job = state
+                .queue
+                .remove(position)
+                .ok_or(ExecutionError::Poisoned)?;
+            state.governor.release(&job.key, false)?;
+            state.reserved_memory = state
+                .reserved_memory
+                .checked_sub(job.descriptor.estimate().memory_bytes())
+                .ok_or(ExecutionError::Poisoned)?;
+            state.reserved_units = state
+                .reserved_units
+                .checked_sub(job.descriptor.estimate().execution_units())
+                .ok_or(ExecutionError::Poisoned)?;
+            drop(state);
+            job.descriptor.cancellation().cancel();
+            drop(job.descriptor);
+            shared.changed.notify_all();
+            catch_unwind(AssertUnwindSafe(|| {
+                job.task.reject(ExecutionError::Cancelled)
+            }))
+            .map_err(|_| ExecutionError::Panicked)?;
+            Ok(true)
+        } else if let Some(token) = state.running.get(&self.id) {
+            token.cancel();
+            Ok(true)
+        } else {
+            Ok(false)
+        }
+    }
+    pub(crate) fn cancel_on_drop(&self) {
+        if self.cancel().is_err()
+            && let Some(shared) = self.shared.upgrade()
+        {
+            fail_pending(&shared);
+        }
+    }
+}
 impl CpuPool {
     pub fn new(config: PoolConfig) -> Result<Self, ExecutionError> {
         config.branch_limits.validate()?;
@@ -89,8 +143,14 @@ impl CpuPool {
         {
             return Err(ExecutionError::InvalidLimits);
         }
+        let mut running = HashMap::new();
+        running.try_reserve(config.workers).map_err(|error| {
+            orven_core::Error::with_source(orven_core::ErrorKind::ResourceExhausted, error)
+        })?;
         let shared = Arc::new(Shared {
             state: Mutex::new(State {
+                next_id: 0,
+                running,
                 production_streak: 0,
                 governor: Governor::default(),
                 reserved_memory: 0,
@@ -174,18 +234,20 @@ impl CpuExecutor {
                 ));
             }
         }
-        let (completion, handle) = Completion::pair();
+        let id = state.next_id.checked_add(1).ok_or(ExecutionError::Closed)?;
         let key = BranchWorkKey::new(&descriptor)?;
         let limits = state.config.branch_limits;
         let database_limits = state.config.database_limits;
         state.governor.admit(&key, limits, database_limits)?;
+        let completion = Completion::new();
         let job = Job {
+            id,
             key,
             descriptor,
             task: Box::new(TypedTask {
                 work: Some(work),
                 outcome: None,
-                completion,
+                completion: completion.clone(),
             }),
         };
         state
@@ -194,16 +256,24 @@ impl CpuExecutor {
             .map_err(|_| ExecutionError::Backpressure(Backpressure::GlobalQueue))?;
         state.reserved_memory = memory;
         state.reserved_units = units;
+        state.next_id = id;
         drop(state);
         self.shared.changed.notify_one();
-        Ok(handle)
+        Ok(WorkHandle::new(
+            completion,
+            WorkCancellation {
+                shared: Arc::downgrade(&self.shared),
+                id,
+            },
+        ))
     }
 }
 fn worker_loop(shared: Arc<Shared>) {
     loop {
         let mut state = match shared.state.lock() {
             Ok(state) => state,
-            Err(_) => {
+            Err(poisoned) => {
+                drop(poisoned.into_inner());
                 fail_pending(&shared);
                 return;
             }
@@ -253,6 +323,9 @@ fn worker_loop(shared: Arc<Shared>) {
                     return;
                 }
                 state.active += 1;
+                state
+                    .running
+                    .insert(job.id, job.descriptor.cancellation().clone());
                 state.production_streak = if job.descriptor.class() == WorkClass::Production {
                     state
                         .production_streak
@@ -268,7 +341,8 @@ fn worker_loop(shared: Arc<Shared>) {
             }
             state = match shared.changed.wait(state) {
                 Ok(state) => state,
-                Err(_) => {
+                Err(poisoned) => {
+                    drop(poisoned.into_inner());
                     fail_pending(&shared);
                     return;
                 }
@@ -282,6 +356,7 @@ fn worker_loop(shared: Arc<Shared>) {
         drop(context);
         match shared.state.lock() {
             Ok(mut state) => {
+                state.running.remove(&job.id);
                 if state.governor.release(&job.key, true).is_err() {
                     state.closing = true;
                 }
@@ -293,7 +368,10 @@ fn worker_loop(shared: Arc<Shared>) {
                     .reserved_units
                     .saturating_sub(estimate.execution_units());
             }
-            Err(_) => fail_pending(&shared),
+            Err(poisoned) => {
+                drop(poisoned.into_inner());
+                fail_pending(&shared)
+            }
         }
         shared.changed.notify_all();
         let _ = catch_unwind(AssertUnwindSafe(|| task.complete()));

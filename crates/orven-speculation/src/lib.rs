@@ -10,5 +10,5 @@ pub use governor::ScopeLimits;
 
 pub use completion::WorkHandle;
 pub use error::{Backpressure, ExecutionError};
-pub use pool::{CpuExecutor, CpuPool, PoolConfig};
+pub use pool::{CpuExecutor, CpuPool, PoolConfig, WorkCancellation};
 pub use queue::{BoundedQueue, QueueFull};
