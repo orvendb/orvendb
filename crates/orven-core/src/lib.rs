@@ -11,7 +11,9 @@ pub mod page;
 pub mod revision;
 pub mod scope;
 pub mod storage_candidate;
+pub mod uuid;
 pub mod value;
+pub use uuid::Uuid;
 pub mod workload;
 
 pub use error::{Error, ErrorKind, Result};

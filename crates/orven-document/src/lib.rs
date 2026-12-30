@@ -1,4 +1,8 @@
+mod datetime;
 mod error;
+pub use datetime::{
+    TIMESTAMP_TEXT_FORMAT, format_utc_timestamp, parse_utc_timestamp, timestamp_order_key,
+};
 mod identity;
 mod limits;
 mod value_codec;

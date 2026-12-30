@@ -100,6 +100,8 @@ fn measure_node(
             }
             Ok(())
         }
+        DocumentValue::Timestamp(_) => budget.add(8),
+        DocumentValue::Uuid(_) => budget.add(16),
         _ => Err(DocumentError::Unsupported),
     }
 }
@@ -152,6 +154,14 @@ fn encode_node(value: &DocumentValue, out: &mut Vec<u8>) -> Result<(), DocumentE
             for value in values {
                 encode_node(value, out)?;
             }
+        }
+        DocumentValue::Timestamp(value) => {
+            out.push(7);
+            out.extend_from_slice(&value.unix_micros().to_le_bytes())
+        }
+        DocumentValue::Uuid(value) => {
+            out.push(10);
+            out.extend_from_slice(&value.to_bytes())
         }
         _ => return Err(DocumentError::Unsupported),
     }
@@ -295,6 +305,20 @@ impl<'a> Input<'a> {
                 } else {
                     None
                 }
+            }
+            [7] => {
+                self.budget.add(8)?;
+                Some(DocumentValue::Timestamp(
+                    orven_core::clock::Timestamp::from_unix_micros(i64::from_le_bytes(
+                        self.array()?,
+                    )),
+                ))
+            }
+            [10] => {
+                self.budget.add(16)?;
+                Some(DocumentValue::Uuid(orven_core::Uuid::from_bytes(
+                    self.array()?,
+                )))
             }
             _ => return Err(DocumentError::Encoding),
         };
