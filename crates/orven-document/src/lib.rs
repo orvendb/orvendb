@@ -14,6 +14,7 @@ mod reference;
 pub use reference::ReferenceTarget;
 mod identity;
 mod json;
+pub use json::parse_plain_json_body;
 mod json_output;
 pub use json_output::write_json_document;
 mod jsonl;

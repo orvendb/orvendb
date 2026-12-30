@@ -9,6 +9,102 @@ use serde_json::Value as J;
 use std::collections::BTreeMap;
 
 pub const TYPED_JSON_FORMAT: &str = "orvendb-typed-json-v1";
+pub fn parse_plain_json_body(
+    bytes: &[u8],
+    limits: ValueLimits,
+    json: JsonLimits,
+) -> Result<DocumentBody, DocumentError> {
+    limits.validate()?;
+    json.validate()?;
+    if bytes.len() > json.maximum_record_bytes {
+        return Err(DocumentError::Limit);
+    }
+    check_integer_tokens(bytes)?;
+    fn convert(value: J, limits: ValueLimits, depth: usize) -> Result<V, DocumentError> {
+        if depth > limits.maximum_depth {
+            return Err(DocumentError::Limit);
+        }
+        Ok(match value {
+            J::Null => V::Null,
+            J::Bool(value) => V::Boolean(value),
+            J::Number(value) => {
+                if let Some(value) = value.as_i64() {
+                    V::Integer(value)
+                } else if let Some(value) = value.as_u64() {
+                    V::Unsigned(value)
+                } else {
+                    V::Float(FiniteFloat::new(
+                        value.as_f64().ok_or(DocumentError::TypeMismatch)?,
+                    )?)
+                }
+            }
+            J::String(value) => {
+                if value.len() > limits.maximum_string_bytes {
+                    return Err(DocumentError::Limit);
+                }
+                V::String(value)
+            }
+            J::Array(values) => {
+                if values.len() > limits.maximum_array_entries {
+                    return Err(DocumentError::Limit);
+                }
+                let mut output = Vec::new();
+                output.try_reserve_exact(values.len())?;
+                for value in values {
+                    output.push(convert(value, limits, depth + 1)?);
+                }
+                V::Array(output)
+            }
+            J::Object(values) => {
+                if values.len() > limits.maximum_fields {
+                    return Err(DocumentError::Limit);
+                }
+                let mut output = BTreeMap::new();
+                for (name, value) in values {
+                    crate::check_field_name(&name)?;
+                    output.insert(name, convert(value, limits, depth + 1)?);
+                }
+                V::Object(output)
+            }
+        })
+    }
+    DocumentBody::new(convert(raw_json::parse(bytes, json)?, limits, 1)?, limits)
+}
+fn check_integer_tokens(bytes: &[u8]) -> Result<(), DocumentError> {
+    let mut quoted = false;
+    let mut escaped = false;
+    let mut position = 0;
+    while let Some(byte) = bytes.get(position).copied() {
+        if quoted {
+            if escaped {
+                escaped = false;
+            } else if byte == b'\\' {
+                escaped = true;
+            } else if byte == b'"' {
+                quoted = false;
+            }
+        } else if byte == b'"' {
+            quoted = true;
+        } else if byte == b'-' || byte.is_ascii_digit() {
+            let start = position;
+            while bytes.get(position).is_some_and(|byte| {
+                byte.is_ascii_digit() || matches!(byte, b'-' | b'+' | b'.' | b'e' | b'E')
+            }) {
+                position += 1;
+            }
+            let token = bytes.get(start..position).ok_or(DocumentError::Encoding)?;
+            if !token.iter().any(|byte| matches!(byte, b'.' | b'e' | b'E')) {
+                let text = std::str::from_utf8(token).map_err(|_| DocumentError::TypeMismatch)?;
+                if text.parse::<i64>().is_err() && text.parse::<u64>().is_err() {
+                    return Err(DocumentError::TypeMismatch);
+                }
+            }
+            continue;
+        }
+        position += 1;
+    }
+    Ok(())
+}
 #[derive(Clone, Copy, Debug)]
 pub struct JsonLimits {
     pub maximum_file_bytes: usize,
