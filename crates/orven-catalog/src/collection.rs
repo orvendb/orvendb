@@ -78,6 +78,24 @@ impl CollectionMetadata {
     pub fn data_root_key(&self) -> Result<RootKey, CatalogError> {
         RootKey::new(RootKind::Collection, self.id.as_str())
     }
+    pub fn renamed(&self, name: CatalogName, revision: Revision) -> Result<Self, CatalogError> {
+        if self.retired {
+            return Err(CatalogError::Missing);
+        }
+        if self.name == name || self.revision == revision {
+            return Err(CatalogError::Duplicate);
+        }
+        let mut renamed = self.clone();
+        renamed.name = name;
+        renamed.revision = revision;
+        renamed.version = self
+            .version
+            .get()
+            .checked_add(1)
+            .and_then(NonZeroU64::new)
+            .ok_or(CatalogError::Limit)?;
+        Ok(renamed)
+    }
     pub fn encode(&self) -> Result<Vec<u8>, CatalogError> {
         let mut out = Encoder::new(b"ORCL");
         for text in [

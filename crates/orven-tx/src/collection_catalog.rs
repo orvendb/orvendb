@@ -7,6 +7,38 @@ use orven_core::{cancellation::CancellationToken, identifier::CollectionId, page
 use orven_storage::tree::{LocalTreeRoot, TreeRoot};
 
 impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
+    pub fn rename_collection(
+        mut self,
+        id: &CollectionId,
+        name: CatalogName,
+        cancel: &CancellationToken,
+    ) -> Result<(Self, CollectionMetadata), TransactionError> {
+        let record = self
+            .collection(orven_catalog::CollectionSelector::Id(id), cancel)?
+            .ok_or(CatalogError::Missing)?;
+        let tree = collection_metadata_root()?;
+        if self
+            .metadata_bytes(&tree, &collection_name_key(&name), cancel)?
+            .is_some()
+        {
+            return Err(CatalogError::Duplicate.into());
+        }
+        let renamed = record.renamed(name, catalog_revision()?)?;
+        self.stage(&tree, &collection_name_key(record.name()), None, cancel)?;
+        self.stage(
+            &tree,
+            &collection_name_key(renamed.name()),
+            Some(id.as_str().as_bytes()),
+            cancel,
+        )?;
+        self.stage(
+            &tree,
+            &collection_metadata_key(id),
+            Some(&renamed.encode()?),
+            cancel,
+        )?;
+        Ok((self, renamed))
+    }
     pub(crate) fn check_document_database(&self) -> Result<(), TransactionError> {
         if self.identity().branch().database() == &directory_scope()? {
             return Err(TransactionError::ScopeMismatch);
