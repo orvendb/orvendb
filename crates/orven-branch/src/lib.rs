@@ -12,6 +12,7 @@ mod main_branch;
 mod metadata;
 mod name;
 mod rename;
+mod resolution;
 mod snapshot;
 
 pub use ancestry::validate_ancestry;
@@ -23,4 +24,5 @@ pub use listing::{BranchListCursor, BranchPage, MAX_BRANCH_LIST_ENTRIES};
 pub use lookup::BranchSelector;
 pub use metadata::{BranchHead, BranchKind, BranchLineage, BranchMetadata, BranchState};
 pub use name::{MAX_BRANCH_NAME_BYTES, validate_branch_name};
+pub use resolution::ResolvedBranch;
 pub use snapshot::CatalogSnapshot;
