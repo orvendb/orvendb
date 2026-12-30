@@ -14,5 +14,5 @@ pub use telemetry::{QueueTelemetry, SchedulerSnapshot, ScopeLoad};
 
 pub use completion::WorkHandle;
 pub use error::{Backpressure, ExecutionError};
-pub use pool::{CpuExecutor, CpuPool, PoolConfig, WorkCancellation};
+pub use pool::{CpuExecutor, CpuPool, PoolConfig, Shutdown, ShutdownMode, WorkCancellation};
 pub use queue::{BoundedQueue, QueueFull};

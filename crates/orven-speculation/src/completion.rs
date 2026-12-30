@@ -76,6 +76,9 @@ impl<T> WorkHandle<T> {
         }
     }
     pub fn wait_blocking(self) -> Result<T, ExecutionError> {
+        if self.cancellation.on_worker() {
+            return Err(ExecutionError::WouldDeadlock);
+        }
         let mut state = self
             .completion
             .state

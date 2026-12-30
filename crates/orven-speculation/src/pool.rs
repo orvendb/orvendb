@@ -1,7 +1,11 @@
 use std::{
+    cell::Cell,
     collections::HashMap,
+    future::Future,
     panic::{AssertUnwindSafe, catch_unwind},
+    pin::Pin,
     sync::{Arc, Condvar, Mutex, Weak},
+    task::{Context, Poll, Waker},
     thread::{self, JoinHandle},
     time::{Duration, Instant},
 };
@@ -55,6 +59,9 @@ struct Job {
     task: Box<dyn Task>,
 }
 struct State {
+    workers_alive: usize,
+    cancel_shutdown: bool,
+    shutdown_waker: Option<Waker>,
     totals: QueueTelemetry,
     next_id: u64,
     running: HashMap<u64, orven_core::cancellation::CancellationToken>,
@@ -79,12 +86,69 @@ pub struct CpuPool {
     executor: CpuExecutor,
     workers: Vec<JoinHandle<()>>,
 }
+thread_local! { static CURRENT_POOL:Cell<usize>=const {Cell::new(0)}; }
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ShutdownMode {
+    Drain,
+    Cancel,
+}
+pub struct Shutdown<'a> {
+    pool: &'a mut CpuPool,
+}
+impl Future for Shutdown<'_> {
+    type Output = Result<SchedulerSnapshot, ExecutionError>;
+    fn poll(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Self::Output> {
+        let waker = cx.waker().clone();
+        let mut state = match self.pool.executor.shared.state.lock() {
+            Ok(state) => state,
+            Err(_) => return Poll::Ready(Err(ExecutionError::Poisoned)),
+        };
+        if state.workers_alive == 0 {
+            drop(state);
+            return Poll::Ready(self.pool.executor.snapshot());
+        }
+        state.shutdown_waker = Some(waker);
+        Poll::Pending
+    }
+}
+struct WorkerExit {
+    shared: Arc<Shared>,
+}
+impl Drop for WorkerExit {
+    fn drop(&mut self) {
+        let waker = {
+            let mut state = match self.shared.state.lock() {
+                Ok(state) => state,
+                Err(poisoned) => poisoned.into_inner(),
+            };
+            state.workers_alive = state.workers_alive.saturating_sub(1);
+            if state.workers_alive == 0 {
+                state.shutdown_waker.take()
+            } else {
+                None
+            }
+        };
+        CURRENT_POOL.with(|current| current.set(0));
+        self.shared.changed.notify_all();
+        if let Some(waker) = waker
+            && catch_unwind(AssertUnwindSafe(|| waker.wake())).is_err()
+        {
+            record_wake_failure(&self.shared);
+        }
+    }
+}
 #[derive(Clone)]
 pub struct WorkCancellation {
     shared: Weak<Shared>,
     id: u64,
 }
 impl WorkCancellation {
+    pub(crate) fn on_worker(&self) -> bool {
+        self.shared.upgrade().is_some_and(|shared| {
+            CURRENT_POOL.with(|current| current.get() == Arc::as_ptr(&shared) as usize)
+        })
+    }
     pub fn cancel(&self) -> Result<bool, ExecutionError> {
         let Some(shared) = self.shared.upgrade() else {
             return Ok(false);
@@ -159,6 +223,9 @@ impl CpuPool {
         })?;
         let shared = Arc::new(Shared {
             state: Mutex::new(State {
+                workers_alive: 0,
+                cancel_shutdown: false,
+                shutdown_waker: None,
                 totals: QueueTelemetry::default(),
                 next_id: 0,
                 running,
@@ -184,10 +251,26 @@ impl CpuPool {
             })?;
         for index in 0..config.workers {
             let shared = pool.executor.shared.clone();
-            let worker = thread::Builder::new()
+            {
+                let mut state = shared.state.lock().map_err(|_| ExecutionError::Poisoned)?;
+                state.workers_alive += 1;
+            }
+            let worker = match thread::Builder::new()
                 .name(format!("orven-cpu-{index}"))
                 .spawn(move || worker_loop(shared))
-                .map_err(ExecutionError::ThreadStart)?;
+            {
+                Ok(worker) => worker,
+                Err(error) => {
+                    let mut state = pool
+                        .executor
+                        .shared
+                        .state
+                        .lock()
+                        .map_err(|_| ExecutionError::Poisoned)?;
+                    state.workers_alive = state.workers_alive.saturating_sub(1);
+                    return Err(ExecutionError::ThreadStart(error));
+                }
+            };
             pool.workers.push(worker);
         }
         Ok(pool)
@@ -195,8 +278,94 @@ impl CpuPool {
     pub fn executor(&self) -> CpuExecutor {
         self.executor.clone()
     }
+    pub fn shutdown(&mut self, mode: ShutdownMode) -> Result<Shutdown<'_>, ExecutionError> {
+        self.executor.begin_shutdown(mode)?;
+        Ok(Shutdown { pool: self })
+    }
+    pub fn shutdown_blocking(
+        &mut self,
+        mode: ShutdownMode,
+        timeout: Duration,
+    ) -> Result<SchedulerSnapshot, ExecutionError> {
+        if CURRENT_POOL.with(|current| current.get() == Arc::as_ptr(&self.executor.shared) as usize)
+        {
+            return Err(ExecutionError::WouldDeadlock);
+        }
+        let deadline = Instant::now()
+            .checked_add(timeout)
+            .ok_or(ExecutionError::InvalidLimits)?;
+        self.executor.begin_shutdown(mode)?;
+        let mut state = self
+            .executor
+            .shared
+            .state
+            .lock()
+            .map_err(|_| ExecutionError::Poisoned)?;
+        while state.workers_alive > 0 {
+            let remaining = deadline
+                .checked_duration_since(Instant::now())
+                .ok_or(ExecutionError::ShutdownTimeout)?;
+            let (next, wait) = self
+                .executor
+                .shared
+                .changed
+                .wait_timeout(state, remaining)
+                .map_err(|_| ExecutionError::Poisoned)?;
+            state = next;
+            if wait.timed_out() && state.workers_alive > 0 {
+                return Err(ExecutionError::ShutdownTimeout);
+            }
+        }
+        drop(state);
+        let mut failed = false;
+        for worker in self.workers.drain(..) {
+            if worker.join().is_err() {
+                failed = true;
+            }
+        }
+        if failed {
+            return Err(ExecutionError::WorkerJoin);
+        }
+        self.executor.snapshot()
+    }
 }
 impl CpuExecutor {
+    pub fn begin_shutdown(&self, mode: ShutdownMode) -> Result<(), ExecutionError> {
+        {
+            let mut state = self
+                .shared
+                .state
+                .lock()
+                .map_err(|_| ExecutionError::Poisoned)?;
+            state.closing = true;
+            state.cancel_shutdown |= mode == ShutdownMode::Cancel;
+            if state.cancel_shutdown {
+                for token in state.running.values() {
+                    token.cancel();
+                }
+            }
+        }
+        self.shared.changed.notify_all();
+        if mode == ShutdownMode::Cancel {
+            loop {
+                let id = {
+                    let state = self
+                        .shared
+                        .state
+                        .lock()
+                        .map_err(|_| ExecutionError::Poisoned)?;
+                    state.queue.iter().next().map(|job| job.id)
+                };
+                let Some(id) = id else { break };
+                WorkCancellation {
+                    shared: Arc::downgrade(&self.shared),
+                    id,
+                }
+                .cancel()?;
+            }
+        }
+        Ok(())
+    }
     pub fn snapshot(&self) -> Result<SchedulerSnapshot, ExecutionError> {
         let state = self
             .shared
@@ -205,6 +374,7 @@ impl CpuExecutor {
             .map_err(|_| ExecutionError::Poisoned)?;
         let (tracked_branches, tracked_databases) = state.governor.tracked();
         Ok(SchedulerSnapshot {
+            workers_alive: state.workers_alive,
             queued: state.queue.len(),
             running: state.active,
             reserved_memory_bytes: state.reserved_memory,
@@ -346,6 +516,10 @@ impl CpuExecutor {
     }
 }
 fn worker_loop(shared: Arc<Shared>) {
+    CURRENT_POOL.with(|current| current.set(Arc::as_ptr(&shared) as usize));
+    let _exit = WorkerExit {
+        shared: shared.clone(),
+    };
     loop {
         let mut state = match shared.state.lock() {
             Ok(state) => state,
@@ -400,6 +574,9 @@ fn worker_loop(shared: Arc<Shared>) {
                     return;
                 }
                 state.active += 1;
+                if state.cancel_shutdown {
+                    job.descriptor.cancellation().cancel();
+                }
                 state.totals.started = state.totals.started.saturating_add(1);
                 state.totals.waited(job.enqueued.elapsed());
                 state
@@ -509,16 +686,14 @@ fn record_wake_failure(shared: &Shared) {
 }
 impl Drop for CpuPool {
     fn drop(&mut self) {
-        {
-            let mut state = match self.executor.shared.state.lock() {
-                Ok(state) => state,
-                Err(poisoned) => poisoned.into_inner(),
-            };
-            state.closing = true;
+        if self.executor.begin_shutdown(ShutdownMode::Cancel).is_err() {
+            fail_pending(&self.executor.shared);
         }
-        self.executor.shared.changed.notify_all();
+        let current = thread::current().id();
         for worker in self.workers.drain(..) {
-            let _ = worker.join();
+            if worker.thread().id() != current && worker.join().is_err() {
+                fail_pending(&self.executor.shared);
+            }
         }
     }
 }

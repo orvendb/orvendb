@@ -18,6 +18,7 @@ pub struct QueueTelemetry {
 }
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct SchedulerSnapshot {
+    pub workers_alive: usize,
     pub queued: usize,
     pub running: usize,
     pub reserved_memory_bytes: u64,

@@ -12,6 +12,9 @@ pub enum Backpressure {
 
 #[derive(Debug)]
 pub enum ExecutionError {
+    ShutdownTimeout,
+    WouldDeadlock,
+    WorkerJoin,
     MemoryExceeded,
     Cancelled,
     Deadline,
@@ -30,6 +33,9 @@ pub enum ExecutionError {
 impl fmt::Display for ExecutionError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
+            Self::ShutdownTimeout => "execution shutdown is still waiting for workers",
+            Self::WouldDeadlock => "blocking wait on the same CPU pool is forbidden",
+            Self::WorkerJoin => "CPU worker failed during shutdown",
             Self::MemoryExceeded => "execution memory budget exceeded",
             Self::Cancelled => "execution cancelled",
             Self::Deadline => "execution deadline exceeded",
