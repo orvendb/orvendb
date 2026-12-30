@@ -64,6 +64,23 @@ pub struct PrivateLeaf {
     payload_bytes: usize,
 }
 
+pub struct LeafSplit {
+    pages: Vec<PrivateLeaf>,
+}
+
+impl LeafSplit {
+    pub fn pages(&self) -> &[PrivateLeaf] {
+        &self.pages
+    }
+    pub fn separator_key(&self, index: usize) -> Result<&[u8], TreeError> {
+        self.pages
+            .get(index.checked_add(1).ok_or(TreeError::EntryIndex)?)
+            .ok_or(TreeError::EntryIndex)?
+            .entry(0)
+            .map(|entry| entry.key)
+    }
+}
+
 pub(crate) fn copy_bytes(bytes: &[u8]) -> Result<Vec<u8>, TreeError> {
     let mut copied = Vec::new();
     copied.try_reserve_exact(bytes.len())?;
@@ -95,6 +112,77 @@ fn entry_weight(
 }
 
 impl PrivateLeaf {
+    pub fn split_insert(&self, key: &[u8], value: LeafValue<'_>) -> Result<LeafSplit, TreeError> {
+        let index = match self.search(key)? {
+            LeafSearch::Found(_) => return Err(TreeError::DuplicateKey),
+            LeafSearch::InsertAt(index) => index,
+        };
+        let weight = entry_weight(key, value, self.page_size)?;
+        if self
+            .payload_bytes
+            .checked_add(weight)
+            .is_some_and(|size| size <= self.page_size.bytes() as usize - PAGE_HEADER_BYTES)
+        {
+            return Err(TreeError::SplitNotRequired);
+        }
+        let mut entries = Vec::new();
+        entries.try_reserve_exact(self.entries.len() + 1)?;
+        entries.extend(self.entries.iter().map(OwnedEntry::as_entry));
+        entries.insert(index, LeafEntry { key, value });
+        let budget = self.page_size.bytes() as usize - PAGE_HEADER_BYTES - HEADER_BYTES;
+        let mut total = 0usize;
+        for entry in &entries {
+            total = total
+                .checked_add(entry_weight(entry.key, entry.value, self.page_size)?)
+                .ok_or(TreeError::PageFull)?;
+        }
+        let mut prefix = 0usize;
+        let mut best: Option<(usize, usize)> = None;
+        for cut in 1..entries.len() {
+            let entry = entries.get(cut - 1).ok_or(TreeError::EntryIndex)?;
+            prefix += entry_weight(entry.key, entry.value, self.page_size)?;
+            let suffix = total - prefix;
+            if prefix <= budget
+                && suffix <= budget
+                && best.is_none_or(|(_, difference)| prefix.abs_diff(suffix) < difference)
+            {
+                best = Some((cut, prefix.abs_diff(suffix)));
+            }
+        }
+        let mut boundaries = Vec::new();
+        boundaries.try_reserve_exact(3)?;
+        if let Some((cut, _)) = best {
+            boundaries.push(cut);
+            boundaries.push(entries.len());
+        } else {
+            let mut used = 0;
+            for (index, entry) in entries.iter().enumerate() {
+                let weight = entry_weight(entry.key, entry.value, self.page_size)?;
+                if used + weight > budget {
+                    boundaries.push(index);
+                    used = 0;
+                }
+                used += weight;
+            }
+            boundaries.push(entries.len());
+        }
+        if !(2..=3).contains(&boundaries.len()) {
+            return Err(TreeError::RebalanceImpossible);
+        }
+        let mut pages = Vec::new();
+        pages.try_reserve_exact(boundaries.len())?;
+        let mut start = 0;
+        for end in boundaries {
+            let mut page = Self::new(self.page_size);
+            for entry in entries.get(start..end).ok_or(TreeError::EntryIndex)? {
+                page.insert(entry.key, entry.value)?;
+            }
+            pages.push(page);
+            start = end;
+        }
+        Ok(LeafSplit { pages })
+    }
+
     pub fn new(page_size: PageSizeCandidate) -> Self {
         Self {
             entries: Vec::new(),

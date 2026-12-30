@@ -5,6 +5,8 @@ use std::fmt;
 use orven_core::{Error, ErrorKind};
 
 pub enum TreeError {
+    SplitNotRequired,
+    RebalanceImpossible,
     KeyNotFound,
     DuplicateKey,
     InvalidOverflowChunk,
@@ -47,6 +49,8 @@ pub enum TreeError {
 impl TreeError {
     pub fn kind(&self) -> ErrorKind {
         match self {
+            Self::SplitNotRequired => ErrorKind::InvalidInput,
+            Self::RebalanceImpossible => ErrorKind::ResourceExhausted,
             Self::KeyNotFound => ErrorKind::NotFound,
             Self::DuplicateKey => ErrorKind::Conflict,
             Self::InvalidOverflowChunk => ErrorKind::InvalidInput,
@@ -82,6 +86,8 @@ impl TreeError {
 
     pub fn code(&self) -> &'static str {
         match self {
+            Self::SplitNotRequired => "tree_split_not_required",
+            Self::RebalanceImpossible => "tree_rebalance_capacity",
             Self::KeyNotFound => "tree_key_not_found",
             Self::DuplicateKey => "tree_duplicate_key",
             Self::InvalidOverflowChunk => "tree_overflow_chunk",
