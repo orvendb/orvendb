@@ -14,6 +14,7 @@ mod name;
 mod rename;
 mod resolution;
 mod snapshot;
+mod write;
 
 pub use ancestry::validate_ancestry;
 pub use catalog::{BranchCatalog, CatalogEdit};
@@ -26,3 +27,4 @@ pub use metadata::{BranchHead, BranchKind, BranchLineage, BranchMetadata, Branch
 pub use name::{MAX_BRANCH_NAME_BYTES, validate_branch_name};
 pub use resolution::ResolvedBranch;
 pub use snapshot::CatalogSnapshot;
+pub use write::{BranchWrite, PreparedBranchWrite};

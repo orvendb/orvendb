@@ -1,0 +1,100 @@
+use orven_core::{Revision, cancellation::CancellationToken, page::PageReader};
+use orven_storage::{
+    AllocationOwner, AppendAllocator,
+    tree::{EditLimits, FrozenTree, LeafValue, LookupValue, TreeEdit, TreeReader, TreeRoot},
+};
+
+use super::{BranchError, BranchHead, BranchIdentity, BranchState, ResolvedBranch};
+
+pub struct BranchWrite<'reader, 'source, R: PageReader + ?Sized> {
+    tree: TreeEdit<'reader, 'source, R>,
+    selected: ResolvedBranch,
+}
+pub struct PreparedBranchWrite {
+    pub(crate) identity: BranchIdentity,
+    pub(crate) expected: BranchHead,
+    pub(crate) tree: FrozenTree,
+    pub(crate) revision: Revision,
+}
+impl PreparedBranchWrite {
+    pub fn identity(&self) -> &BranchIdentity {
+        &self.identity
+    }
+    pub fn expected_head(&self) -> &BranchHead {
+        &self.expected
+    }
+    pub fn root(&self) -> &TreeRoot {
+        self.tree.root()
+    }
+    pub fn revision(&self) -> Revision {
+        self.revision
+    }
+}
+impl ResolvedBranch {
+    pub fn edit<'reader, 'source, R: PageReader + ?Sized>(
+        &self,
+        reader: &'reader TreeReader<'source, R>,
+        owner: AllocationOwner,
+        limits: EditLimits,
+        cancel: &CancellationToken,
+    ) -> Result<BranchWrite<'reader, 'source, R>, BranchError> {
+        if &owner.scope.database != self.identity().database()
+            || &owner.scope.branch != self.identity().id()
+        {
+            return Err(BranchError::ScopeMismatch);
+        }
+        if self.state() != BranchState::Active {
+            return Err(BranchError::InvalidState);
+        }
+        Ok(BranchWrite {
+            tree: reader.edit(self.head().root(), owner, limits, cancel)?,
+            selected: self.clone(),
+        })
+    }
+}
+impl<R: PageReader + ?Sized> BranchWrite<'_, '_, R> {
+    pub fn insert(
+        &mut self,
+        key: &[u8],
+        value: LeafValue<'_>,
+        cancel: &CancellationToken,
+    ) -> Result<(), BranchError> {
+        Ok(self.tree.insert(key, value, cancel)?)
+    }
+    pub fn replace(
+        &mut self,
+        key: &[u8],
+        value: LeafValue<'_>,
+        cancel: &CancellationToken,
+    ) -> Result<(), BranchError> {
+        Ok(self.tree.replace(key, value, cancel)?)
+    }
+    pub fn remove(&mut self, key: &[u8], cancel: &CancellationToken) -> Result<(), BranchError> {
+        Ok(self.tree.remove(key, cancel)?)
+    }
+    pub fn lookup(
+        &mut self,
+        key: &[u8],
+        cancel: &CancellationToken,
+    ) -> Result<Option<LookupValue>, BranchError> {
+        Ok(self.tree.lookup(key, cancel)?)
+    }
+    pub fn freeze(
+        self,
+        allocator: &AppendAllocator<'_>,
+        revision: Revision,
+        cancel: &CancellationToken,
+    ) -> Result<PreparedBranchWrite, BranchError> {
+        let tree = self.tree.freeze(allocator, cancel)?;
+        if tree.root() != self.selected.head().root() && revision == self.selected.head().revision()
+        {
+            return Err(BranchError::InvalidMetadata);
+        }
+        Ok(PreparedBranchWrite {
+            identity: self.selected.identity().clone(),
+            expected: self.selected.head().clone(),
+            tree,
+            revision,
+        })
+    }
+}
