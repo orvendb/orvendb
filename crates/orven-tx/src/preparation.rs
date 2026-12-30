@@ -8,7 +8,10 @@ use orven_core::{
 };
 use orven_storage::{
     AppendAllocator,
-    tree::{EditLimits, LeafValue, LocalTreeRoot, TreeRoot},
+    tree::{
+        EditLimits, FrozenOverflow, LeafValue, LocalTreeRoot, OverflowWriteLimits, PrivateLeaf,
+        TreeError, TreeRoot,
+    },
 };
 
 use crate::{
@@ -252,6 +255,31 @@ impl<R: PageReader + ?Sized> ValidatedTransaction<'_, '_, R> {
             });
             let mut edit = reader.edit(&base, owner.clone(), EditLimits::default(), cancel)?;
             for entry in writes.iter().filter(|entry| &entry.root == key) {
+                if let Some(bytes) = &entry.after {
+                    match PrivateLeaf::new(base.page_size())
+                        .insert(&entry.key, LeafValue::Inline(bytes))
+                    {
+                        Ok(()) => (),
+                        Err(TreeError::PageFull) => {
+                            let overflow = FrozenOverflow::create(
+                                &base,
+                                owner.clone(),
+                                bytes,
+                                OverflowWriteLimits::new(limits.maximum_bytes() as u64, 65536)?,
+                                allocator,
+                                cancel,
+                            )?;
+                            add_allocations(&mut allocations, overflow.allocated_pages())?;
+                            if entry.before.is_some() {
+                                edit.replace_overflow(&entry.key, &overflow, cancel)?;
+                            } else {
+                                edit.insert_overflow(&entry.key, &overflow, cancel)?;
+                            }
+                            continue;
+                        }
+                        Err(error) => return Err(error.into()),
+                    }
+                }
                 match (&entry.before, &entry.after) {
                     (None, Some(bytes)) => {
                         edit.insert(&entry.key, LeafValue::Inline(bytes), cancel)?

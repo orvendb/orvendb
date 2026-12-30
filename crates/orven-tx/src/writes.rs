@@ -1,6 +1,6 @@
 use orven_catalog::RootKey;
 use orven_core::{cancellation::CancellationToken, page::PageReader};
-use orven_storage::tree::{LeafValue, LookupValue, OwnedLeafValue, PrivateLeaf};
+use orven_storage::tree::{LeafValue, LookupValue, OwnedLeafValue};
 
 use crate::{
     Transaction, TransactionAccess, TransactionError,
@@ -108,8 +108,10 @@ impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
             return Err(orven_catalog::CatalogError::Missing.into());
         }
         check_key(key)?;
-        if let Some(bytes) = after {
-            PrivateLeaf::new(self.pin.root().page_size()).insert(key, LeafValue::Inline(bytes))?;
+        if let Some(bytes) = after
+            && bytes.len() > self.limits.maximum_bytes()
+        {
+            return Err(TransactionError::Limit);
         }
         if let Some(index) = self
             .writes

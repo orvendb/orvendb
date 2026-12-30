@@ -29,11 +29,15 @@ impl OverflowWriteLimits {
 }
 
 pub struct FrozenOverflow {
+    allocations: Vec<orven_core::page::PageId>,
     context: TreeRoot,
     owner: AllocationOwner,
     descriptor: OverflowDescriptor,
 }
 impl FrozenOverflow {
+    pub fn allocated_pages(&self) -> &[orven_core::page::PageId] {
+        &self.allocations
+    }
     pub fn descriptor(&self) -> OverflowDescriptor {
         self.descriptor
     }
@@ -93,6 +97,10 @@ impl FrozenOverflow {
         })();
         match result {
             Ok(descriptor) => Ok(Self {
+                allocations: allocations
+                    .iter()
+                    .map(crate::PrivateAllocation::page_id)
+                    .collect(),
                 context: context.clone(),
                 owner,
                 descriptor,
