@@ -10,6 +10,7 @@ use std::ops::Bound;
 #[derive(Clone)]
 pub struct CatalogCursor {
     root: TreeRoot,
+    tree: RootKey,
     prefix: Vec<u8>,
     after: Vec<u8>,
 }
@@ -264,7 +265,9 @@ impl<'reader, 'source, R: PageReader + ?Sized> CatalogView<'reader, 'source, R> 
         if maximum == 0 || maximum > 256 {
             return Err(CatalogError::Limit);
         }
-        if cursor.is_some_and(|cursor| cursor.root != *self.root || cursor.prefix != prefix) {
+        if cursor.is_some_and(|cursor| {
+            cursor.root != *self.root || cursor.tree != *tree || cursor.prefix != prefix
+        }) {
             return Err(CatalogError::StaleCursor);
         }
         let Some(root) = CatalogRoots::lookup(self.reader, self.root, tree, cancel)? else {
@@ -299,6 +302,7 @@ impl<'reader, 'source, R: PageReader + ?Sized> CatalogView<'reader, 'source, R> 
             entries.pop();
             Some(CatalogCursor {
                 root: self.root.clone(),
+                tree: tree.clone(),
                 prefix: prefix.to_vec(),
                 after: entries.last().ok_or(CatalogError::Encoding)?.0.clone(),
             })
@@ -306,6 +310,43 @@ impl<'reader, 'source, R: PageReader + ?Sized> CatalogView<'reader, 'source, R> 
             None
         };
         Ok(CatalogPage { entries, next })
+    }
+    pub fn collections(
+        &self,
+        maximum: usize,
+        cursor: Option<&CatalogCursor>,
+        cancel: &CancellationToken,
+    ) -> Result<CatalogPage<crate::CollectionMetadata>, CatalogError> {
+        if self.root.database() == &directory_scope()? {
+            return Err(CatalogError::Scope);
+        }
+        let page = self.page(
+            &crate::collection_metadata_root()?,
+            b"c",
+            maximum,
+            cursor,
+            cancel,
+        )?;
+        let mut entries = Vec::new();
+        entries.try_reserve_exact(page.entries.len())?;
+        for (key, bytes) in page.entries {
+            let name = crate::CatalogName::new(
+                std::str::from_utf8(key.get(1..).ok_or(CatalogError::Encoding)?)
+                    .map_err(|_| CatalogError::Encoding)?,
+            )
+            .map_err(|_| CatalogError::Encoding)?;
+            let record = self
+                .collection(crate::CollectionSelector::Name(&name), cancel)?
+                .ok_or(CatalogError::Encoding)?;
+            if record.id().as_str().as_bytes() != bytes {
+                return Err(CatalogError::Encoding);
+            }
+            entries.push(record);
+        }
+        Ok(CatalogPage {
+            entries,
+            next: page.next,
+        })
     }
     pub fn namespaces(
         &self,
