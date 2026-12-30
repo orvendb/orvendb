@@ -8,6 +8,15 @@ pub struct KeyRange {
 }
 
 impl KeyRange {
+    pub(crate) fn buffer_bytes(&self) -> usize {
+        [&self.lower, &self.upper]
+            .into_iter()
+            .map(|bound| match bound {
+                Bound::Included(key) | Bound::Excluded(key) => key.capacity(),
+                Bound::Unbounded => 0,
+            })
+            .sum()
+    }
     pub fn prefix(prefix: &[u8]) -> Result<Self, TreeError> {
         if prefix.is_empty() {
             return Ok(Self::all());

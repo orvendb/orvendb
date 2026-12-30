@@ -5,6 +5,7 @@ use std::fmt;
 use orven_core::{Error, ErrorKind};
 
 pub enum TreeError {
+    IteratorMemory,
     TraversalLimit,
     Batch {
         operation: usize,
@@ -64,6 +65,7 @@ pub enum TreeError {
 impl TreeError {
     pub fn kind(&self) -> ErrorKind {
         match self {
+            Self::IteratorMemory => ErrorKind::ResourceExhausted,
             Self::TraversalLimit => ErrorKind::ResourceExhausted,
             Self::Batch { source, .. } => source.kind(),
             Self::EditLimit => ErrorKind::ResourceExhausted,
@@ -109,6 +111,7 @@ impl TreeError {
 
     pub fn code(&self) -> &'static str {
         match self {
+            Self::IteratorMemory => "tree_iterator_memory",
             Self::TraversalLimit => "tree_traversal_limit",
             Self::Batch { .. } => "tree_mutation_batch",
             Self::EditLimit => "tree_edit_limit",

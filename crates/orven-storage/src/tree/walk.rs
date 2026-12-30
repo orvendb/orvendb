@@ -33,6 +33,9 @@ pub(crate) struct Fence {
 }
 
 impl Fence {
+    pub(crate) fn buffer_bytes(&self) -> usize {
+        self.lower.as_ref().map_or(0, Vec::capacity) + self.upper.as_ref().map_or(0, Vec::capacity)
+    }
     pub(crate) fn internal_child(
         &self,
         node: &InternalNode<'_>,

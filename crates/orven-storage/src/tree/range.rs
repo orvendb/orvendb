@@ -1,5 +1,5 @@
 use std::ops::Bound;
-use std::{collections::HashSet, fmt, iter::FusedIterator};
+use std::{fmt, iter::FusedIterator, mem::size_of};
 
 use orven_core::{
     cancellation::CancellationToken,
@@ -15,6 +15,36 @@ use crate::PageReadBuffer;
 pub struct RangeEntry {
     pub key: Vec<u8>,
     pub value: OwnedLeafValue,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct RangeMemoryLimits {
+    maximum_working_bytes: usize,
+}
+impl RangeMemoryLimits {
+    pub fn new(maximum_working_bytes: usize) -> Result<Self, TreeError> {
+        if maximum_working_bytes == 0 || maximum_working_bytes > 1_073_741_824 {
+            return Err(TreeError::InvalidLimits);
+        }
+        Ok(Self {
+            maximum_working_bytes,
+        })
+    }
+    pub fn maximum_working_bytes(self) -> usize {
+        self.maximum_working_bytes
+    }
+}
+impl Default for RangeMemoryLimits {
+    fn default() -> Self {
+        Self {
+            maximum_working_bytes: 1_048_576,
+        }
+    }
+}
+#[derive(Clone, Copy, Debug)]
+pub struct RangeMemoryUsage {
+    pub resident_bytes: usize,
+    pub peak_accounted_bytes: usize,
 }
 impl fmt::Debug for RangeEntry {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -75,13 +105,14 @@ pub struct RangeIter<'reader, 'source, R: PageReader + ?Sized> {
     cancel: CancellationToken,
     limits: TraversalLimits,
     stack: Vec<Frame>,
-    seen: HashSet<u64>,
     pending: Option<Pending>,
     reads: u64,
     done: bool,
     descending: bool,
     bounds: KeyRange,
     last_key: Option<Vec<u8>>,
+    memory: RangeMemoryLimits,
+    peak_accounted_bytes: usize,
 }
 
 impl<'source, R: PageReader + ?Sized> TreeReader<'source, R> {
@@ -176,7 +207,6 @@ impl<'source, R: PageReader + ?Sized> TreeReader<'source, R> {
             cancel,
             limits,
             stack: Vec::new(),
-            seen: HashSet::new(),
             pending: root
                 .local()
                 .page_id()
@@ -191,11 +221,52 @@ impl<'source, R: PageReader + ?Sized> TreeReader<'source, R> {
             descending,
             bounds,
             last_key: None,
+            memory: RangeMemoryLimits::default(),
+            peak_accounted_bytes: 0,
         })
     }
 }
 
 impl<R: PageReader + ?Sized> RangeIter<'_, '_, R> {
+    pub fn with_memory_limit(mut self, limits: RangeMemoryLimits) -> Result<Self, TreeError> {
+        self.memory = limits;
+        self.ensure_memory(0)?;
+        Ok(self)
+    }
+    pub fn memory_usage(&self) -> RangeMemoryUsage {
+        let resident_bytes = size_of::<Self>()
+            + self.root.store_id().as_str().len()
+            + self.root.database().namespace.as_str().len()
+            + self.root.database().database.as_str().len()
+            + self.bounds.buffer_bytes()
+            + self.last_key.as_ref().map_or(0, Vec::capacity)
+            + self
+                .pending
+                .as_ref()
+                .map_or(0, |pending| pending.fence.buffer_bytes())
+            + self.stack.capacity() * size_of::<Frame>()
+            + self
+                .stack
+                .iter()
+                .map(|frame| frame.buffer.bytes().len() + frame.fence.buffer_bytes())
+                .sum::<usize>();
+        RangeMemoryUsage {
+            resident_bytes,
+            peak_accounted_bytes: self.peak_accounted_bytes.max(resident_bytes),
+        }
+    }
+    fn ensure_memory(&mut self, additional: usize) -> Result<(), TreeError> {
+        let accounted = self
+            .memory_usage()
+            .resident_bytes
+            .checked_add(additional)
+            .ok_or(TreeError::IteratorMemory)?;
+        if accounted > self.memory.maximum_working_bytes {
+            return Err(TreeError::IteratorMemory);
+        }
+        self.peak_accounted_bytes = self.peak_accounted_bytes.max(accounted);
+        Ok(())
+    }
     pub fn cancel(&mut self) {
         self.cancel.cancel();
         self.release_buffers();
@@ -205,7 +276,6 @@ impl<R: PageReader + ?Sized> RangeIter<'_, '_, R> {
     }
     fn release_buffers(&mut self) {
         self.stack = Vec::new();
-        self.seen = HashSet::new();
         self.pending = None;
     }
     pub fn resume_token(&self) -> Result<Option<RangeResume>, TreeError> {
@@ -298,9 +368,11 @@ impl<R: PageReader + ?Sized> RangeIter<'_, '_, R> {
                 if self.reads >= self.limits.maximum_pages {
                     return Err(TreeError::TraversalLimit);
                 }
-                self.reads += 1;
-                self.seen.try_reserve(1)?;
-                if !self.seen.insert(page.slot) {
+                if self
+                    .stack
+                    .iter()
+                    .any(|frame| frame.buffer.header().id().slot == page.slot)
+                {
                     return Err(TreeError::AtPage {
                         page,
                         source: Box::new(TreeError::Cycle),
@@ -309,15 +381,26 @@ impl<R: PageReader + ?Sized> RangeIter<'_, '_, R> {
                 if self.stack.len() >= MAX_TREE_HEIGHT as usize {
                     return Err(TreeError::DepthLimit);
                 }
+                self.ensure_memory(
+                    fence.buffer_bytes()
+                        + self.root.page_size().bytes() as usize * 4
+                        + size_of::<Frame>(),
+                )?;
+                self.reads += 1;
                 let buffer = self.reader.read_node(page, height, &fence, &self.cancel)?;
                 let position = self.start_position(&buffer, height)?;
-                self.stack.try_reserve(1)?;
+                self.stack.try_reserve_exact(1)?;
                 self.stack.push(Frame {
                     buffer,
                     height,
                     fence,
                     position,
                 });
+            }
+            if !self.stack.is_empty() {
+                self.ensure_memory(
+                    self.root.page_size().bytes() as usize * 2 + super::MAX_KEY_BYTES * 2,
+                )?;
             }
             let Some(frame) = self.stack.last_mut() else {
                 return Ok(None);
@@ -381,6 +464,15 @@ impl<R: PageReader + ?Sized> RangeIter<'_, '_, R> {
                 Step::Skip => (),
                 Step::Descend(child) => self.pending = Some(child),
                 Step::Yield(entry) => {
+                    if self.last_key.as_ref().is_some_and(|previous| {
+                        if self.descending {
+                            previous <= &entry.key
+                        } else {
+                            previous >= &entry.key
+                        }
+                    }) {
+                        return Err(TreeError::KeyOrder);
+                    }
                     let key = copy_bytes(&entry.key)?;
                     self.cancel.check()?;
                     self.last_key = Some(key);
