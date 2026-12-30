@@ -1,6 +1,7 @@
 mod ancestry;
 mod bulk;
 mod catalog;
+mod counters;
 mod create_snapshot;
 mod depth;
 mod encoding;
@@ -32,6 +33,7 @@ mod write;
 pub use ancestry::validate_ancestry;
 pub use bulk::{ForkOutcome, ForkRequest};
 pub use catalog::{BranchCatalog, CatalogEdit};
+pub use counters::BranchCounters;
 pub use entry::BranchCatalogEntry;
 pub use error::BranchError;
 pub use expiration::{BranchExpiration, ExpirationPolicy};
