@@ -3,6 +3,8 @@ use std::{collections::TryReserveError, error::Error as StdError, fmt};
 use orven_core::{Error, ErrorKind};
 
 pub enum BranchError {
+    InvalidSnapshot,
+    Tree(orven_storage::tree::TreeError),
     InvalidLimit,
     MissingParent,
     InvalidParent,
@@ -20,6 +22,8 @@ pub enum BranchError {
 impl BranchError {
     pub fn kind(&self) -> ErrorKind {
         match self {
+            Self::InvalidSnapshot => ErrorKind::InvalidInput,
+            Self::Tree(error) => error.kind(),
             Self::InvalidLimit | Self::InvalidParent => ErrorKind::InvalidInput,
             Self::MissingParent => ErrorKind::NotFound,
             Self::AncestryCycle => ErrorKind::Corruption,
@@ -36,6 +40,8 @@ impl BranchError {
     }
     pub fn code(&self) -> &'static str {
         match self {
+            Self::InvalidSnapshot => "branch_snapshot",
+            Self::Tree(error) => error.code(),
             Self::InvalidLimit => "branch_limits",
             Self::MissingParent => "branch_parent_missing",
             Self::InvalidParent => "branch_parent_invalid",
@@ -68,11 +74,17 @@ impl fmt::Display for BranchError {
 impl StdError for BranchError {
     fn source(&self) -> Option<&(dyn StdError + 'static)> {
         match self {
+            Self::Tree(error) => Some(error),
             Self::Source(error) => Some(error),
             Self::Entropy(error) => Some(error),
             Self::Allocation(error) => Some(error),
             _ => None,
         }
+    }
+}
+impl From<orven_storage::tree::TreeError> for BranchError {
+    fn from(error: orven_storage::tree::TreeError) -> Self {
+        Self::Tree(error)
     }
 }
 impl From<Error> for BranchError {
