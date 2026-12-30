@@ -1,3 +1,4 @@
+mod bounds;
 mod edit;
 mod error;
 mod freeze;
@@ -17,6 +18,7 @@ mod root;
 mod sharing;
 mod walk;
 
+pub use bounds::KeyRange;
 pub use edit::{EditLimits, TreeEdit};
 pub use error::TreeError;
 pub use freeze::{AllocatorTreePages, FrozenTree};

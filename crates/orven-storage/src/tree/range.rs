@@ -6,8 +6,8 @@ use orven_core::{
 };
 
 use super::{
-    InternalNode, LeafNode, MAX_TREE_HEIGHT, OwnedLeafValue, TraversalLimits, TreeError,
-    TreeReader, TreeRoot, private_leaf::copy_bytes, walk::Fence,
+    InternalNode, KeyRange, LeafNode, LeafSearch, MAX_TREE_HEIGHT, OwnedLeafValue, TraversalLimits,
+    TreeError, TreeReader, TreeRoot, private_leaf::copy_bytes, walk::Fence,
 };
 use crate::PageReadBuffer;
 
@@ -37,6 +37,7 @@ struct Frame {
     position: usize,
 }
 enum Step {
+    Skip,
     Descend(Pending),
     Yield(RangeEntry),
     Pop,
@@ -53,6 +54,7 @@ pub struct RangeIter<'reader, 'source, R: PageReader + ?Sized> {
     reads: u64,
     done: bool,
     descending: bool,
+    bounds: KeyRange,
 }
 
 impl<'source, R: PageReader + ?Sized> TreeReader<'source, R> {
@@ -62,7 +64,7 @@ impl<'source, R: PageReader + ?Sized> TreeReader<'source, R> {
         limits: TraversalLimits,
         cancel: CancellationToken,
     ) -> Result<RangeIter<'reader, 'source, R>, TreeError> {
-        self.range_ordered(root, limits, cancel, false)
+        self.range_bounded(root, KeyRange::all(), limits, cancel)
     }
 
     pub fn range_reverse<'reader>(
@@ -71,12 +73,32 @@ impl<'source, R: PageReader + ?Sized> TreeReader<'source, R> {
         limits: TraversalLimits,
         cancel: CancellationToken,
     ) -> Result<RangeIter<'reader, 'source, R>, TreeError> {
-        self.range_ordered(root, limits, cancel, true)
+        self.range_bounded_reverse(root, KeyRange::all(), limits, cancel)
+    }
+
+    pub fn range_bounded<'reader>(
+        &'reader self,
+        root: &TreeRoot,
+        bounds: KeyRange,
+        limits: TraversalLimits,
+        cancel: CancellationToken,
+    ) -> Result<RangeIter<'reader, 'source, R>, TreeError> {
+        self.range_ordered(root, bounds, limits, cancel, false)
+    }
+    pub fn range_bounded_reverse<'reader>(
+        &'reader self,
+        root: &TreeRoot,
+        bounds: KeyRange,
+        limits: TraversalLimits,
+        cancel: CancellationToken,
+    ) -> Result<RangeIter<'reader, 'source, R>, TreeError> {
+        self.range_ordered(root, bounds, limits, cancel, true)
     }
 
     fn range_ordered<'reader>(
         &'reader self,
         root: &TreeRoot,
+        bounds: KeyRange,
         limits: TraversalLimits,
         cancel: CancellationToken,
         descending: bool,
@@ -90,19 +112,76 @@ impl<'source, R: PageReader + ?Sized> TreeReader<'source, R> {
             limits,
             stack: Vec::new(),
             seen: HashSet::new(),
-            pending: root.local().page_id().map(|page| Pending {
-                page,
-                height: root.local().height(),
-                fence: Fence::default(),
-            }),
+            pending: root
+                .local()
+                .page_id()
+                .filter(|_| !bounds.is_empty())
+                .map(|page| Pending {
+                    page,
+                    height: root.local().height(),
+                    fence: Fence::default(),
+                }),
             reads: 0,
             done: false,
             descending,
+            bounds,
         })
     }
 }
 
 impl<R: PageReader + ?Sized> RangeIter<'_, '_, R> {
+    fn start_position(&self, buffer: &PageReadBuffer, height: u8) -> Result<usize, TreeError> {
+        let Some(key) = self.bounds.start(self.descending) else {
+            return Ok(0);
+        };
+        if key.is_empty() {
+            return Ok(if self.descending {
+                if height == 1 {
+                    LeafNode::decode(buffer.payload())?.entry_count()
+                } else {
+                    InternalNode::decode(buffer.payload())?.separator_count() + 1
+                }
+            } else {
+                0
+            });
+        }
+        if height == 1 {
+            let leaf = LeafNode::decode(buffer.payload())?;
+            let position = match leaf.search(key)? {
+                LeafSearch::Found(index) => {
+                    if self.descending {
+                        leaf.entry_count() - index - 1
+                    } else {
+                        index
+                    }
+                }
+                LeafSearch::InsertAt(index) => {
+                    if self.descending {
+                        leaf.entry_count() - index
+                    } else {
+                        index
+                    }
+                }
+            };
+            return Ok(position);
+        }
+        let node = InternalNode::decode(buffer.payload())?;
+        let mut lower = 0;
+        let mut upper = node.separator_count();
+        while lower < upper {
+            let middle = lower + (upper - lower) / 2;
+            if node.separator(middle)?.key <= key {
+                lower = middle + 1;
+            } else {
+                upper = middle;
+            }
+        }
+        Ok(if self.descending {
+            node.separator_count() - lower
+        } else {
+            lower
+        })
+    }
     fn finish(&mut self) {
         self.stack.clear();
         self.seen.clear();
@@ -140,12 +219,13 @@ impl<R: PageReader + ?Sized> RangeIter<'_, '_, R> {
                     return Err(TreeError::DepthLimit);
                 }
                 let buffer = self.reader.read_node(page, height, &fence, &self.cancel)?;
+                let position = self.start_position(&buffer, height)?;
                 self.stack.try_reserve(1)?;
                 self.stack.push(Frame {
                     buffer,
                     height,
                     fence,
-                    position: 0,
+                    position,
                 });
             }
             let Some(frame) = self.stack.last_mut() else {
@@ -162,6 +242,15 @@ impl<R: PageReader + ?Sized> RangeIter<'_, '_, R> {
                         frame.position
                     };
                     let entry = leaf.entry(index)?;
+                    if !self.bounds.contains(entry.key) {
+                        frame.position += 1;
+                        if (self.descending && self.bounds.before(entry.key))
+                            || (!self.descending && self.bounds.after(entry.key))
+                        {
+                            return Ok(None);
+                        }
+                        continue;
+                    }
                     let entry = RangeEntry {
                         key: copy_bytes(entry.key)?,
                         value: OwnedLeafValue::copy(entry.value)?,
@@ -186,14 +275,19 @@ impl<R: PageReader + ?Sized> RangeIter<'_, '_, R> {
                     };
                     let fence = frame.fence.internal_child(&node, index)?;
                     frame.position += 1;
-                    Step::Descend(Pending {
-                        page,
-                        height: frame.height - 1,
-                        fence,
-                    })
+                    if !self.bounds.intersects(&fence) {
+                        Step::Skip
+                    } else {
+                        Step::Descend(Pending {
+                            page,
+                            height: frame.height - 1,
+                            fence,
+                        })
+                    }
                 }
             };
             match step {
+                Step::Skip => (),
                 Step::Descend(child) => self.pending = Some(child),
                 Step::Yield(entry) => {
                     self.cancel.check()?;
