@@ -32,7 +32,9 @@ mod replay;
 pub use recovery_progress::{RecoveryProgress, RecoveryStage};
 pub use recovery_roots::{RecoveryLimits, ValidatedRecovery};
 pub use replay::ReplayPlan;
+mod sweep_progress;
 mod transaction;
+pub use sweep_progress::SweepBatch;
 mod validation;
 mod writes;
 

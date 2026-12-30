@@ -265,6 +265,10 @@ impl<I: JournalIo> Journal<I> {
         if retained.is_empty() {
             return Err(JournalError::Corruption.into());
         }
+        retained.sort_unstable_by_key(|(control, _)| match control {
+            ControlFile::Checkpoint { slot, .. } => *slot,
+            _ => 2,
+        });
         let plan = self.replay(None, cancel)?;
         if !plan.catalog.same_version(epoch.root()) {
             return Err(TransactionError::StaleHead);
