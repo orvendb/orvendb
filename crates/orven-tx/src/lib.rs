@@ -21,7 +21,7 @@ mod outcome;
 mod preparation;
 mod reads;
 mod reclamation;
-pub use reclamation::ReachabilityMark;
+pub use reclamation::{ReachabilityMark, SweepReport};
 mod recovery_open;
 mod recovery_progress;
 pub use recovery_open::{RecoveryOpen, RecoveryRequest};

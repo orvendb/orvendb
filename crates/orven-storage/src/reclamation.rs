@@ -102,10 +102,10 @@ impl AllocationBarrier<'_, '_> {
             .lock()
             .map_err(|_| SegmentError::AllocatorPoisoned)?;
         if protected
-            .get(&page)
-            .is_some_and(|owner| owner != transaction)
+            .iter()
+            .any(|(id, owner)| id.slot == page.slot && (*id != page || owner != transaction))
         {
-            return Err(SegmentError::AllocationOwnerMismatch.into());
+            return Ok(false);
         }
         let mut free = self
             .allocator
@@ -119,6 +119,45 @@ impl AllocationBarrier<'_, '_> {
             .map_err(|error| io::Error::new(io::ErrorKind::OutOfMemory, error))?;
         free.push(page);
         protected.remove(&page);
+        Ok(true)
+    }
+    pub fn retire_unreachable(
+        &self,
+        slot: u64,
+        cancel: &CancellationToken,
+    ) -> Result<bool, orven_core::Error> {
+        cancel.check()?;
+        let page = self.inspect_slot(slot, cancel)?.unwrap_or(PageId {
+            slot,
+            generation: self.watermark.last_generation(),
+        });
+        let state = self
+            .allocator
+            .state
+            .lock()
+            .map_err(|_| SegmentError::AllocatorPoisoned)?;
+        if state.poisoned || !state.maintenance {
+            return Err(SegmentError::AllocatorPoisoned.into());
+        }
+        let protected = self
+            .allocator
+            .protected
+            .lock()
+            .map_err(|_| SegmentError::AllocatorPoisoned)?;
+        if protected.keys().any(|id| id.slot == slot) {
+            return Ok(false);
+        }
+        let mut free = self
+            .allocator
+            .free_slots
+            .lock()
+            .map_err(|_| SegmentError::AllocatorPoisoned)?;
+        if free.iter().any(|id| id.slot == slot) {
+            return Ok(false);
+        }
+        free.try_reserve(1)
+            .map_err(|error| io::Error::new(io::ErrorKind::OutOfMemory, error))?;
+        free.push(page);
         Ok(true)
     }
 }

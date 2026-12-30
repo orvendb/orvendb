@@ -52,9 +52,15 @@ pub struct JournalFile<'store> {
 
 impl<'store> AppendAllocator<'store> {
     pub fn create_journal(&self) -> Result<JournalFile<'store>, DirectoryError> {
+        let state = self.state.lock().map_err(|_| DirectoryError::WriterBusy)?;
+        if state.maintenance || state.poisoned {
+            return Err(DirectoryError::WriterBusy);
+        }
         let mut bytes = [0; 16];
         getrandom::fill(&mut bytes).map_err(|error| DirectoryError::Io(io::Error::other(error)))?;
-        JournalFile::acquire(self.storage, JournalId(bytes), FileCreation::CreateNew)
+        let result = JournalFile::acquire(self.storage, JournalId(bytes), FileCreation::CreateNew);
+        drop(state);
+        result
     }
     pub fn open_journal(&self, id: JournalId) -> Result<JournalFile<'store>, DirectoryError> {
         JournalFile::acquire(self.storage, id, FileCreation::Existing)

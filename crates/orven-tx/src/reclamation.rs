@@ -20,7 +20,43 @@ pub struct ReachabilityMark<'a, 'store, I: JournalIo> {
     pub(crate) pages: Vec<PageId>,
     pub(crate) reads: u64,
 }
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct SweepReport {
+    pub next_slot: u64,
+    pub examined_slots: u64,
+    pub reclaimed_pages: u64,
+    pub complete: bool,
+}
 impl<I: JournalIo> ReachabilityMark<'_, '_, I> {
+    pub fn sweep_retired(
+        &mut self,
+        start_slot: u64,
+        maximum_slots: u64,
+        cancel: &CancellationToken,
+    ) -> Result<SweepReport, TransactionError> {
+        self.verify(cancel)?;
+        if maximum_slots == 0 || maximum_slots > 65_536 || start_slot > self.watermark.next_slot() {
+            return Err(TransactionError::Limit);
+        }
+        let end = start_slot
+            .saturating_add(maximum_slots)
+            .min(self.watermark.next_slot());
+        let mut reclaimed_pages = 0;
+        for slot in start_slot..end {
+            cancel.check()?;
+            if !self.contains_slot(slot) {
+                reclaimed_pages +=
+                    u64::from(self.allocation_barrier.retire_unreachable(slot, cancel)?);
+            }
+        }
+        self.verify(cancel)?;
+        Ok(SweepReport {
+            next_slot: end,
+            examined_slots: end - start_slot,
+            reclaimed_pages,
+            complete: end == self.watermark.next_slot(),
+        })
+    }
     pub fn cleanup_aborted(
         &mut self,
         maximum_pages: usize,
