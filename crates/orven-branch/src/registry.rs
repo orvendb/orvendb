@@ -37,6 +37,7 @@ pub(crate) fn entries<R: PageReader + ?Sized>(
     if entries.len() as u64 != catalog.state.maximum_order {
         return Err(BranchError::InvalidEncoding);
     }
+    super::depth::validate_index(catalog, &entries, cancel)?;
     Ok(entries)
 }
 pub struct PreparedCatalog {

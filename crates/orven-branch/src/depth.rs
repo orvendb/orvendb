@@ -8,6 +8,51 @@ use super::{
     catalog::{branch_key, check_identity, inline, order_key},
 };
 
+pub(crate) fn validate_index<R: PageReader + ?Sized>(
+    catalog: &BranchCatalog<'_, '_, R>,
+    entries: &HashMap<[u8; 16], super::BranchCatalogEntry>,
+    cancel: &CancellationToken,
+) -> Result<(), BranchError> {
+    let mut ordered = Vec::new();
+    ordered.try_reserve_exact(entries.len())?;
+    ordered.extend(entries.values());
+    ordered.sort_unstable_by_key(|entry| entry.metadata().creation_order());
+    let mut expected = HashMap::new();
+    let mut present = 0usize;
+    for entry in ordered {
+        cancel.check()?;
+        let metadata = entry.metadata();
+        let depth = if let Some(parent) = metadata.lineage().parent() {
+            expected
+                .get(&parent.bytes()?)
+                .copied()
+                .and_then(|depth: u32| depth.checked_add(1))
+                .ok_or(BranchError::InvalidEncoding)?
+        } else {
+            0
+        };
+        if depth > 4096 {
+            return Err(BranchError::DepthExceeded);
+        }
+        expected.try_reserve(1)?;
+        expected.insert(metadata.identity().bytes()?, depth);
+        match catalog.ancestry_depth(metadata.identity(), cancel) {
+            Ok(stored) => {
+                present += 1;
+                if stored != depth {
+                    return Err(BranchError::InvalidEncoding);
+                }
+            }
+            Err(BranchError::DepthUnavailable) => (),
+            Err(error) => return Err(error),
+        }
+    }
+    if present != 0 && present != entries.len() {
+        return Err(BranchError::InvalidEncoding);
+    }
+    Ok(())
+}
+
 pub(crate) fn depth_key(identity: &BranchIdentity) -> Result<Vec<u8>, BranchError> {
     let mut key = branch_key(identity)?;
     *key.first_mut().ok_or(BranchError::InvalidEncoding)? = b'D';

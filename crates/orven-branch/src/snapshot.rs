@@ -44,6 +44,7 @@ impl CatalogSnapshot {
             || metadata.lineage().base() != Some(&self.reference)
             || metadata.identity().store_id() != self.root.store_id()
             || metadata.identity().database() != self.root.database()
+            || metadata.head().root().page_size() != self.root.page_size()
         {
             return Err(BranchError::InvalidSnapshot);
         }
