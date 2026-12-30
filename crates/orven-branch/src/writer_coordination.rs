@@ -12,6 +12,50 @@ pub struct WriterPermit {
 }
 
 impl WriterPermit {
+    pub fn check_head(
+        &self,
+        expected: &super::HeadVersion,
+        cancel: &CancellationToken,
+    ) -> Result<(), BranchError> {
+        cancel.check()?;
+        if expected.identity() != &self.branch {
+            return Err(BranchError::ScopeMismatch);
+        }
+        let state = self
+            .state
+            .lock()
+            .map_err(|_| BranchError::RegistryPoisoned)?;
+        if state.fail_closed {
+            return Err(BranchError::RegistryPoisoned);
+        }
+        if state.closed {
+            return Err(BranchError::Closed);
+        }
+        let key = self.branch.bytes()?;
+        if state.writers.get(&key) != Some(&self.transaction) {
+            return Err(BranchError::RegistryPoisoned);
+        }
+        let entry = state.entries.get(&key).ok_or(BranchError::BranchMissing)?;
+        if !entry.metadata().state().is_writable() {
+            return Err(BranchError::InvalidState);
+        }
+        let now = super::ttl::wall_now()?;
+        if state
+            .expirations
+            .get(&key)
+            .is_some_and(|expiration| !expiration.permits_write(now))
+        {
+            return Err(BranchError::Expired);
+        }
+        if entry.metadata().head() != expected.head()
+            || state.sequences.get(&key).copied().unwrap_or(0) != expected.change_sequence()
+        {
+            return Err(BranchError::StaleHead);
+        }
+        cancel.check()?;
+        Ok(())
+    }
+
     pub fn branch(&self) -> &BranchIdentity {
         &self.branch
     }

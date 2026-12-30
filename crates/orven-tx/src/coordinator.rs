@@ -56,6 +56,26 @@ impl Drop for Admission {
 }
 
 impl TransactionCoordinator {
+    pub fn validate<'reader, 'source, R: PageReader + ?Sized>(
+        &self,
+        transaction: Transaction<'reader, 'source, R>,
+        cancel: &CancellationToken,
+    ) -> Result<crate::ValidatedTransaction<'reader, 'source, R>, TransactionError> {
+        cancel.check()?;
+        if !Arc::ptr_eq(&self.admission, &transaction.admission.state) {
+            return Err(TransactionError::ScopeMismatch);
+        }
+        if transaction.access() != TransactionAccess::ReadWrite {
+            return Err(TransactionError::ReadOnly);
+        }
+        let permit = self.try_writer(transaction.identity(), cancel)?;
+        crate::validation::check_head(&permit, transaction.expected_head(), cancel)?;
+        Ok(crate::ValidatedTransaction {
+            transaction,
+            permit,
+        })
+    }
+
     pub fn try_writer(
         &self,
         transaction: &crate::TransactionIdentity,

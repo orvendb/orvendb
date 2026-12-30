@@ -80,6 +80,7 @@ impl<'reader, 'source, R: PageReader + ?Sized> Transaction<'reader, 'source, R> 
         let admission_failed = admission.release().is_err();
         if pin.is_some() || admission_failed {
             return Err(TransactionError::AbortCleanup {
+                writer: None,
                 pin,
                 admission_failed,
             });

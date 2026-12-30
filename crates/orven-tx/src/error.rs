@@ -10,6 +10,7 @@ pub enum TransactionError {
     RevisionKeyMismatch,
     ScopeMismatch,
     AbortCleanup {
+        writer: Option<orven_branch::BranchError>,
         pin: Option<orven_branch::BranchError>,
         admission_failed: bool,
     },
@@ -80,9 +81,10 @@ impl fmt::Display for TransactionError {
 impl StdError for TransactionError {
     fn source(&self) -> Option<&(dyn StdError + 'static)> {
         match self {
-            Self::AbortCleanup { pin, .. } => {
-                pin.as_ref().map(|error| error as &(dyn StdError + 'static))
-            }
+            Self::AbortCleanup { pin, writer, .. } => pin
+                .as_ref()
+                .or(writer.as_ref())
+                .map(|error| error as &(dyn StdError + 'static)),
             Self::Branch(error) => Some(error),
             Self::Catalog(error) => Some(error),
             Self::Tree(error) => Some(error),
