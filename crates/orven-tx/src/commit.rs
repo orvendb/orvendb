@@ -152,6 +152,16 @@ impl<I: JournalIo> Journal<I> {
         allocator: &orven_storage::AppendAllocator<'_>,
         cancel: &CancellationToken,
     ) -> Result<CommitReceipt, TransactionError> {
+        self.commit_with_mode(prepared, allocator, DurabilityMode::Synchronous, cancel)
+    }
+    pub fn commit_with_mode(
+        &mut self,
+        prepared: crate::PreparedTransaction,
+        allocator: &orven_storage::AppendAllocator<'_>,
+        mode: DurabilityMode,
+        cancel: &CancellationToken,
+    ) -> Result<CommitReceipt, TransactionError> {
+        crate::durability::require_supported(mode)?;
         self.record_commit(prepared.persist_pages(allocator, cancel)?, cancel)?
             .publish()
     }

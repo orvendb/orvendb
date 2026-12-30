@@ -3,6 +3,7 @@ use std::{collections::TryReserveError, error::Error as StdError, fmt};
 use orven_core::{Error, ErrorKind};
 
 pub enum TransactionError {
+    UnsupportedDurability(orven_core::durability::DurabilityMode),
     OutcomeAlreadyRecorded,
     Journal(crate::journal::JournalError),
     CommitIndeterminate {
@@ -36,6 +37,7 @@ pub enum TransactionError {
 impl TransactionError {
     pub fn kind(&self) -> ErrorKind {
         match self {
+            Self::UnsupportedDurability(_) => ErrorKind::Unsupported,
             Self::OutcomeAlreadyRecorded => ErrorKind::Conflict,
             Self::Journal(error) => error.kind(),
             Self::CommitIndeterminate { .. } => ErrorKind::Io,
@@ -57,6 +59,7 @@ impl TransactionError {
 
     pub fn code(&self) -> &'static str {
         match self {
+            Self::UnsupportedDurability(_) => "transaction_durability_unsupported",
             Self::OutcomeAlreadyRecorded => "transaction_outcome_recorded",
             Self::Journal(error) => error.code(),
             Self::CommitIndeterminate { .. } => "transaction_commit_indeterminate",

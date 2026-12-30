@@ -30,6 +30,21 @@ impl<I: JournalIo> CommitCoordinator<I> {
         allocator: &AppendAllocator<'_>,
         cancel: &CancellationToken,
     ) -> Result<CommitReceipt, TransactionError> {
+        self.commit_with_mode(
+            prepared,
+            allocator,
+            orven_core::durability::DurabilityMode::Synchronous,
+            cancel,
+        )
+    }
+    pub fn commit_with_mode(
+        &self,
+        prepared: PreparedTransaction,
+        allocator: &AppendAllocator<'_>,
+        mode: orven_core::durability::DurabilityMode,
+        cancel: &CancellationToken,
+    ) -> Result<CommitReceipt, TransactionError> {
+        crate::durability::require_supported(mode)?;
         let ordered = prepared.persist_pages(allocator, cancel)?;
         let mut journal = self
             .journal
