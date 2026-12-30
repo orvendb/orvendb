@@ -13,11 +13,15 @@ pub enum EvaluationStrategy {
     Direct(DirectReason),
 }
 pub struct CandidateResult {
+    attribution: crate::ResultAttribution,
     value: AggregateValue,
     progress: ScanProgress,
     strategy: EvaluationStrategy,
 }
 impl CandidateResult {
+    pub fn attribution(&self) -> &crate::ResultAttribution {
+        &self.attribution
+    }
     pub fn value(&self) -> AggregateValue {
         self.value
     }
@@ -85,6 +89,11 @@ impl CandidateEvaluator<'_> {
                         match value {
                             Ok(value) => {
                                 return Ok(CandidateResult {
+                                    attribution: crate::ResultAttribution::capture(
+                                        work,
+                                        self.baseline.query(),
+                                        self.semantics,
+                                    )?,
                                     value,
                                     progress: ScanProgress::default(),
                                     strategy: EvaluationStrategy::Shared,
@@ -112,6 +121,11 @@ impl CandidateEvaluator<'_> {
             .query()
             .evaluate(reader, work, self.scan_limits)?;
         Ok(CandidateResult {
+            attribution: crate::ResultAttribution::capture(
+                work,
+                self.baseline.query(),
+                self.semantics,
+            )?,
             value,
             progress,
             strategy: EvaluationStrategy::Direct(reason.ok_or(ReferenceError::ChangeChain)?),

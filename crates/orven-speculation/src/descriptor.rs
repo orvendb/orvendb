@@ -129,6 +129,9 @@ impl WorkDescriptor {
     pub fn catalog_root(&self) -> &TreeRoot {
         self.pin.reference().catalog_root()
     }
+    pub fn snapshot(&self) -> Option<&SnapshotReference> {
+        self.pin.reference().snapshot()
+    }
     pub fn branch(&self) -> &BranchIdentity {
         &self.branch
     }

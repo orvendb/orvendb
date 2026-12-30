@@ -1,4 +1,6 @@
 mod aggregate;
+mod attribution;
+pub use attribution::ResultAttribution;
 mod baseline;
 mod baseline_cache;
 mod candidates;
