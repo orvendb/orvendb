@@ -3,6 +3,7 @@ use std::error::Error as StdError;
 use std::fmt;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
+use std::time::Instant;
 
 use orven_core::{Error, ErrorKind};
 
@@ -16,7 +17,12 @@ pub struct PageCache {
 }
 
 struct CacheState {
-    pages: HashMap<PageCacheKey, CachedPage>,
+    pages: HashMap<PageCacheKey, ResidentPage>,
+}
+
+struct ResidentPage {
+    page: CachedPage,
+    last_used: Instant,
 }
 
 #[derive(Default)]
@@ -28,6 +34,7 @@ struct CacheCounters {
     failures: AtomicU64,
     admissions: AtomicU64,
     capacity_rejections: AtomicU64,
+    evictions: AtomicU64,
 }
 
 fn increment(counter: &AtomicU64) {
@@ -45,6 +52,7 @@ pub struct CacheStats {
     pub load_failures: u64,
     pub admissions: u64,
     pub capacity_rejections: u64,
+    pub evictions: u64,
 }
 
 struct CacheCharge {
@@ -117,14 +125,21 @@ impl PageCache {
         Ok(CacheUsage {
             page_byte_budget: self.byte_budget,
             retained_page_bytes: self.retained.load(Ordering::Acquire),
-            resident_page_bytes: state.pages.values().map(CachedPage::byte_length).sum(),
+            resident_page_bytes: state
+                .pages
+                .values()
+                .map(|resident| resident.page.byte_length())
+                .sum(),
             resident_pages: state.pages.len(),
         })
     }
 
     pub fn get(&self, key: &PageCacheKey) -> Result<Option<CachedPage>, CacheError> {
-        let state = self.state.lock().map_err(|_| CacheError::Poisoned)?;
-        let page = state.pages.get(key).cloned();
+        let mut state = self.state.lock().map_err(|_| CacheError::Poisoned)?;
+        let page = state.pages.get_mut(key).map(|resident| {
+            resident.last_used = Instant::now();
+            resident.page.clone()
+        });
         increment(if page.is_some() {
             &self.counters.hits
         } else {
@@ -143,6 +158,7 @@ impl PageCache {
             load_failures: c.failures.load(Ordering::Relaxed),
             admissions: c.admissions.load(Ordering::Relaxed),
             capacity_rejections: c.capacity_rejections.load(Ordering::Relaxed),
+            evictions: c.evictions.load(Ordering::Relaxed),
         }
     }
 
@@ -158,7 +174,10 @@ impl PageCache {
             }
             return Ok(page);
         }
-        let charge = self.reserve(page_size.bytes())?;
+        let charge = {
+            let mut state = self.state.lock().map_err(|_| CacheError::Poisoned)?;
+            self.reserve_with_eviction(&mut state, page_size.bytes())?
+        };
         increment(&self.counters.loads);
         let result = (|| {
             let page = loader().map_err(|error| CacheError::Load(Arc::new(error)))?;
@@ -185,12 +204,12 @@ impl PageCache {
         }
         let mut state = self.state.lock().map_err(|_| CacheError::Poisoned)?;
         if let Some(existing) = state.pages.get(&key) {
-            if existing.bytes() != page.bytes() {
+            if existing.page.bytes() != page.bytes() {
                 return Err(CacheError::ContentConflict);
             }
-            return Ok(existing.clone());
+            return Ok(existing.page.clone());
         }
-        let charge = self.reserve(page.byte_length())?;
+        let charge = self.reserve_with_eviction(&mut state, page.byte_length())?;
         self.admit(&mut state, key, page, charge)
     }
 
@@ -202,10 +221,10 @@ impl PageCache {
         charge: CacheCharge,
     ) -> Result<CachedPage, CacheError> {
         if let Some(existing) = state.pages.get(&key) {
-            if existing.bytes() != page.bytes() {
+            if existing.page.bytes() != page.bytes() {
                 return Err(CacheError::ContentConflict);
             }
-            return Ok(existing.clone());
+            return Ok(existing.page.clone());
         }
         state
             .pages
@@ -217,7 +236,13 @@ impl PageCache {
                 _charge: charge,
             }),
         };
-        state.pages.insert(key, cached.clone());
+        state.pages.insert(
+            key,
+            ResidentPage {
+                page: cached.clone(),
+                last_used: Instant::now(),
+            },
+        );
         increment(&self.counters.admissions);
         Ok(cached)
     }
@@ -227,7 +252,34 @@ impl PageCache {
         Ok(state.pages.remove(key).is_some())
     }
 
-    fn reserve(&self, bytes: u64) -> Result<CacheCharge, CacheError> {
+    fn reserve_with_eviction(
+        &self,
+        state: &mut CacheState,
+        bytes: u64,
+    ) -> Result<CacheCharge, CacheError> {
+        if bytes > self.byte_budget {
+            increment(&self.counters.capacity_rejections);
+            return Err(CacheError::Capacity);
+        }
+        while self
+            .retained
+            .load(Ordering::Acquire)
+            .checked_add(bytes)
+            .is_none_or(|total| total > self.byte_budget)
+        {
+            let victim = state
+                .pages
+                .iter()
+                .filter(|(_, resident)| Arc::strong_count(&resident.page.entry) == 1)
+                .min_by_key(|(_, resident)| resident.last_used)
+                .map(|(key, _)| key.clone());
+            let Some(victim) = victim else {
+                increment(&self.counters.capacity_rejections);
+                return Err(CacheError::Capacity);
+            };
+            state.pages.remove(&victim);
+            increment(&self.counters.evictions);
+        }
         self.retained
             .fetch_update(Ordering::AcqRel, Ordering::Acquire, |used| {
                 used.checked_add(bytes)
