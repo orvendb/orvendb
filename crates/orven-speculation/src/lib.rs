@@ -26,6 +26,7 @@ pub use scan::{ScanLimits, ScanProgress, TypedScan};
 mod change_history;
 mod compaction;
 mod contribution;
+mod correction;
 mod sum;
 mod task;
 mod telemetry;
