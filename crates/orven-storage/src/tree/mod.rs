@@ -7,6 +7,7 @@ mod private_internal;
 mod private_leaf;
 mod private_root;
 mod reader;
+mod reference;
 mod root;
 
 pub use error::TreeError;
@@ -21,4 +22,5 @@ pub use private_internal::{InternalSplit, PrivateInternal};
 pub use private_leaf::{LeafSplit, OwnedLeafValue, PrivateLeaf};
 pub use private_root::{PrivateNode, PrivateRoot};
 pub use reader::{LookupLimits, LookupValue, TreeReader, VerifiedTreePages};
+pub use reference::TreeRoot;
 pub use root::{LOCAL_ROOT_BYTES, LocalTreeRoot};

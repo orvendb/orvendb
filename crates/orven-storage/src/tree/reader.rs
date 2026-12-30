@@ -50,10 +50,10 @@ impl PageReader for VerifiedTreePages<'_> {
 }
 
 pub struct TreeReader<'a, R: PageReader + ?Sized> {
-    source: &'a R,
-    store: StoreId,
-    database: DatabaseScope,
-    page_size: PageSizeCandidate,
+    pub(crate) source: &'a R,
+    pub(crate) store: StoreId,
+    pub(crate) database: DatabaseScope,
+    pub(crate) page_size: PageSizeCandidate,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
