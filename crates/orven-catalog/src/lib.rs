@@ -5,7 +5,8 @@ use orven_storage::tree::TreeRoot;
 mod codec;
 mod collection;
 pub use collection::{
-    CollectionMetadata, collection_metadata_key, collection_metadata_root, collection_name_key,
+    CollectionMetadata, CollectionSelector, collection_metadata_key, collection_metadata_root,
+    collection_name_key,
 };
 mod database;
 pub use database::{DatabaseMetadata, database_key, database_prefix};

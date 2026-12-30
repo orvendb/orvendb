@@ -37,6 +37,93 @@ impl<'reader, 'source, R: PageReader + ?Sized> CatalogView<'reader, 'source, R> 
     pub fn root(&self) -> &TreeRoot {
         self.root
     }
+    pub fn collection_record(
+        &self,
+        id: &orven_core::CollectionId,
+        cancel: &CancellationToken,
+    ) -> Result<Option<crate::CollectionMetadata>, CatalogError> {
+        if self.root.database() == &directory_scope()? {
+            return Err(CatalogError::Scope);
+        }
+        let record = self
+            .read_record(
+                &crate::collection_metadata_root()?,
+                &crate::collection_metadata_key(id),
+                cancel,
+            )?
+            .map(|bytes| crate::CollectionMetadata::decode(&bytes))
+            .transpose()?;
+        if let Some(record) = &record {
+            if record.id() != id || record.scope() != self.root.database() {
+                return Err(CatalogError::Encoding);
+            }
+            let root =
+                CatalogRoots::lookup(self.reader, self.root, &record.data_root_key()?, cancel)?;
+            if root.is_some() == record.is_retired() {
+                return Err(CatalogError::Encoding);
+            }
+        }
+        Ok(record)
+    }
+    pub fn collection(
+        &self,
+        selector: crate::CollectionSelector<'_>,
+        cancel: &CancellationToken,
+    ) -> Result<Option<crate::CollectionMetadata>, CatalogError> {
+        let record = match selector {
+            crate::CollectionSelector::Id(id) => self.collection_record(id, cancel)?,
+            crate::CollectionSelector::Name(name) => {
+                if self.root.database() == &directory_scope()? {
+                    return Err(CatalogError::Scope);
+                }
+                let Some(bytes) = self.read_record(
+                    &crate::collection_metadata_root()?,
+                    &crate::collection_name_key(name),
+                    cancel,
+                )?
+                else {
+                    return Ok(None);
+                };
+                let id = std::str::from_utf8(&bytes)
+                    .map_err(|_| CatalogError::Encoding)?
+                    .parse()
+                    .map_err(|_| CatalogError::Encoding)?;
+                let record = self
+                    .collection_record(&id, cancel)?
+                    .ok_or(CatalogError::Encoding)?;
+                if record.name() != name || record.is_retired() {
+                    return Err(CatalogError::Encoding);
+                }
+                Some(record)
+            }
+        };
+        let Some(record) = record.filter(|record| !record.is_retired()) else {
+            return Ok(None);
+        };
+        let index = self
+            .read_record(
+                &crate::collection_metadata_root()?,
+                &crate::collection_name_key(record.name()),
+                cancel,
+            )?
+            .ok_or(CatalogError::Encoding)?;
+        if index != record.id().as_str().as_bytes() {
+            return Err(CatalogError::Encoding);
+        }
+        Ok(Some(record))
+    }
+    pub fn collection_root(
+        &self,
+        selector: crate::CollectionSelector<'_>,
+        cancel: &CancellationToken,
+    ) -> Result<Option<TreeRoot>, CatalogError> {
+        self.collection(selector, cancel)?
+            .map(|record| {
+                CatalogRoots::lookup(self.reader, self.root, &record.data_root_key()?, cancel)?
+                    .ok_or(CatalogError::Encoding)
+            })
+            .transpose()
+    }
     pub(crate) fn check_directory(&self) -> Result<(), CatalogError> {
         if self.root.database() == &directory_scope()? {
             Ok(())

@@ -27,12 +27,60 @@ impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
             )?
             .map(|bytes| CollectionMetadata::decode(&bytes))
             .transpose()?;
-        if record.as_ref().is_some_and(|record| {
-            record.id() != id || record.scope() != self.identity().branch().database()
-        }) {
-            return Err(CatalogError::Encoding.into());
+        if let Some(record) = &record {
+            if record.id() != id
+                || record.scope() != self.identity().branch().database()
+                || self.roots.get(&record.data_root_key()?).is_some() == record.is_retired()
+            {
+                return Err(CatalogError::Encoding.into());
+            }
         }
         Ok(record)
+    }
+    pub fn collection(
+        &mut self,
+        selector: orven_catalog::CollectionSelector<'_>,
+        cancel: &CancellationToken,
+    ) -> Result<Option<CollectionMetadata>, TransactionError> {
+        self.check_document_database()?;
+        let record = match selector {
+            orven_catalog::CollectionSelector::Id(id) => self.collection_metadata(id, cancel)?,
+            orven_catalog::CollectionSelector::Name(name) => {
+                let Some(bytes) = self.metadata_bytes(
+                    &collection_metadata_root()?,
+                    &collection_name_key(name),
+                    cancel,
+                )?
+                else {
+                    return Ok(None);
+                };
+                let id = std::str::from_utf8(&bytes)
+                    .map_err(|_| CatalogError::Encoding)?
+                    .parse()
+                    .map_err(|_| CatalogError::Encoding)?;
+                let record = self
+                    .collection_metadata(&id, cancel)?
+                    .ok_or(CatalogError::Encoding)?;
+                if record.name() != name || record.is_retired() {
+                    return Err(CatalogError::Encoding.into());
+                }
+                Some(record)
+            }
+        };
+        let Some(record) = record.filter(|record| !record.is_retired()) else {
+            return Ok(None);
+        };
+        let index = self
+            .metadata_bytes(
+                &collection_metadata_root()?,
+                &collection_name_key(record.name()),
+                cancel,
+            )?
+            .ok_or(CatalogError::Encoding)?;
+        if index != record.id().as_str().as_bytes() {
+            return Err(CatalogError::Encoding.into());
+        }
+        Ok(Some(record))
     }
     pub fn create_collection(
         mut self,

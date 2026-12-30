@@ -18,6 +18,11 @@ pub fn collection_name_key(name: &CatalogName) -> Vec<u8> {
     key.extend_from_slice(name.as_str().as_bytes());
     key
 }
+#[derive(Clone, Copy)]
+pub enum CollectionSelector<'a> {
+    Id(&'a CollectionId),
+    Name(&'a CatalogName),
+}
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct CollectionMetadata {
     scope: DatabaseScope,
