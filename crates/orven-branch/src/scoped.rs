@@ -16,8 +16,12 @@ pub struct PinnedRange<'pin, 'reader, 'source, R: PageReader + ?Sized> {
 impl<R: PageReader + ?Sized> Iterator for PinnedRange<'_, '_, '_, R> {
     type Item = Result<RangeEntry, TreeError>;
     fn next(&mut self) -> Option<Self::Item> {
-        let _ = self.pin.root();
         self.range.next()
+    }
+}
+impl<R: PageReader + ?Sized> PinnedRange<'_, '_, '_, R> {
+    pub fn reference(&self) -> &super::RootReference {
+        self.pin.reference()
     }
 }
 impl RootPin {
