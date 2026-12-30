@@ -29,6 +29,14 @@ impl Default for JsonlLimits {
     }
 }
 impl JsonlLimits {
+    fn batch_buffer_bytes(self) -> usize {
+        self.maximum_batch_records
+            .saturating_mul(size_of::<ImportedDocument>())
+            .saturating_add(
+                self.maximum_batch_lines
+                    .saturating_mul(size_of::<JsonlLineError>()),
+            )
+    }
     pub fn validate(self) -> Result<(), DocumentError> {
         if self.maximum_file_bytes == 0
             || self.maximum_file_bytes > 1_073_741_824
@@ -42,6 +50,10 @@ impl JsonlLimits {
             || self.maximum_batch_lines > 256
             || self.maximum_batch_working_bytes == 0
             || self.maximum_batch_working_bytes > 67_108_864
+            || self
+                .batch_buffer_bytes()
+                .saturating_add(self.maximum_line_bytes.saturating_mul(2))
+                > self.maximum_batch_working_bytes
         {
             return Err(DocumentError::Limit);
         }
@@ -160,7 +172,7 @@ impl<R: BufRead> JsonlStream<R> {
             .report
             .errors
             .try_reserve_exact(self.limits.maximum_batch_lines)?;
-        let mut used = 0usize;
+        let mut used = self.limits.batch_buffer_bytes();
         for _ in 0..self.limits.maximum_batch_lines {
             cancel.check()?;
             if used > 0
