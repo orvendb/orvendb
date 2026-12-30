@@ -227,4 +227,27 @@ impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
         let pending = self.stage_document(&document, limits, cancel)?;
         Ok((self, pending))
     }
+    pub fn replace_document(
+        mut self,
+        collection: &CollectionId,
+        id: &RecordId,
+        value: DocumentValue,
+        limits: ValueLimits,
+        cancel: &CancellationToken,
+    ) -> Result<(Self, PendingDocumentWrite), TransactionError> {
+        let metadata = self.document_metadata(collection, cancel)?;
+        let previous = self
+            .read_stored_document(&metadata, id, limits, cancel)?
+            .filter(|record| !record.is_deleted())
+            .ok_or(DocumentError::Missing)?;
+        let (body, schema) = self.prepare_document_body(collection, value, limits, cancel)?;
+        let document = StoredDocument::new(
+            previous.identity().clone(),
+            catalog_revision()?,
+            schema,
+            body,
+        );
+        let pending = self.stage_document(&document, limits, cancel)?;
+        Ok((self, pending))
+    }
 }
