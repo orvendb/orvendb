@@ -2,6 +2,14 @@ use crate::{DocumentError, ValueFootprint, ValueLimits};
 use orven_core::value::{Decimal, DocumentValue, FiniteFloat};
 
 const MAGIC: &[u8; 8] = b"ORVDVAL1";
+pub const OBJECT_KEY_ORDER: &str = "utf8-byte-ascending";
+pub fn check_field_name(name: &str) -> Result<(), DocumentError> {
+    if name.is_empty() || name.len() > 256 || name.chars().any(char::is_control) {
+        Err(DocumentError::TypeMismatch)
+    } else {
+        Ok(())
+    }
+}
 struct Budget {
     limits: ValueLimits,
     bytes: usize,
@@ -70,6 +78,18 @@ fn measure_node(
             }
             budget.add(4 + value.len())
         }
+        DocumentValue::Object(fields) => {
+            if fields.len() > budget.limits.maximum_fields {
+                return Err(DocumentError::Limit);
+            }
+            budget.add(4)?;
+            for (name, value) in fields {
+                check_field_name(name)?;
+                budget.add(2 + name.len())?;
+                measure_node(value, depth + 1, budget)?;
+            }
+            Ok(())
+        }
         _ => Err(DocumentError::Unsupported),
     }
 }
@@ -106,6 +126,15 @@ fn encode_node(value: &DocumentValue, out: &mut Vec<u8>) -> Result<(), DocumentE
             out.push(6);
             out.extend_from_slice(&(value.len() as u32).to_le_bytes());
             out.extend_from_slice(value.as_bytes())
+        }
+        DocumentValue::Object(fields) => {
+            out.push(8);
+            out.extend_from_slice(&(fields.len() as u32).to_le_bytes());
+            for (name, value) in fields {
+                out.extend_from_slice(&(name.len() as u16).to_le_bytes());
+                out.extend_from_slice(name.as_bytes());
+                encode_node(value, out)?;
+            }
         }
         _ => return Err(DocumentError::Unsupported),
     }
@@ -185,6 +214,38 @@ impl<'a> Input<'a> {
                     value.try_reserve_exact(text.len())?;
                     value.push_str(text);
                     Some(DocumentValue::String(value))
+                } else {
+                    None
+                }
+            }
+            [8] => {
+                let count = u32::from_le_bytes(self.array()?) as usize;
+                if count > self.budget.limits.maximum_fields {
+                    return Err(DocumentError::Limit);
+                }
+                self.budget.add(4)?;
+                let mut fields = std::collections::BTreeMap::new();
+                let mut previous: Option<&str> = None;
+                for _ in 0..count {
+                    let length = u16::from_le_bytes(self.array()?) as usize;
+                    self.budget.add(2 + length)?;
+                    let name = std::str::from_utf8(self.raw(length)?)
+                        .map_err(|_| DocumentError::Encoding)?;
+                    check_field_name(name).map_err(|_| DocumentError::Encoding)?;
+                    if previous.is_some_and(|previous| previous >= name) {
+                        return Err(DocumentError::Encoding);
+                    }
+                    previous = Some(name);
+                    let value = self.node(depth + 1, build)?;
+                    if build {
+                        let mut owned = String::new();
+                        owned.try_reserve_exact(name.len())?;
+                        owned.push_str(name);
+                        fields.insert(owned, value.ok_or(DocumentError::Encoding)?);
+                    }
+                }
+                if build {
+                    Some(DocumentValue::Object(fields))
                 } else {
                     None
                 }
