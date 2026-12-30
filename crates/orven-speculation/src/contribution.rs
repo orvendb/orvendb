@@ -80,3 +80,87 @@ pub fn delete_contribution(
         added: RowContribution::default(),
     })
 }
+pub fn update_contribution(
+    before: &ScanRow,
+    after: &ScanRow,
+    filter: &Filter,
+    aggregate: &AggregateSpec,
+) -> Result<ContributionChange, ReferenceError> {
+    if before.key() != after.key() {
+        return Err(ReferenceError::Scope);
+    }
+    Ok(ContributionChange {
+        removed: contribution(before, filter, aggregate)?,
+        added: contribution(after, filter, aggregate)?,
+    })
+}
+impl crate::RecordChange {
+    pub fn contribution(
+        &self,
+        filter: &Filter,
+        aggregate: &AggregateSpec,
+    ) -> Result<ContributionChange, ReferenceError> {
+        match (self.before(), self.after()) {
+            (None, Some(after)) => insert_contribution(after, filter, aggregate),
+            (Some(before), None) => delete_contribution(before, filter, aggregate),
+            (Some(before), Some(after)) => update_contribution(before, after, filter, aggregate),
+            (None, None) => Err(ReferenceError::ChangeChain),
+        }
+    }
+}
+pub struct RecordContribution<'a> {
+    pub record: &'a crate::RecordChange,
+    pub contribution: ContributionChange,
+}
+pub struct ContributionIter<'a> {
+    rows: std::slice::Iter<'a, crate::RecordChange>,
+    filter: &'a Filter,
+    aggregate: &'a AggregateSpec,
+    cancellation: orven_core::cancellation::CancellationToken,
+    done: bool,
+}
+impl crate::CompactedChanges {
+    pub fn contributions<'a>(
+        &'a self,
+        filter: &'a Filter,
+        aggregate: &'a AggregateSpec,
+        cancellation: orven_core::cancellation::CancellationToken,
+    ) -> Result<ContributionIter<'a>, ReferenceError> {
+        cancellation.check()?;
+        if let AggregateSpec::Sum { field } = aggregate {
+            crate::row::check_field(field)?;
+        }
+        Ok(ContributionIter {
+            rows: self.records().iter(),
+            filter,
+            aggregate,
+            cancellation,
+            done: false,
+        })
+    }
+}
+impl<'a> Iterator for ContributionIter<'a> {
+    type Item = Result<RecordContribution<'a>, ReferenceError>;
+    fn next(&mut self) -> Option<Self::Item> {
+        if self.done {
+            return None;
+        }
+        let record = self.rows.next()?;
+        let result = self
+            .cancellation
+            .check()
+            .map_err(ReferenceError::from)
+            .and_then(|()| record.contribution(self.filter, self.aggregate));
+        Some(match result {
+            Ok(contribution) => Ok(RecordContribution {
+                record,
+                contribution,
+            }),
+            Err(error) => {
+                self.done = true;
+                Err(error)
+            }
+        })
+    }
+}
+impl std::iter::FusedIterator for ContributionIter<'_> {}
