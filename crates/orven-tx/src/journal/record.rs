@@ -11,6 +11,7 @@ use super::{
 
 pub const MAX_JOURNAL_RECORD_BYTES: usize = 1_048_576;
 pub const MAX_ALLOCATION_RECORD_PAGES: usize = 16384;
+pub(super) const FRAME_HEADER_BYTES: usize = 28;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct JournalHeader {
@@ -253,7 +254,9 @@ fn frame(
             .to_le_bytes(),
     )?;
     output.u64(sequence)?;
+    output.raw(&crc32fast::hash(&output.0).to_le_bytes())?;
     output.raw(payload)?;
+    output.raw(&crc32fast::hash(&output.0).to_le_bytes())?;
     Ok(output.0)
 }
 
@@ -278,9 +281,34 @@ fn unframe<'a>(
             .try_into()
             .map_err(|_| JournalError::Corruption)?,
     ) as usize;
-    if count > MAX_JOURNAL_RECORD_BYTES - 24 {
+    if count > MAX_JOURNAL_RECORD_BYTES - 32 {
         return Err(JournalError::Limit);
     }
     let sequence = input.u64()?;
-    Ok((kind, sequence, input.take(count)?, count + 24))
+    let checksum = u32::from_le_bytes(
+        input
+            .take(4)?
+            .try_into()
+            .map_err(|_| JournalError::Corruption)?,
+    );
+    if checksum != crc32fast::hash(bytes.get(..24).ok_or(JournalError::Incomplete)?) {
+        return Err(JournalError::Corruption);
+    }
+    let payload = input.take(count)?;
+    let checksum = u32::from_le_bytes(
+        input
+            .take(4)?
+            .try_into()
+            .map_err(|_| JournalError::Corruption)?,
+    );
+    if checksum
+        != crc32fast::hash(
+            bytes
+                .get(..count + FRAME_HEADER_BYTES)
+                .ok_or(JournalError::Incomplete)?,
+        )
+    {
+        return Err(JournalError::Corruption);
+    }
+    Ok((kind, sequence, payload, count + 32))
 }

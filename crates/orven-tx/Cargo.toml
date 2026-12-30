@@ -14,6 +14,7 @@ orven-storage.workspace = true
 orven-catalog.workspace = true
 orven-branch.workspace = true
 getrandom.workspace = true
+crc32fast.workspace = true
 
 [lints]
 workspace = true
