@@ -1,5 +1,6 @@
 mod edit;
 mod error;
+mod freeze;
 mod internal;
 mod leaf;
 mod mutation;
@@ -15,6 +16,7 @@ mod walk;
 
 pub use edit::{EditLimits, TreeEdit};
 pub use error::TreeError;
+pub use freeze::{AllocatorTreePages, FrozenTree};
 pub use internal::{InternalNode, InternalRoute, InternalSeparator, MAX_TREE_HEIGHT};
 pub use leaf::{LeafEntry, LeafNode, LeafSearch, LeafValue, MAX_KEY_BYTES};
 pub use ordered_key::{FixedKey, KeyType, OrderedKey};
