@@ -16,6 +16,16 @@ pub struct WriteEntry {
 }
 
 impl WriteEntry {
+    pub fn memory_bytes(&self) -> usize {
+        size_of::<Self>()
+            + self.root.name().len()
+            + self.key.capacity()
+            + self.after.as_ref().map_or(0, Vec::capacity)
+            + match &self.before {
+                Some(OwnedLeafValue::Inline(bytes)) => bytes.capacity(),
+                _ => 0,
+            }
+    }
     pub fn root_key(&self) -> &RootKey {
         &self.root
     }

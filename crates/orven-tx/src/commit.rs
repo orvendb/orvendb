@@ -35,6 +35,7 @@ impl CommitResources {
     }
 }
 pub(crate) struct ReservedTransaction {
+    pub(crate) writes: Vec<crate::WriteEntry>,
     pub(crate) guard: PublicationGuard,
     pub(crate) resources: CommitResources,
     pub(crate) identity: TransactionIdentity,
@@ -47,6 +48,8 @@ pub(crate) struct ReservedTransaction {
 
 #[must_use = "a flushed commit marker must be published or recovered"]
 pub struct DurableCommit {
+    pub(crate) before: BranchHead,
+    pub(crate) writes: Vec<crate::WriteEntry>,
     pub(crate) guard: PublicationGuard,
     pub(crate) resources: CommitResources,
     pub(crate) identity: TransactionIdentity,
@@ -57,6 +60,8 @@ pub struct DurableCommit {
 impl DurableCommit {
     pub fn publish(self) -> Result<CommitReceipt, TransactionError> {
         let Self {
+            before,
+            writes,
             guard,
             resources,
             identity,
@@ -78,7 +83,15 @@ impl DurableCommit {
         .acknowledge(DurabilityMode::Synchronous)
         .map_err(orven_core::Error::from)?;
         let cleanup = resources.release().err();
+        let changes = crate::CommittedChanges {
+            identity: identity.clone(),
+            sequence,
+            before,
+            after: head.clone(),
+            writes,
+        };
         Ok(CommitReceipt {
+            changes: Some(changes),
             identity,
             head,
             catalog,
@@ -113,6 +126,7 @@ impl DurableCommit {
 }
 
 pub struct CommitReceipt {
+    pub(crate) changes: Option<crate::CommittedChanges>,
     pub(crate) identity: TransactionIdentity,
     pub(crate) head: BranchHead,
     pub(crate) catalog: TreeRoot,
@@ -122,6 +136,12 @@ pub struct CommitReceipt {
     pub(crate) cleanup: Option<TransactionError>,
 }
 impl CommitReceipt {
+    pub fn changes(&self) -> Option<&crate::CommittedChanges> {
+        self.changes.as_ref()
+    }
+    pub fn take_changes(&mut self) -> Option<crate::CommittedChanges> {
+        self.changes.take()
+    }
     pub fn identity(&self) -> &TransactionIdentity {
         &self.identity
     }
@@ -275,6 +295,8 @@ impl<I: JournalIo> Journal<I> {
         }
         let position = marker.ok_or(JournalError::Corruption)?;
         let durable = DurableCommit {
+            before: reserved.expected.head().clone(),
+            writes: reserved.writes,
             guard: reserved.guard,
             resources: reserved.resources,
             identity: reserved.identity,

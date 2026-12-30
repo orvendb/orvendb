@@ -50,11 +50,13 @@ impl PreparedTransaction {
             head,
             clock,
             allocations,
+            writes,
             ..
         } = self;
         drop(catalog);
         let identity = admission.identity.clone();
         Ok(crate::group_commit::GroupEntry {
+            writes,
             registry,
             resources: crate::commit::CommitResources {
                 admission,
@@ -86,11 +88,13 @@ impl PreparedTransaction {
             head,
             clock,
             allocations,
+            writes,
             ..
         } = self;
         let identity = admission.identity.clone();
         let guard = registry.reserve_publication(&expected_catalog, catalog, cancel)?;
         Ok(crate::commit::ReservedTransaction {
+            writes,
             guard,
             resources: crate::commit::CommitResources {
                 admission,

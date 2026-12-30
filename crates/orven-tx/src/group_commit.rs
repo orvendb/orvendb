@@ -63,6 +63,9 @@ pub struct GroupCommitReceipt {
     journal_end: u64,
 }
 impl GroupCommitReceipt {
+    pub fn receipts_mut(&mut self) -> &mut [CommitReceipt] {
+        &mut self.receipts
+    }
     pub fn receipts(&self) -> &[CommitReceipt] {
         &self.receipts
     }
@@ -78,6 +81,7 @@ impl GroupCommitReceipt {
 }
 
 pub(crate) struct GroupEntry {
+    pub(crate) writes: Vec<crate::WriteEntry>,
     pub(crate) registry: RootRegistry,
     pub(crate) resources: CommitResources,
     pub(crate) identity: TransactionIdentity,
@@ -356,8 +360,16 @@ impl<I: JournalIo> Journal<I> {
         .acknowledge(DurabilityMode::Synchronous)
         .map_err(orven_core::Error::from)?;
         for ((entry, position), sequence) in entries.into_iter().zip(positions).zip(sequences) {
+            let changes = crate::CommittedChanges {
+                identity: entry.identity.clone(),
+                sequence,
+                before: entry.expected.head().clone(),
+                after: entry.head.clone(),
+                writes: entry.writes,
+            };
             let cleanup = entry.resources.release().err();
             receipts.push(CommitReceipt {
+                changes: Some(changes),
                 identity: entry.identity,
                 head: entry.head,
                 catalog: entry.catalog,
