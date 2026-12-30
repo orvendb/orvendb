@@ -196,6 +196,18 @@ impl<'source, R: PageReader + ?Sized> TreeReader<'source, R> {
 }
 
 impl<R: PageReader + ?Sized> RangeIter<'_, '_, R> {
+    pub fn cancel(&mut self) {
+        self.cancel.cancel();
+        self.release_buffers();
+    }
+    pub fn buffered_page_count(&self) -> usize {
+        self.stack.len()
+    }
+    fn release_buffers(&mut self) {
+        self.stack = Vec::new();
+        self.seen = HashSet::new();
+        self.pending = None;
+    }
     pub fn resume_token(&self) -> Result<Option<RangeResume>, TreeError> {
         let Some(key) = self.last_key.as_deref() else {
             return Ok(None);
@@ -264,9 +276,7 @@ impl<R: PageReader + ?Sized> RangeIter<'_, '_, R> {
         })
     }
     fn finish(&mut self) {
-        self.stack.clear();
-        self.seen.clear();
-        self.pending = None;
+        self.release_buffers();
         self.done = true;
     }
     pub fn root(&self) -> &TreeRoot {
