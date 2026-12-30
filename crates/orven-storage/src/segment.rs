@@ -1,6 +1,7 @@
+use orven_core::page::PageId;
 use std::error::Error as StdError;
 use std::fmt;
-use std::io;
+use std::io::{self, Seek, SeekFrom};
 
 use orven_core::{Error, ErrorKind};
 use private_fs::{FileAccess, OpenOptions, PrivateDir, PrivateFile};
@@ -124,6 +125,21 @@ impl SegmentFile<'_> {
 }
 
 impl WritableStorage {
+    pub fn read_page(
+        &self,
+        layout: SegmentLayout,
+        id: PageId,
+    ) -> Result<crate::PageReadBuffer, SegmentError> {
+        let (segment, index) = layout.page_location(id)?;
+        let mut file = self.open_segment_file(layout, segment, false)?;
+        let range = crate::checked_page_range(index, layout.page_size, layout.segment_bytes())
+            .map_err(|error| crate::PageDecodeError::new(id, error.into()))?;
+        file.seek(SeekFrom::Start(range.start))?;
+        let page = crate::PageReadBuffer::read(&mut file, layout.page_size, id)?;
+        self.verify()?;
+        Ok(page)
+    }
+
     pub fn discover_segments(
         &self,
         layout: SegmentLayout,
@@ -208,6 +224,29 @@ impl WritableStorage {
 }
 
 impl ReadOnlyStorage {
+    pub fn read_page(
+        &self,
+        layout: SegmentLayout,
+        id: PageId,
+    ) -> Result<crate::PageReadBuffer, SegmentError> {
+        self.verify()?;
+        if u64::from(self.manifest().page_size_bytes()) != layout.page_size.bytes() {
+            return Err(SegmentError::InvalidLayout);
+        }
+        let (segment, index) = layout.page_location(id)?;
+        let mut file = self
+            .root()
+            .open_file(segment.file_name())
+            .map_err(DirectoryError::Filesystem)?;
+        segment_length(&file, layout)?;
+        let range = crate::checked_page_range(index, layout.page_size, layout.segment_bytes())
+            .map_err(|error| crate::PageDecodeError::new(id, error.into()))?;
+        file.seek(SeekFrom::Start(range.start))?;
+        let page = crate::PageReadBuffer::read(&mut file, layout.page_size, id)?;
+        self.verify()?;
+        Ok(page)
+    }
+
     pub fn discover_segments(
         &self,
         layout: SegmentLayout,
@@ -219,6 +258,18 @@ impl ReadOnlyStorage {
         let result = discover(self.root(), layout)?;
         self.open_file(OWNERSHIP_MARKER)?;
         Ok(result)
+    }
+}
+
+impl SegmentLayout {
+    pub(crate) fn page_location(self, id: PageId) -> Result<(SegmentId, u64), SegmentError> {
+        crate::encode_page_id(id).map_err(|error| crate::PageDecodeError::new(id, error.into()))?;
+        let pages = u64::from(self.pages_per_segment);
+        let segment = u32::try_from(id.slot / pages).map_err(|_| SegmentError::Capacity)?;
+        if segment >= self.maximum_segments {
+            return Err(SegmentError::Capacity);
+        }
+        Ok((SegmentId(segment), id.slot % pages))
     }
 }
 
@@ -264,6 +315,8 @@ fn segment_length(file: &PrivateFile, layout: SegmentLayout) -> Result<u64, Segm
 }
 
 pub enum SegmentError {
+    GenerationExhausted,
+    Page(crate::PageDecodeError),
     MissingAllocatorState,
     InvalidAllocatorState,
     AllocatorPoisoned,
@@ -279,6 +332,8 @@ pub enum SegmentError {
 impl SegmentError {
     pub fn kind(&self) -> ErrorKind {
         match self {
+            Self::GenerationExhausted => ErrorKind::ResourceExhausted,
+            Self::Page(error) => error.kind(),
             Self::MissingAllocatorState | Self::InvalidAllocatorState => ErrorKind::Corruption,
             Self::AllocatorPoisoned => ErrorKind::Conflict,
             Self::InvalidLayout => ErrorKind::InvalidInput,
@@ -301,6 +356,8 @@ impl SegmentError {
 impl fmt::Display for SegmentError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter.write_str(match self {
+            Self::GenerationExhausted => "page generation range is exhausted; reuse refused",
+            Self::Page(_) => "segment page validation failed",
             Self::MissingAllocatorState => {
                 "segment files exist without allocator state; adoption refused"
             }
@@ -333,6 +390,7 @@ impl fmt::Debug for SegmentError {
 impl StdError for SegmentError {
     fn source(&self) -> Option<&(dyn StdError + 'static)> {
         match self {
+            Self::Page(error) => Some(error),
             Self::Directory(error) => Some(error),
             Self::Io(error) => Some(error),
             _ => None,
@@ -353,5 +411,11 @@ impl From<io::Error> for SegmentError {
 impl From<SegmentError> for Error {
     fn from(source: SegmentError) -> Self {
         Self::with_source(source.kind(), source)
+    }
+}
+
+impl From<crate::PageDecodeError> for SegmentError {
+    fn from(source: crate::PageDecodeError) -> Self {
+        Self::Page(source)
     }
 }

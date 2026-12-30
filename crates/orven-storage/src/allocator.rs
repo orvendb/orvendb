@@ -92,9 +92,15 @@ impl<'a> AppendAllocator<'a> {
         if state.next_slot >= maximum {
             return Err(SegmentError::Capacity);
         }
+        let generation = state
+            .last_generation
+            .get()
+            .checked_add(1)
+            .and_then(NonZeroU64::new)
+            .ok_or(SegmentError::GenerationExhausted)?;
         let id = PageId {
             slot: state.next_slot,
-            generation: state.last_generation,
+            generation,
         };
         let segment = SegmentId(
             u32::try_from(id.slot / u64::from(self.layout.pages_per_segment()))
@@ -115,7 +121,7 @@ impl<'a> AppendAllocator<'a> {
                 .next_slot
                 .checked_add(1)
                 .ok_or(SegmentError::Capacity)?,
-            last_generation: state.last_generation,
+            last_generation: generation,
             poisoned: false,
         };
         save_state(self.storage, self.layout, next, Publication::Replace)?;

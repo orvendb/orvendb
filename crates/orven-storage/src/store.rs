@@ -50,12 +50,25 @@ impl ReadOnlyStorage {
         &self.manifest
     }
 
+    pub fn verify(&self) -> Result<(), DirectoryError> {
+        self.directory.verify()?;
+        let manifest = read_manifest(
+            self.directory
+                .open_file(MANIFEST_FILE)
+                .map_err(missing_manifest)?,
+        )?;
+        if manifest != self.manifest {
+            return Err(DirectoryError::Manifest(ManifestError::ChangedDuringOpen));
+        }
+        Ok(())
+    }
+
     pub fn open_file(&self, name: impl AsRef<Path>) -> Result<ReadOnlyFile<'_>, DirectoryError> {
         self.directory.open_file(name)
     }
 
     pub fn close(self) -> Result<(), DirectoryError> {
-        self.directory.verify()
+        self.verify()
     }
 }
 
