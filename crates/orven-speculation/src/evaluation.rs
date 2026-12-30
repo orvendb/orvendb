@@ -21,6 +21,19 @@ pub struct CandidateResult {
     strategy: EvaluationStrategy,
 }
 impl CandidateResult {
+    pub fn verify_against(&self, reference: &Self) -> Result<(), ReferenceError> {
+        if reference.strategy != EvaluationStrategy::Direct(DirectReason::ForcedReference)
+            || self.attribution.branch() != reference.attribution.branch()
+            || self.attribution.root() != reference.attribution.root()
+            || !self.attribution.compatible_with(&reference.attribution)
+        {
+            return Err(ReferenceError::Scope);
+        }
+        if self.value != reference.value {
+            return Err(ReferenceError::ResultMismatch);
+        }
+        Ok(())
+    }
     pub fn operations(&self) -> crate::EvaluationOperations {
         self.operations
     }
@@ -57,6 +70,36 @@ pub struct CandidateEvaluator<'a> {
     pub compaction_limits: CompactionLimits,
 }
 impl CandidateEvaluator<'_> {
+    pub fn evaluate_reference<R: PageReader + ?Sized>(
+        &self,
+        reader: &TreeReader<'_, R>,
+        work: &mut WorkContext,
+    ) -> Result<CandidateResult, ReferenceError> {
+        self.semantics.validate()?;
+        let before = reader.page_read_requests();
+        let units = work.consumed_units();
+        let (value, progress) = self
+            .baseline
+            .query()
+            .evaluate(reader, work, self.scan_limits)?;
+        Ok(CandidateResult {
+            operations: crate::EvaluationOperations {
+                scan: progress,
+                page_read_requests: reader.page_read_requests().saturating_sub(before),
+                charged_units: work.consumed_units().saturating_sub(units),
+                ..crate::EvaluationOperations::default()
+            },
+            baseline_source: None,
+            attribution: crate::ResultAttribution::capture(
+                work,
+                self.baseline.query(),
+                self.semantics,
+            )?,
+            value,
+            progress,
+            strategy: EvaluationStrategy::Direct(DirectReason::ForcedReference),
+        })
+    }
     pub fn evaluate<R: PageReader + ?Sized>(
         &self,
         reader: &TreeReader<'_, R>,

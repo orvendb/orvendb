@@ -11,6 +11,7 @@ pub enum ReferenceError {
     Limit,
     Scope,
     ChangeChain,
+    ResultMismatch,
     Source(orven_core::Error),
     Tree(orven_storage::tree::TreeError),
     Catalog(orven_catalog::CatalogError),
@@ -21,7 +22,7 @@ pub enum ReferenceError {
 impl ReferenceError {
     pub fn kind(&self) -> ErrorKind {
         match self {
-            Self::Encoding | Self::ChangeChain => ErrorKind::Corruption,
+            Self::Encoding | Self::ChangeChain | Self::ResultMismatch => ErrorKind::Corruption,
             Self::Unsupported => ErrorKind::Unsupported,
             Self::Predicate | Self::TypeMismatch | Self::NumericOverflow => ErrorKind::InvalidInput,
             Self::Limit | Self::Allocation(_) => ErrorKind::ResourceExhausted,
