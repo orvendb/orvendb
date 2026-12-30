@@ -25,7 +25,7 @@ impl<'store> AppendAllocator<'store> {
         &self,
         owner: AllocationOwner,
     ) -> Result<PrivateAllocation<'_, 'store>, SegmentError> {
-        let page = self.reserve_id()?;
+        let page = self.reserve_id(&owner)?;
         Ok(PrivateAllocation {
             allocator: self,
             page,

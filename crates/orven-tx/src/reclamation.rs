@@ -9,6 +9,7 @@ use crate::{
 };
 
 pub struct ReachabilityMark<'a, 'store, I: JournalIo> {
+    pub(crate) allocation_barrier: orven_storage::AllocationBarrier<'a, 'store>,
     pub(crate) epoch: &'a ReachabilityEpoch,
     pub(crate) allocator: &'a AppendAllocator<'store>,
     pub(crate) journal: &'a mut Journal<I>,
@@ -20,6 +21,52 @@ pub struct ReachabilityMark<'a, 'store, I: JournalIo> {
     pub(crate) reads: u64,
 }
 impl<I: JournalIo> ReachabilityMark<'_, '_, I> {
+    pub fn cleanup_aborted(
+        &mut self,
+        maximum_pages: usize,
+        cancel: &CancellationToken,
+    ) -> Result<usize, TransactionError> {
+        self.verify(cancel)?;
+        if maximum_pages == 0 || maximum_pages > 65_536 {
+            return Err(TransactionError::Limit);
+        }
+        let history = self.journal.history()?;
+        let mut candidates = Vec::new();
+        let durable = self.journal.durable_offset();
+        let marked = &self.pages;
+        self.journal.inspect(|record| {
+            if history
+                .outcomes
+                .get(&record.transaction)
+                .is_some_and(|(_, outcome, end)| {
+                    matches!(outcome, crate::TransactionOutcome::Aborted) && *end <= durable
+                })
+                && let crate::journal::JournalBody::Allocations { pages } = &record.body
+            {
+                for page in pages {
+                    if candidates.len() < maximum_pages
+                        && marked
+                            .binary_search_by_key(&page.slot, |id| id.slot)
+                            .is_err()
+                    {
+                        candidates.try_reserve(1)?;
+                        candidates.push((record.transaction.clone(), *page));
+                    }
+                }
+            }
+            Ok(())
+        })?;
+        let mut reclaimed = 0;
+        for (transaction, page) in candidates {
+            self.verify(cancel)?;
+            reclaimed += usize::from(self.allocation_barrier.retire_private(
+                &transaction,
+                page,
+                cancel,
+            )?);
+        }
+        Ok(reclaimed)
+    }
     pub fn pages(&self) -> &[PageId] {
         &self.pages
     }
@@ -103,7 +150,8 @@ impl<I: JournalIo> Journal<I> {
         if !plan.catalog.same_version(epoch.root()) {
             return Err(TransactionError::StaleHead);
         }
-        let watermark = allocator.snapshot().map_err(Error::from)?;
+        let allocation_barrier = allocator.allocation_barrier().map_err(Error::from)?;
+        let watermark = allocation_barrier.watermark();
         let mut catalogs = plan.retained;
         let mut data = Vec::new();
         for reference in epoch.references() {
@@ -116,6 +164,7 @@ impl<I: JournalIo> Journal<I> {
         }
         let marked = census(allocator, epoch.root(), &catalogs, &data, limits, cancel)?;
         let mark = ReachabilityMark {
+            allocation_barrier,
             epoch,
             allocator,
             journal: self,

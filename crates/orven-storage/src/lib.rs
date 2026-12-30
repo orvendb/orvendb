@@ -63,3 +63,5 @@ mod allocator_snapshot;
 pub use allocation::{AllocationOwner, PrivateAllocation};
 pub use allocator::{ALLOCATION_STATE_FILE, AppendAllocator};
 pub use allocator_snapshot::AllocatorSnapshot;
+mod reclamation;
+pub use reclamation::AllocationBarrier;
