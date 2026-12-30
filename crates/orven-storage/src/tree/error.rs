@@ -5,6 +5,20 @@ use std::fmt;
 use orven_core::{Error, ErrorKind};
 
 pub enum TreeError {
+    KeyRange,
+    NodeType,
+    HeightMismatch,
+    DepthLimit,
+    Read {
+        page: orven_core::page::PageId,
+        source: Error,
+    },
+    AtPage {
+        page: orven_core::page::PageId,
+        source: Box<TreeError>,
+    },
+    Decode(crate::PageDecodeError),
+    Source(Error),
     MalformedRoot,
     MalformedInternal,
     InvalidHeight,
@@ -23,6 +37,11 @@ pub enum TreeError {
 impl TreeError {
     pub fn kind(&self) -> ErrorKind {
         match self {
+            Self::KeyRange | Self::NodeType | Self::HeightMismatch => ErrorKind::Corruption,
+            Self::DepthLimit => ErrorKind::ResourceExhausted,
+            Self::Read { source, .. } | Self::Source(source) => source.kind(),
+            Self::AtPage { source, .. } => source.kind(),
+            Self::Decode(error) => error.kind(),
             Self::InvalidHeight => ErrorKind::InvalidInput,
             Self::MalformedInternal | Self::DuplicateChild | Self::MalformedRoot => {
                 ErrorKind::Corruption
@@ -37,6 +56,14 @@ impl TreeError {
 
     pub fn code(&self) -> &'static str {
         match self {
+            Self::KeyRange => "tree_key_range",
+            Self::NodeType => "tree_node_type",
+            Self::HeightMismatch => "tree_height_mismatch",
+            Self::DepthLimit => "tree_depth_limit",
+            Self::Read { .. } => "tree_page_read",
+            Self::AtPage { source, .. } => source.code(),
+            Self::Decode(error) => error.code(),
+            Self::Source(error) => error.kind().code(),
             Self::MalformedRoot => "tree_root_layout",
             Self::MalformedInternal => "tree_internal_layout",
             Self::InvalidHeight => "tree_height",
@@ -52,6 +79,14 @@ impl TreeError {
             Self::Page(error) => error.code(),
         }
     }
+
+    pub fn page_id(&self) -> Option<orven_core::page::PageId> {
+        match self {
+            Self::Read { page, .. } | Self::AtPage { page, .. } => Some(*page),
+            Self::Decode(error) => Some(error.page_id()),
+            _ => None,
+        }
+    }
 }
 
 impl fmt::Debug for TreeError {
@@ -59,6 +94,7 @@ impl fmt::Debug for TreeError {
         formatter
             .debug_struct("TreeError")
             .field("code", &self.code())
+            .field("page", &self.page_id())
             .finish_non_exhaustive()
     }
 }
@@ -70,6 +106,9 @@ impl fmt::Display for TreeError {
 impl StdError for TreeError {
     fn source(&self) -> Option<&(dyn StdError + 'static)> {
         match self {
+            Self::Read { source, .. } | Self::Source(source) => Some(source),
+            Self::AtPage { source, .. } => Some(source.as_ref()),
+            Self::Decode(error) => Some(error),
             Self::Allocation(error) => Some(error),
             Self::Page(error) => Some(error),
             _ => None,
@@ -89,5 +128,11 @@ impl From<TryReserveError> for TreeError {
 impl From<TreeError> for Error {
     fn from(source: TreeError) -> Self {
         Self::with_source(source.kind(), source)
+    }
+}
+
+impl From<Error> for TreeError {
+    fn from(source: Error) -> Self {
+        Self::Source(source)
     }
 }
