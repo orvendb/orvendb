@@ -19,6 +19,19 @@ pub struct PageCache {
 struct CacheState {
     pages: HashMap<PageCacheKey, ResidentPage>,
     flights: HashMap<PageCacheKey, Arc<LoadFlight>>,
+    quarantine: HashMap<PageCacheKey, QuarantinedPage>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct QuarantineRecord {
+    pub key: PageCacheKey,
+    pub code: &'static str,
+    pub kind: ErrorKind,
+}
+
+struct QuarantinedPage {
+    record: Arc<QuarantineRecord>,
+    observed: Instant,
 }
 
 struct LoadFlight {
@@ -93,6 +106,7 @@ struct CacheCounters {
     capacity_rejections: AtomicU64,
     evictions: AtomicU64,
     coalesced: AtomicU64,
+    quarantines: AtomicU64,
 }
 
 fn increment(counter: &AtomicU64) {
@@ -112,6 +126,7 @@ pub struct CacheStats {
     pub capacity_rejections: u64,
     pub evictions: u64,
     pub coalesced_waits: u64,
+    pub quarantines: u64,
 }
 
 struct CacheCharge {
@@ -165,6 +180,8 @@ pub struct CacheUsage {
     pub retained_page_bytes: u64,
     pub resident_page_bytes: u64,
     pub resident_pages: usize,
+    pub quarantined_pages: usize,
+    pub quarantine_capacity: usize,
 }
 
 impl PageCache {
@@ -175,6 +192,7 @@ impl PageCache {
             state: Mutex::new(CacheState {
                 pages: HashMap::new(),
                 flights: HashMap::new(),
+                quarantine: HashMap::new(),
             }),
             counters: CacheCounters::default(),
         }
@@ -191,11 +209,14 @@ impl PageCache {
                 .map(|resident| resident.page.byte_length())
                 .sum(),
             resident_pages: state.pages.len(),
+            quarantined_pages: state.quarantine.len(),
+            quarantine_capacity: self.quarantine_capacity(),
         })
     }
 
     pub fn get(&self, key: &PageCacheKey) -> Result<Option<CachedPage>, CacheError> {
         let mut state = self.state.lock().map_err(|_| CacheError::Poisoned)?;
+        Self::check_quarantine(&state, key)?;
         let page = state.pages.get_mut(key).map(|resident| {
             resident.last_used = Instant::now();
             resident.page.clone()
@@ -220,6 +241,7 @@ impl PageCache {
             capacity_rejections: c.capacity_rejections.load(Ordering::Relaxed),
             evictions: c.evictions.load(Ordering::Relaxed),
             coalesced_waits: c.coalesced.load(Ordering::Relaxed),
+            quarantines: c.quarantines.load(Ordering::Relaxed),
         }
     }
 
@@ -231,6 +253,7 @@ impl PageCache {
     ) -> Result<CachedPage, CacheError> {
         let (flight, charge) = {
             let mut state = self.state.lock().map_err(|_| CacheError::Poisoned)?;
+            Self::check_quarantine(&state, &key)?;
             if let Some(resident) = state.pages.get_mut(&key) {
                 resident.last_used = Instant::now();
                 increment(&self.counters.hits);
@@ -286,7 +309,7 @@ impl PageCache {
             completed: false,
         };
         increment(&self.counters.loads);
-        let result = (|| {
+        let mut result = (|| {
             let page = loader().map_err(|error| CacheError::Load(Arc::new(error)))?;
             if page.byte_length() != page_size.bytes() {
                 return Err(CacheError::PageSizeMismatch);
@@ -295,8 +318,20 @@ impl PageCache {
                 return Err(CacheError::KeyMismatch);
             }
             let mut state = self.state.lock().map_err(|_| CacheError::Poisoned)?;
-            self.admit(&mut state, key, page, charge)
+            self.admit(&mut state, key.clone(), page, charge)
         })();
+        if let Err(error) = &result
+            && let Some((code, kind)) = quarantine_reason(error)
+        {
+            let recorded = self
+                .state
+                .lock()
+                .map_err(|_| CacheError::Poisoned)
+                .and_then(|mut state| self.quarantine(&mut state, key, code, kind));
+            if let Err(error) = recorded {
+                result = Err(error);
+            }
+        }
         guard.finish(result)
     }
     pub fn insert(&self, key: PageCacheKey, page: ImmutablePage) -> Result<CachedPage, CacheError> {
@@ -304,8 +339,15 @@ impl PageCache {
             return Err(CacheError::KeyMismatch);
         }
         let mut state = self.state.lock().map_err(|_| CacheError::Poisoned)?;
+        Self::check_quarantine(&state, &key)?;
         if let Some(existing) = state.pages.get(&key) {
             if existing.page.bytes() != page.bytes() {
+                self.quarantine(
+                    &mut state,
+                    key,
+                    "immutable_page_changed",
+                    ErrorKind::Corruption,
+                )?;
                 return Err(CacheError::ContentConflict);
             }
             return Ok(existing.page.clone());
@@ -321,8 +363,10 @@ impl PageCache {
         page: ImmutablePage,
         charge: CacheCharge,
     ) -> Result<CachedPage, CacheError> {
+        Self::check_quarantine(state, &key)?;
         if let Some(existing) = state.pages.get(&key) {
             if existing.page.bytes() != page.bytes() {
+                self.quarantine(state, key, "immutable_page_changed", ErrorKind::Corruption)?;
                 return Err(CacheError::ContentConflict);
             }
             return Ok(existing.page.clone());
@@ -351,6 +395,60 @@ impl PageCache {
     pub fn remove(&self, key: &PageCacheKey) -> Result<bool, CacheError> {
         let mut state = self.state.lock().map_err(|_| CacheError::Poisoned)?;
         Ok(state.pages.remove(key).is_some())
+    }
+
+    pub fn quarantined(
+        &self,
+        key: &PageCacheKey,
+    ) -> Result<Option<Arc<QuarantineRecord>>, CacheError> {
+        let state = self.state.lock().map_err(|_| CacheError::Poisoned)?;
+        Ok(state.quarantine.get(key).map(|page| page.record.clone()))
+    }
+
+    fn quarantine_capacity(&self) -> usize {
+        (self.byte_budget / 4096).clamp(1, 1024) as usize
+    }
+
+    fn check_quarantine(state: &CacheState, key: &PageCacheKey) -> Result<(), CacheError> {
+        if let Some(page) = state.quarantine.get(key) {
+            return Err(CacheError::Quarantined(page.record.clone()));
+        }
+        Ok(())
+    }
+
+    fn quarantine(
+        &self,
+        state: &mut CacheState,
+        key: PageCacheKey,
+        code: &'static str,
+        kind: ErrorKind,
+    ) -> Result<(), CacheError> {
+        state.pages.remove(&key);
+        if state.quarantine.contains_key(&key) {
+            return Ok(());
+        }
+        if state.quarantine.len() >= self.quarantine_capacity()
+            && let Some(oldest) = state
+                .quarantine
+                .iter()
+                .min_by_key(|(_, page)| page.observed)
+                .map(|(key, _)| key.clone())
+        {
+            state.quarantine.remove(&oldest);
+        }
+        state
+            .quarantine
+            .try_reserve(1)
+            .map_err(|error| CacheError::Allocation(Arc::new(error)))?;
+        state.quarantine.insert(
+            key.clone(),
+            QuarantinedPage {
+                record: Arc::new(QuarantineRecord { key, code, kind }),
+                observed: Instant::now(),
+            },
+        );
+        increment(&self.counters.quarantines);
+        Ok(())
     }
 
     fn reserve_with_eviction(
@@ -399,6 +497,7 @@ impl PageCache {
 
 #[derive(Clone)]
 pub enum CacheError {
+    Quarantined(Arc<QuarantineRecord>),
     ReentrantLoad,
     LoaderAborted,
     PageSizeMismatch,
@@ -413,6 +512,7 @@ pub enum CacheError {
 impl CacheError {
     pub fn kind(&self) -> ErrorKind {
         match self {
+            Self::Quarantined(record) => record.kind,
             Self::ReentrantLoad | Self::LoaderAborted => ErrorKind::Conflict,
             Self::PageSizeMismatch => ErrorKind::InvalidInput,
             Self::Load(error) => error.kind(),
@@ -436,6 +536,7 @@ impl fmt::Debug for CacheError {
 impl fmt::Display for CacheError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter.write_str(match self {
+            Self::Quarantined(_) => "page is quarantined after integrity verification failed",
             Self::ReentrantLoad => "recursive backing loads on the same cache are refused",
             Self::LoaderAborted => "page cache backing loader terminated before completion",
             Self::PageSizeMismatch => "page size differs from the cache load reservation",
@@ -464,5 +565,24 @@ impl StdError for CacheError {
 impl From<CacheError> for Error {
     fn from(source: CacheError) -> Self {
         Self::with_source(source.kind(), source)
+    }
+}
+
+fn quarantine_reason(error: &CacheError) -> Option<(&'static str, ErrorKind)> {
+    match error {
+        CacheError::Load(source)
+            if matches!(
+                source.kind(),
+                ErrorKind::Corruption | ErrorKind::Unsupported
+            ) =>
+        {
+            let code = match source.as_ref() {
+                SegmentError::Page(error) => error.code(),
+                _ => "storage_integrity",
+            };
+            Some((code, source.kind()))
+        }
+        CacheError::ContentConflict => Some(("immutable_page_changed", ErrorKind::Corruption)),
+        _ => None,
     }
 }
