@@ -16,6 +16,7 @@ mod reader;
 mod reference;
 mod root;
 mod sharing;
+mod statistics;
 mod validation;
 mod walk;
 
@@ -40,5 +41,6 @@ pub use reader::{LookupLimits, LookupValue, TreeReader, VerifiedTreePages};
 pub use reference::TreeRoot;
 pub use root::{LOCAL_ROOT_BYTES, LocalTreeRoot};
 pub use sharing::PageSharing;
+pub use statistics::{PageOccupancy, TreeStatistics};
 pub use validation::{OverflowValidation, StructureReport, TreeValidation};
 pub use walk::TraversalLimits;

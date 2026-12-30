@@ -7,7 +7,8 @@ use orven_core::{
 
 use super::{
     InternalNode, LeafNode, LeafValue, OVERFLOW_HEADER_BYTES, OverflowDescriptor, OverflowPage,
-    TraversalLimits, TreeError, TreeReader, TreeRoot, private_leaf::copy_bytes, walk::Fence,
+    TraversalLimits, TreeError, TreeReader, TreeRoot, TreeStatistics, private_leaf::copy_bytes,
+    walk::Fence,
 };
 use crate::{PAGE_HEADER_BYTES, PageType};
 
@@ -31,8 +32,12 @@ pub struct TreeValidation {
     overflow_pages: u64,
     overflow_values: u64,
     logical_overflow_bytes: u64,
+    statistics: TreeStatistics,
 }
 impl TreeValidation {
+    pub fn statistics(self) -> TreeStatistics {
+        self.statistics
+    }
     pub fn structure(self) -> StructureReport {
         self.structure
     }
@@ -87,6 +92,7 @@ struct ValidationState {
     overflow_values: u64,
     logical_overflow_bytes: u64,
     chains: HashMap<PageId, OverflowValidation>,
+    statistics: TreeStatistics,
 }
 impl ValidationState {
     fn new(root: &TreeRoot, limits: TraversalLimits, check_overflow: bool) -> Self {
@@ -103,6 +109,11 @@ impl ValidationState {
             overflow_values: 0,
             logical_overflow_bytes: 0,
             chains: HashMap::new(),
+            statistics: TreeStatistics {
+                depth: root.local().height(),
+                page_size_bytes: root.page_size().bytes(),
+                ..TreeStatistics::default()
+            },
         }
     }
     fn charge(&mut self, cancel: &CancellationToken) -> Result<(), TreeError> {
@@ -200,6 +211,10 @@ impl<R: PageReader + ?Sized> TreeReader<'_, R> {
             })?;
             if fresh {
                 state.overflow_pages += 1;
+                state
+                    .statistics
+                    .overflow
+                    .record(buffer.payload().len(), self.page_size.bytes());
             }
             if let Some(next) = next {
                 page = next;
@@ -232,6 +247,10 @@ impl<R: PageReader + ?Sized> TreeReader<'_, R> {
         let buffer = self.read_node(page, height, fence, cancel)?;
         state.report.tree_pages += 1;
         if height == 1 {
+            state
+                .statistics
+                .leaves
+                .record(buffer.payload().len(), self.page_size.bytes());
             let leaf = LeafNode::decode(buffer.payload())?;
             let first = leaf.entry(0)?.key;
             if state
@@ -247,16 +266,28 @@ impl<R: PageReader + ?Sized> TreeReader<'_, R> {
             state.previous_last = Some(copy_bytes(leaf.entry(leaf.entry_count() - 1)?.key)?);
             state.report.leaf_pages += 1;
             state.report.logical_entries += leaf.entry_count() as u64;
-            if state.check_overflow {
-                for index in 0..leaf.entry_count() {
-                    if let LeafValue::Overflow(descriptor) = leaf.entry(index)?.value {
-                        self.validate_chain(descriptor, state, cancel)?;
-                        state.overflow_values += 1;
-                        state.logical_overflow_bytes += descriptor.byte_length();
+            state.statistics.logical_entries += leaf.entry_count() as u64;
+            for index in 0..leaf.entry_count() {
+                match leaf.entry(index)?.value {
+                    LeafValue::Inline(value) => {
+                        state.statistics.inline_value_bytes += value.len() as u64
+                    }
+                    LeafValue::Overflow(descriptor) => {
+                        state.statistics.overflow_references += 1;
+                        state.statistics.overflow_value_bytes += descriptor.byte_length();
+                        if state.check_overflow {
+                            self.validate_chain(descriptor, state, cancel)?;
+                            state.overflow_values += 1;
+                            state.logical_overflow_bytes += descriptor.byte_length();
+                        }
                     }
                 }
             }
         } else {
+            state
+                .statistics
+                .internal
+                .record(buffer.payload().len(), self.page_size.bytes());
             let node = InternalNode::decode(buffer.payload())?;
             state.report.internal_pages += 1;
             for index in 0..=node.separator_count() {
@@ -319,11 +350,13 @@ impl<R: PageReader + ?Sized> TreeReader<'_, R> {
             )?;
         }
         cancel.check()?;
+        state.statistics.page_reads = state.report.page_reads;
         Ok(TreeValidation {
             structure: state.report,
             overflow_pages: state.overflow_pages,
             overflow_values: state.overflow_values,
             logical_overflow_bytes: state.logical_overflow_bytes,
+            statistics: state.statistics,
         })
     }
 
