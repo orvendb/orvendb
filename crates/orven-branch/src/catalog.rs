@@ -329,6 +329,7 @@ impl<R: PageReader + ?Sized> CatalogEdit<'_, '_, R> {
     ) -> Result<(), BranchError> {
         cancel.check()?;
         let metadata = entry.metadata();
+        self.check_capacity(1, cancel)?;
         check_identity(self.tree.base(), metadata.identity())?;
         if metadata.head().root().page_size() != self.tree.base().page_size() {
             return Err(BranchError::InvalidMetadata);

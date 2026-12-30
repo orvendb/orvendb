@@ -3,6 +3,7 @@ use std::{collections::TryReserveError, error::Error as StdError, fmt};
 use orven_core::{Error, ErrorKind};
 
 pub enum BranchError {
+    QuotaExceeded,
     Catalog(orven_catalog::CatalogError),
     RegistryLimit,
     RegistryPoisoned,
@@ -36,6 +37,7 @@ pub enum BranchError {
 impl BranchError {
     pub fn kind(&self) -> ErrorKind {
         match self {
+            Self::QuotaExceeded => ErrorKind::ResourceExhausted,
             Self::Catalog(error) => error.kind(),
             Self::RegistryLimit => ErrorKind::ResourceExhausted,
             Self::RegistryPoisoned => ErrorKind::Conflict,
@@ -66,6 +68,7 @@ impl BranchError {
     }
     pub fn code(&self) -> &'static str {
         match self {
+            Self::QuotaExceeded => "branch_quota",
             Self::Catalog(_) => "branch_catalog_roots",
             Self::RegistryLimit => "branch_registry_limit",
             Self::RegistryPoisoned => "branch_registry_poisoned",

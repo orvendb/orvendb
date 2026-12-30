@@ -34,9 +34,13 @@ pub(crate) fn entries<R: PageReader + ?Sized>(
             break;
         }
     }
+    if entries.len() as u64 != catalog.state.maximum_order {
+        return Err(BranchError::InvalidEncoding);
+    }
     Ok(entries)
 }
 pub struct PreparedCatalog {
+    pub(crate) quota: Option<super::BranchQuota>,
     pub(crate) guards: Vec<super::RootPin>,
     pub(crate) durable: Vec<super::RootReference>,
     pub(crate) base: TreeRoot,
@@ -49,6 +53,7 @@ impl PreparedCatalog {
     }
 }
 pub(crate) struct RegistryState {
+    pub(crate) quota: Option<super::BranchQuota>,
     pub(crate) durable: Vec<super::RootReference>,
     pub(crate) pins: HashMap<u64, super::RootReference>,
     pub(crate) next_pin: u64,
@@ -72,6 +77,7 @@ impl RootRegistry {
                 next_pin: 0,
                 fail_closed: false,
                 root: catalog.root().clone(),
+                quota: catalog.quota(cancel)?,
                 durable: super::retention::snapshot_references(catalog, cancel)?,
                 entries: entries(catalog, cancel)?,
                 epoch: 1,
@@ -136,6 +142,13 @@ impl RootRegistry {
         if old_main.is_some() && old_main != new_main {
             return Err(BranchError::ProtectedMain);
         }
+        if prepared.entries.len() as u64
+            > prepared
+                .quota
+                .map_or(65536, |quota| quota.maximum_retained_branches())
+        {
+            return Err(BranchError::QuotaExceeded);
+        }
         let epoch = state
             .epoch
             .checked_add(1)
@@ -143,6 +156,7 @@ impl RootRegistry {
         cancel.check()?;
         state.root = prepared.frozen.root().clone();
         state.durable = prepared.durable;
+        state.quota = prepared.quota;
         state.entries = prepared.entries;
         state.epoch = epoch;
         let root = state.root.clone();
@@ -211,12 +225,14 @@ impl<R: PageReader + ?Sized> CatalogEdit<'_, '_, R> {
         let catalog = BranchCatalog::open(&reader, frozen.root(), cancel)?;
         let entries = entries(&catalog, cancel)?;
         let durable = super::retention::snapshot_references(&catalog, cancel)?;
+        let quota = catalog.quota(cancel)?;
         Ok(PreparedCatalog {
             guards,
             base,
             frozen,
             entries,
             durable,
+            quota,
         })
     }
 }
