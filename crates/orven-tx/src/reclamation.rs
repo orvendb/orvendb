@@ -1,0 +1,132 @@
+use orven_branch::{ReachabilityEpoch, RootPinKind};
+use orven_core::{Error, cancellation::CancellationToken, page::PageId};
+use orven_storage::{AllocatorSnapshot, AppendAllocator, ControlFile, ControlStore, JournalId};
+
+use crate::{
+    Checkpoint, CheckpointStore, RecoveryLimits, TransactionError,
+    journal::{Journal, JournalError, JournalIo},
+    recovery_roots::census,
+};
+
+pub struct ReachabilityMark<'a, 'store, I: JournalIo> {
+    pub(crate) epoch: &'a ReachabilityEpoch,
+    pub(crate) allocator: &'a AppendAllocator<'store>,
+    pub(crate) journal: &'a mut Journal<I>,
+    pub(crate) controls: ControlStore<'store>,
+    pub(crate) checkpoints: Vec<(ControlFile, Vec<u8>)>,
+    pub(crate) stream: JournalId,
+    pub(crate) watermark: AllocatorSnapshot,
+    pub(crate) pages: Vec<PageId>,
+    pub(crate) reads: u64,
+}
+impl<I: JournalIo> ReachabilityMark<'_, '_, I> {
+    pub fn pages(&self) -> &[PageId] {
+        &self.pages
+    }
+    pub fn page_reads(&self) -> u64 {
+        self.reads
+    }
+    pub fn epoch_number(&self) -> u64 {
+        self.epoch.number()
+    }
+    pub fn contains_slot(&self, slot: u64) -> bool {
+        self.pages
+            .binary_search_by_key(&slot, |page| page.slot)
+            .is_ok()
+    }
+    pub fn verify(&self, cancel: &CancellationToken) -> Result<(), TransactionError> {
+        cancel.check()?;
+        if !self.epoch.is_current()?
+            || self.allocator.snapshot().map_err(Error::from)? != self.watermark
+            || self.journal.poisoned
+        {
+            return Err(TransactionError::StaleHead);
+        }
+        let (journals, controls) = self.controls.inventory()?;
+        if journals.len() != 1 || journals.first() != Some(&self.stream) {
+            return Err(TransactionError::ScopeMismatch);
+        }
+        let checkpoints: Vec<_> = controls
+            .into_iter()
+            .filter(|control| matches!(control, ControlFile::Checkpoint { .. }))
+            .collect();
+        if checkpoints.len() != self.checkpoints.len() {
+            return Err(TransactionError::StaleHead);
+        }
+        for (control, expected) in &self.checkpoints {
+            if !checkpoints.contains(control)
+                || self.controls.read(*control, 4096)?.as_ref() != Some(expected)
+            {
+                return Err(TransactionError::StaleHead);
+            }
+        }
+        Ok(())
+    }
+}
+impl<I: JournalIo> Journal<I> {
+    pub fn mark_reachable<'a, 'store>(
+        &'a mut self,
+        epoch: &'a ReachabilityEpoch,
+        allocator: &'a AppendAllocator<'store>,
+        checkpoints: &CheckpointStore<'store>,
+        limits: RecoveryLimits,
+        cancel: &CancellationToken,
+    ) -> Result<ReachabilityMark<'a, 'store, I>, TransactionError> {
+        if !epoch.is_current()? {
+            return Err(TransactionError::StaleHead);
+        }
+        let controls = allocator.control_store();
+        let (journals, files) = controls.inventory()?;
+        let stream = self.io.journal_id().ok_or(JournalError::Version)?;
+        if journals.len() != 1 || journals.first() != Some(&stream) {
+            return Err(TransactionError::ScopeMismatch);
+        }
+        let mut retained = Vec::new();
+        for control in files {
+            if let ControlFile::Checkpoint { anchor, .. } = control {
+                if anchor != checkpoints.anchor() {
+                    return Err(TransactionError::ScopeMismatch);
+                }
+                let bytes = controls
+                    .read(control, 4096)?
+                    .ok_or(JournalError::Corruption)?;
+                let checkpoint = Checkpoint::decode(&bytes)?;
+                self.replay(Some(&checkpoint), cancel)?;
+                retained.try_reserve(1)?;
+                retained.push((control, bytes));
+            }
+        }
+        if retained.is_empty() {
+            return Err(JournalError::Corruption.into());
+        }
+        let plan = self.replay(None, cancel)?;
+        if !plan.catalog.same_version(epoch.root()) {
+            return Err(TransactionError::StaleHead);
+        }
+        let watermark = allocator.snapshot().map_err(Error::from)?;
+        let mut catalogs = plan.retained;
+        let mut data = Vec::new();
+        for reference in epoch.references() {
+            catalogs.try_reserve(1)?;
+            catalogs.push(reference.catalog_root().clone());
+            if reference.kind() != RootPinKind::Catalog {
+                data.try_reserve(1)?;
+                data.push(reference.root().clone());
+            }
+        }
+        let marked = census(allocator, epoch.root(), &catalogs, &data, limits, cancel)?;
+        let mark = ReachabilityMark {
+            epoch,
+            allocator,
+            journal: self,
+            controls,
+            checkpoints: retained,
+            stream,
+            watermark,
+            pages: marked.pages,
+            reads: marked.reads,
+        };
+        mark.verify(cancel)?;
+        Ok(mark)
+    }
+}
