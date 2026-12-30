@@ -113,13 +113,13 @@ impl DurableCommit {
 }
 
 pub struct CommitReceipt {
-    identity: TransactionIdentity,
-    head: BranchHead,
-    catalog: TreeRoot,
-    position: JournalPosition,
-    sequence: crate::CommitSequence,
-    acknowledgement: CommitAcknowledgement,
-    cleanup: Option<TransactionError>,
+    pub(crate) identity: TransactionIdentity,
+    pub(crate) head: BranchHead,
+    pub(crate) catalog: TreeRoot,
+    pub(crate) position: JournalPosition,
+    pub(crate) sequence: crate::CommitSequence,
+    pub(crate) acknowledgement: CommitAcknowledgement,
+    pub(crate) cleanup: Option<TransactionError>,
 }
 impl CommitReceipt {
     pub fn identity(&self) -> &TransactionIdentity {

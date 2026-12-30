@@ -34,6 +34,42 @@ pub struct PreparedTransaction {
 }
 
 impl PreparedTransaction {
+    pub(crate) fn into_group(
+        self,
+        cancel: &CancellationToken,
+    ) -> Result<crate::group_commit::GroupEntry, TransactionError> {
+        self.recheck(cancel)?;
+        let Self {
+            registry,
+            catalog,
+            admission,
+            permit,
+            pin,
+            expected,
+            expected_catalog,
+            head,
+            clock,
+            allocations,
+            ..
+        } = self;
+        drop(catalog);
+        let identity = admission.identity.clone();
+        Ok(crate::group_commit::GroupEntry {
+            registry,
+            resources: crate::commit::CommitResources {
+                admission,
+                permit,
+                pin,
+            },
+            identity,
+            expected,
+            base: expected_catalog.clone(),
+            catalog: expected_catalog,
+            head,
+            clock,
+            allocations,
+        })
+    }
     pub(crate) fn reserve(
         self,
         cancel: &CancellationToken,

@@ -3,6 +3,10 @@ use std::{collections::TryReserveError, error::Error as StdError, fmt};
 use orven_core::{Error, ErrorKind};
 
 pub enum TransactionError {
+    GroupCommitIndeterminate {
+        identities: Vec<crate::TransactionIdentity>,
+        source: Box<TransactionError>,
+    },
     UnsupportedDurability(orven_core::durability::DurabilityMode),
     OutcomeAlreadyRecorded,
     Journal(crate::journal::JournalError),
@@ -37,6 +41,7 @@ pub enum TransactionError {
 impl TransactionError {
     pub fn kind(&self) -> ErrorKind {
         match self {
+            Self::GroupCommitIndeterminate { .. } => ErrorKind::Io,
             Self::UnsupportedDurability(_) => ErrorKind::Unsupported,
             Self::OutcomeAlreadyRecorded => ErrorKind::Conflict,
             Self::Journal(error) => error.kind(),
@@ -59,6 +64,7 @@ impl TransactionError {
 
     pub fn code(&self) -> &'static str {
         match self {
+            Self::GroupCommitIndeterminate { .. } => "transaction_group_commit_indeterminate",
             Self::UnsupportedDurability(_) => "transaction_durability_unsupported",
             Self::OutcomeAlreadyRecorded => "transaction_outcome_recorded",
             Self::Journal(error) => error.code(),
@@ -99,6 +105,7 @@ impl fmt::Display for TransactionError {
 impl StdError for TransactionError {
     fn source(&self) -> Option<&(dyn StdError + 'static)> {
         match self {
+            Self::GroupCommitIndeterminate { source, .. } => Some(source.as_ref()),
             Self::Journal(error) => Some(error),
             Self::CommitIndeterminate { source, .. } => Some(source.as_ref()),
             Self::AbortCleanup { pin, writer, .. } => pin

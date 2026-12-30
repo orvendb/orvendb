@@ -70,6 +70,7 @@ pub struct JournalPosition {
 }
 
 pub struct Journal<I: JournalIo> {
+    pub(crate) syncs: u64,
     pub(crate) io: I,
     pub(crate) header: JournalHeader,
     pub(crate) header_end: u64,
@@ -97,6 +98,7 @@ impl<I: JournalIo> Journal<I> {
         io.verify()?;
         let offset = bytes.len() as u64;
         Ok(Self {
+            syncs: 1,
             io,
             header,
             header_end: offset,
@@ -124,6 +126,7 @@ impl<I: JournalIo> Journal<I> {
             return Err(JournalError::Scope);
         }
         let mut journal = Self {
+            syncs: 1,
             io,
             header,
             header_end: used as u64,
@@ -167,6 +170,9 @@ impl<I: JournalIo> Journal<I> {
     }
     pub fn durable_offset(&self) -> u64 {
         self.durable
+    }
+    pub fn sync_count(&self) -> u64 {
+        self.syncs
     }
     pub fn record_count(&self) -> u64 {
         self.records
@@ -276,6 +282,7 @@ impl<I: JournalIo> Journal<I> {
         self.io.sync()?;
         self.io.verify()?;
         self.durable = self.offset;
+        self.syncs = self.syncs.saturating_add(1);
         self.poisoned = false;
         Ok(self.durable)
     }

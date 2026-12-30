@@ -51,6 +51,15 @@ pub struct PreparedCatalog {
     pub(crate) entries: HashMap<[u8; 16], BranchCatalogEntry>,
 }
 impl PreparedCatalog {
+    pub fn chain(mut self, mut next: Self) -> Result<Self, BranchError> {
+        if !self.root().same_version(&next.base) {
+            return Err(BranchError::StaleCatalog);
+        }
+        next.guards.try_reserve(self.guards.len())?;
+        next.guards.append(&mut self.guards);
+        next.base = self.base.clone();
+        Ok(next)
+    }
     pub fn allocated_pages(&self) -> &[orven_core::page::PageId] {
         self.frozen.allocated_pages()
     }
@@ -81,6 +90,9 @@ pub struct RootRegistry {
     pub(crate) state: Arc<Mutex<RegistryState>>,
 }
 impl RootRegistry {
+    pub fn same_authority(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.state, &other.state)
+    }
     pub fn new<R: PageReader + ?Sized>(
         catalog: &BranchCatalog<'_, '_, R>,
         cancel: &CancellationToken,
@@ -298,6 +310,47 @@ impl RootRegistry {
     }
 }
 impl<R: PageReader + ?Sized> CatalogEdit<'_, '_, R> {
+    pub fn apply_head(
+        &mut self,
+        permit: &super::WriterPermit,
+        expected: &super::HeadVersion,
+        head: BranchHead,
+        cancel: &CancellationToken,
+    ) -> Result<(), BranchError> {
+        permit.check_head(expected, cancel)?;
+        let identity = expected.identity();
+        let entry = self
+            .read_entry(identity, cancel)?
+            .ok_or(BranchError::BranchMissing)?;
+        if !entry.metadata().state().is_writable() {
+            return Err(BranchError::InvalidState);
+        }
+        if entry.metadata().head() != expected.head()
+            || self.change_sequence(identity, cancel)? != expected.change_sequence()
+            || expected.head().generation().get().checked_add(1) != Some(head.generation().get())
+        {
+            return Err(BranchError::StaleHead);
+        }
+        if head.root().store_id() != identity.store_id()
+            || head.root().database() != identity.database()
+            || head.root().page_size() != self.tree.base().page_size()
+            || head.revision() == expected.head().revision()
+        {
+            return Err(BranchError::ScopeMismatch);
+        }
+        let now = super::ttl::wall_now()?;
+        if self
+            .expiration(identity, cancel)?
+            .is_some_and(|expiry| !expiry.permits_write(now))
+        {
+            return Err(BranchError::Expired);
+        }
+        let replacement = BranchCatalogEntry::new(
+            entry.metadata().updated(head, entry.metadata().state())?,
+            entry.name(),
+        )?;
+        self.replace_descriptor(&replacement, cancel)
+    }
     pub fn apply_write(
         &mut self,
         prepared: PreparedBranchWrite,
