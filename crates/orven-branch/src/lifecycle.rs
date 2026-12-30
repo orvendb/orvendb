@@ -9,6 +9,27 @@ use super::{
 };
 
 impl<R: PageReader + ?Sized> CatalogEdit<'_, '_, R> {
+    pub fn transition(
+        &mut self,
+        identity: &BranchIdentity,
+        expected: NonZeroU64,
+        target: BranchState,
+        cancel: &CancellationToken,
+    ) -> Result<BranchCatalogEntry, BranchError> {
+        let entry = self
+            .read_entry(identity, cancel)?
+            .ok_or(BranchError::BranchMissing)?;
+        if !entry.metadata().state().can_transition_to(target) {
+            return Err(BranchError::InvalidState);
+        }
+        self.change_state(
+            identity,
+            expected,
+            &[entry.metadata().state()],
+            target,
+            cancel,
+        )
+    }
     pub fn mark_for_deletion(
         &mut self,
         identity: &BranchIdentity,

@@ -20,6 +20,16 @@ pub enum BranchState {
     Deleted,
 }
 impl BranchState {
+    pub fn can_transition_to(self, target: Self) -> bool {
+        matches!(
+            (self, target),
+            (Self::Active, Self::Sealed | Self::DeletionPending)
+                | (Self::Sealed, Self::Promoting | Self::DeletionPending)
+                | (Self::Promoting, Self::Sealed | Self::Promoted)
+                | (Self::Promoted, Self::DeletionPending)
+                | (Self::DeletionPending, Self::Deleted)
+        )
+    }
     pub fn is_readable(self) -> bool {
         !matches!(self, Self::DeletionPending | Self::Deleted)
     }
