@@ -13,12 +13,26 @@ pub enum EvaluationStrategy {
     Direct(DirectReason),
 }
 pub struct CandidateResult {
+    baseline_source: Option<crate::BaselineSource>,
     attribution: crate::ResultAttribution,
     value: AggregateValue,
     progress: ScanProgress,
     strategy: EvaluationStrategy,
 }
 impl CandidateResult {
+    pub fn explain(&self) -> crate::PlanExplanation<'_> {
+        crate::PlanExplanation {
+            strategy: self.strategy,
+            baseline: self.baseline_source.as_ref(),
+            target: &self.attribution,
+            reason: match self.strategy {
+                EvaluationStrategy::Shared => {
+                    "complete compatible changes correct one pinned baseline"
+                }
+                EvaluationStrategy::Direct(reason) => reason.description(),
+            },
+        }
+    }
     pub fn attribution(&self) -> &crate::ResultAttribution {
         &self.attribution
     }
@@ -91,6 +105,15 @@ impl CandidateEvaluator<'_> {
                         match value {
                             Ok(value) => {
                                 return Ok(CandidateResult {
+                                    baseline_source: Some(crate::BaselineSource {
+                                        snapshot: self.baseline.snapshot().clone(),
+                                        root: self.baseline.root().clone(),
+                                        original_scan: self
+                                            .baseline
+                                            .observed()?
+                                            .ok_or(ReferenceError::Scope)?
+                                            .progress,
+                                    }),
                                     attribution: crate::ResultAttribution::capture(
                                         work,
                                         self.baseline.query(),
@@ -123,6 +146,7 @@ impl CandidateEvaluator<'_> {
             .query()
             .evaluate(reader, work, self.scan_limits)?;
         Ok(CandidateResult {
+            baseline_source: None,
             attribution: crate::ResultAttribution::capture(
                 work,
                 self.baseline.query(),

@@ -40,6 +40,8 @@ mod compaction;
 mod contribution;
 mod correction;
 mod evaluation;
+mod explanation;
+pub use explanation::{BaselineSource, PlanExplanation};
 mod evaluation_batch;
 pub use evaluation::{CandidateEvaluator, CandidateResult, EvaluationStrategy};
 pub use evaluation_batch::{EvaluationBatch, EvaluationBatchState, EvaluationOutcome};
