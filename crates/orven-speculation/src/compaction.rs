@@ -71,7 +71,7 @@ impl CompactedChanges {
     }
 }
 pub enum CompactionOutcome {
-    Ready(CompactedChanges),
+    Ready(Box<CompactedChanges>),
     DirectRequired(DirectReason),
 }
 impl ChangeCoverage<'_> {
@@ -187,11 +187,11 @@ impl ChangeCoverage<'_> {
         }
         let memory_bytes = output.capacity() * size_of::<RecordChange>()
             + output.iter().map(RecordChange::memory_bytes).sum::<usize>();
-        Ok(CompactionOutcome::Ready(CompactedChanges {
+        Ok(CompactionOutcome::Ready(Box::new(CompactedChanges {
             window: self.window().clone(),
             collection: self.collection().clone(),
             records: output,
             memory_bytes,
-        }))
+        })))
     }
 }
