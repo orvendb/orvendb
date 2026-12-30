@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/orven-core", "crates/orven-storage", "crates/orven-cli"]
+members = ["crates/orven-core", "crates/orven-storage", "crates/orven-cli", "crates/orven-branch"]
 default-members = ["crates/orven-cli"]
 resolver = "3"
 
@@ -14,6 +14,7 @@ publish = false
 [workspace.dependencies]
 orven-core = { path = "crates/orven-core", version = "=0.1.0-dev.0" }
 orven-storage = { path = "crates/orven-storage", version = "=0.1.0-dev.0" }
+orven-branch = { path = "crates/orven-branch", version = "=0.1.0-dev.0" }
 private-fs = "=0.2.2"
 getrandom = "=0.4.4"
 crc32fast = "=1.5.0"
