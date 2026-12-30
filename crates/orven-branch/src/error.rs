@@ -3,6 +3,7 @@ use std::{collections::TryReserveError, error::Error as StdError, fmt};
 use orven_core::{Error, ErrorKind};
 
 pub enum BranchError {
+    DuplicateName,
     InvalidName,
     DuplicateBranch,
     DuplicateSnapshot,
@@ -29,6 +30,7 @@ pub enum BranchError {
 impl BranchError {
     pub fn kind(&self) -> ErrorKind {
         match self {
+            Self::DuplicateName => ErrorKind::Conflict,
             Self::InvalidName => ErrorKind::InvalidInput,
             Self::DuplicateBranch | Self::DuplicateSnapshot => ErrorKind::Conflict,
             Self::SequenceExhausted => ErrorKind::ResourceExhausted,
@@ -52,6 +54,7 @@ impl BranchError {
     }
     pub fn code(&self) -> &'static str {
         match self {
+            Self::DuplicateName => "branch_duplicate_name",
             Self::InvalidName => "branch_name",
             Self::DuplicateBranch => "branch_duplicate_id",
             Self::DuplicateSnapshot => "branch_duplicate_snapshot",

@@ -15,8 +15,9 @@ pub struct BranchCatalogEntry {
 }
 impl BranchCatalogEntry {
     pub fn new(metadata: BranchMetadata, name: &str) -> Result<Self, BranchError> {
-        if name.is_empty() || name.len() > 63 {
-            return Err(BranchError::InvalidName);
+        super::validate_branch_name(name)?;
+        if (metadata.kind() == BranchKind::Main) != (name == "main") {
+            return Err(BranchError::ProtectedMain);
         }
         let mut copied = String::new();
         copied.try_reserve_exact(name.len())?;

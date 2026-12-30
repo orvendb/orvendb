@@ -109,7 +109,7 @@ impl CatalogState {
     }
 }
 
-fn inline(value: Option<LookupValue>) -> Result<Option<Vec<u8>>, BranchError> {
+pub(crate) fn inline(value: Option<LookupValue>) -> Result<Option<Vec<u8>>, BranchError> {
     match value {
         None => Ok(None),
         Some(LookupValue::Inline(bytes)) => Ok(Some(bytes.into_vec())),
@@ -226,6 +226,31 @@ pub struct CatalogEdit<'reader, 'source, R: PageReader + ?Sized> {
     pub(crate) state: CatalogState,
 }
 impl<R: PageReader + ?Sized> CatalogEdit<'_, '_, R> {
+    pub(crate) fn entry_by_name(
+        &mut self,
+        name: &str,
+        cancel: &CancellationToken,
+    ) -> Result<Option<BranchCatalogEntry>, BranchError> {
+        super::validate_branch_name(name)?;
+        let Some(bytes) = inline(self.tree.lookup(&name_key(name)?, cancel)?)? else {
+            return Ok(None);
+        };
+        let identity = BranchIdentity::from_bytes(
+            self.tree.base().store_id().clone(),
+            self.tree.base().database().clone(),
+            bytes
+                .as_slice()
+                .try_into()
+                .map_err(|_| BranchError::InvalidEncoding)?,
+        )?;
+        let entry = self
+            .read_entry(&identity, cancel)?
+            .ok_or(BranchError::InvalidEncoding)?;
+        if entry.name() != name {
+            return Err(BranchError::InvalidEncoding);
+        }
+        Ok(Some(entry))
+    }
     pub fn base(&self) -> &TreeRoot {
         self.tree.base()
     }
@@ -290,6 +315,9 @@ impl<R: PageReader + ?Sized> CatalogEdit<'_, '_, R> {
         }
         if self.read_entry(metadata.identity(), cancel)?.is_some() {
             return Err(BranchError::DuplicateBranch);
+        }
+        if self.entry_by_name(entry.name(), cancel)?.is_some() {
+            return Err(BranchError::DuplicateName);
         }
         if metadata.creation_order() != self.next_creation_order()? {
             return Err(BranchError::InvalidMetadata);
