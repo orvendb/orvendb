@@ -18,7 +18,7 @@ impl IsolationMode {
                 "Pinned immutable snapshot; writes reject any changed branch head. No automatic retry or merge."
             }
             Self::Validated => {
-                "Pinned immutable snapshot with bounded point and predicate observations; validation rejects any changed branch head, including unrelated writes. No serializable isolation claim."
+                "Pinned immutable snapshot with bounded point and index-entry predicate observations; sparse indexes omit absent fields. Validation rejects any changed branch head, including unrelated writes. No serializable isolation claim."
             }
         }
     }
@@ -151,7 +151,7 @@ impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
         values: &[Option<&orven_core::value::DocumentValue>],
         cancel: &CancellationToken,
     ) -> Result<(), TransactionError> {
-        if !definition.unique() {
+        if !definition.unique() || (definition.sparse() && values.iter().any(Option::is_none)) {
             return Err(IndexError::Definition.into());
         }
         let bounds = IndexBounds::equality(definition, values)?;
