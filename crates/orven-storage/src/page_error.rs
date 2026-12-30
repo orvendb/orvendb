@@ -23,7 +23,10 @@ pub enum PageError {
 
 impl PageError {
     pub fn kind(self) -> ErrorKind {
-        ErrorKind::Corruption
+        match self {
+            Self::UnsupportedVersion => ErrorKind::Unsupported,
+            _ => ErrorKind::Corruption,
+        }
     }
 }
 

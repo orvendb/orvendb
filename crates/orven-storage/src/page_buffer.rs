@@ -6,12 +6,83 @@ use std::io::{self, Read};
 use orven_core::page::PageId;
 use orven_core::{Error, ErrorKind};
 
-use crate::{PAGE_HEADER_BYTES, PageError, PageHeader, PageSizeCandidate, verify_page_checksum};
+use crate::{
+    PAGE_HEADER_BYTES, PageError, PageHeader, PageSizeCandidate, PageType, seal_page,
+    verify_page_checksum,
+};
 
-#[derive(Debug)]
 pub struct PageReadBuffer {
     bytes: Box<[u8]>,
     header: PageHeader,
+}
+
+pub struct PageWriteBuffer {
+    bytes: Box<[u8]>,
+    header: PageHeader,
+    page_size: PageSizeCandidate,
+}
+
+impl PageWriteBuffer {
+    pub fn new(
+        id: PageId,
+        page_type: PageType,
+        page_size: PageSizeCandidate,
+        payload: &[u8],
+    ) -> Result<Self, PageBufferError> {
+        let payload_length =
+            u32::try_from(payload.len()).map_err(|_| PageError::InvalidPayloadRange)?;
+        let header = PageHeader::new(id, page_type, payload_length)?;
+        let range = header.payload_range(page_size)?;
+        let mut bytes = Vec::new();
+        bytes
+            .try_reserve_exact(page_size.bytes() as usize)
+            .map_err(PageBufferError::Allocation)?;
+        bytes.resize(page_size.bytes() as usize, 0);
+        bytes
+            .get_mut(..PAGE_HEADER_BYTES)
+            .ok_or(PageError::InvalidHeader)?
+            .copy_from_slice(&header.encode()?);
+        bytes
+            .get_mut(range)
+            .ok_or(PageError::InvalidPayloadRange)?
+            .copy_from_slice(payload);
+        seal_page(&mut bytes, page_size)?;
+        Ok(Self {
+            bytes: bytes.into_boxed_slice(),
+            header,
+            page_size,
+        })
+    }
+
+    pub fn bytes(&self) -> &[u8] {
+        &self.bytes
+    }
+
+    pub fn header(&self) -> PageHeader {
+        self.header
+    }
+
+    pub fn page_size(&self) -> PageSizeCandidate {
+        self.page_size
+    }
+}
+
+impl fmt::Debug for PageReadBuffer {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("PageReadBuffer")
+            .field("header", &self.header)
+            .finish_non_exhaustive()
+    }
+}
+
+impl fmt::Debug for PageWriteBuffer {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("PageWriteBuffer")
+            .field("header", &self.header)
+            .finish_non_exhaustive()
+    }
 }
 
 impl PageReadBuffer {

@@ -18,7 +18,7 @@ pub use config::{PageSizeCandidate, StorageConfig, StorageConfigError};
 pub use directory::{DirectoryError, NewDataDirectory};
 pub use manifest::{MANIFEST_BYTES, MANIFEST_FILE, Manifest, ManifestError};
 pub use ownership::{OWNERSHIP_MARKER, OwnedDataDirectory};
-pub use page_buffer::{PageBufferError, PageReadBuffer};
+pub use page_buffer::{PageBufferError, PageReadBuffer, PageWriteBuffer};
 pub use page_checksum::{seal_page, verify_page_checksum};
 pub use page_error::PageError;
 pub use page_header::{PAGE_HEADER_BYTES, PageHeader, PageType};
