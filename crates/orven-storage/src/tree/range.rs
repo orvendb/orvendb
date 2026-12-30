@@ -52,6 +52,7 @@ pub struct RangeIter<'reader, 'source, R: PageReader + ?Sized> {
     pending: Option<Pending>,
     reads: u64,
     done: bool,
+    descending: bool,
 }
 
 impl<'source, R: PageReader + ?Sized> TreeReader<'source, R> {
@@ -60,6 +61,25 @@ impl<'source, R: PageReader + ?Sized> TreeReader<'source, R> {
         root: &TreeRoot,
         limits: TraversalLimits,
         cancel: CancellationToken,
+    ) -> Result<RangeIter<'reader, 'source, R>, TreeError> {
+        self.range_ordered(root, limits, cancel, false)
+    }
+
+    pub fn range_reverse<'reader>(
+        &'reader self,
+        root: &TreeRoot,
+        limits: TraversalLimits,
+        cancel: CancellationToken,
+    ) -> Result<RangeIter<'reader, 'source, R>, TreeError> {
+        self.range_ordered(root, limits, cancel, true)
+    }
+
+    fn range_ordered<'reader>(
+        &'reader self,
+        root: &TreeRoot,
+        limits: TraversalLimits,
+        cancel: CancellationToken,
+        descending: bool,
     ) -> Result<RangeIter<'reader, 'source, R>, TreeError> {
         cancel.check()?;
         self.check_root(root)?;
@@ -77,6 +97,7 @@ impl<'source, R: PageReader + ?Sized> TreeReader<'source, R> {
             }),
             reads: 0,
             done: false,
+            descending,
         })
     }
 }
@@ -135,7 +156,12 @@ impl<R: PageReader + ?Sized> RangeIter<'_, '_, R> {
                 if frame.position >= leaf.entry_count() {
                     Step::Pop
                 } else {
-                    let entry = leaf.entry(frame.position)?;
+                    let index = if self.descending {
+                        leaf.entry_count() - 1 - frame.position
+                    } else {
+                        frame.position
+                    };
+                    let entry = leaf.entry(index)?;
                     let entry = RangeEntry {
                         key: copy_bytes(entry.key)?,
                         value: OwnedLeafValue::copy(entry.value)?,
@@ -148,7 +174,11 @@ impl<R: PageReader + ?Sized> RangeIter<'_, '_, R> {
                 if frame.position > node.separator_count() {
                     Step::Pop
                 } else {
-                    let index = frame.position;
+                    let index = if self.descending {
+                        node.separator_count() - frame.position
+                    } else {
+                        frame.position
+                    };
                     let page = if index == 0 {
                         node.first_child()
                     } else {
