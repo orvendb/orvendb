@@ -9,5 +9,5 @@ pub use error::TreeError;
 pub use internal::{InternalNode, InternalRoute, InternalSeparator, MAX_TREE_HEIGHT};
 pub use leaf::{LeafEntry, LeafNode, LeafSearch, LeafValue, MAX_KEY_BYTES};
 pub use ordered_key::{FixedKey, KeyType, OrderedKey};
-pub use reader::{LookupValue, TreeReader, VerifiedTreePages};
+pub use reader::{LookupLimits, LookupValue, TreeReader, VerifiedTreePages};
 pub use root::{LOCAL_ROOT_BYTES, LocalTreeRoot};

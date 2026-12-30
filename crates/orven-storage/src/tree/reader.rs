@@ -56,6 +56,36 @@ pub struct TreeReader<'a, R: PageReader + ?Sized> {
     page_size: PageSizeCandidate,
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct LookupLimits {
+    maximum_height: u8,
+    maximum_page_reads: u32,
+}
+
+impl LookupLimits {
+    pub fn new(maximum_height: u8, maximum_page_reads: u32) -> Result<Self, TreeError> {
+        if !(1..=MAX_TREE_HEIGHT).contains(&maximum_height)
+            || maximum_page_reads == 0
+            || maximum_page_reads > u32::from(MAX_TREE_HEIGHT)
+        {
+            return Err(TreeError::InvalidLimits);
+        }
+        Ok(Self {
+            maximum_height,
+            maximum_page_reads,
+        })
+    }
+}
+
+impl Default for LookupLimits {
+    fn default() -> Self {
+        Self {
+            maximum_height: MAX_TREE_HEIGHT,
+            maximum_page_reads: u32::from(MAX_TREE_HEIGHT),
+        }
+    }
+}
+
 pub enum LookupValue {
     Inline(Box<[u8]>),
 }
@@ -137,14 +167,41 @@ impl<'a, R: PageReader + ?Sized> TreeReader<'a, R> {
         key: &[u8],
         cancellation: &CancellationToken,
     ) -> Result<Option<LookupValue>, TreeError> {
+        self.lookup_with_limits(root, key, LookupLimits::default(), cancellation)
+    }
+
+    pub fn lookup_with_limits(
+        &self,
+        root: LocalTreeRoot,
+        key: &[u8],
+        limits: LookupLimits,
+        cancellation: &CancellationToken,
+    ) -> Result<Option<LookupValue>, TreeError> {
         validate_key(key)?;
         cancellation.check()?;
         let Some(mut id) = root.page_id() else {
             return Ok(None);
         };
         let mut height = root.height();
+        if height > limits.maximum_height {
+            return Err(TreeError::DepthLimit);
+        }
         let mut fence = KeyFence::default();
-        for _ in 0..MAX_TREE_HEIGHT {
+        let mut visited = [None; MAX_TREE_HEIGHT as usize];
+        for read_index in 0..limits.maximum_page_reads {
+            if visited
+                .iter()
+                .flatten()
+                .any(|previous: &PageId| previous.slot == id.slot)
+            {
+                return Err(TreeError::AtPage {
+                    page: id,
+                    source: Box::new(TreeError::Cycle),
+                });
+            }
+            *visited
+                .get_mut(read_index as usize)
+                .ok_or(TreeError::DepthLimit)? = Some(id);
             let page = self.read_frame(id, cancellation)?;
             let operation = (|| {
                 if height == 1 {
