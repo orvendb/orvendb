@@ -7,6 +7,8 @@ mod collection_catalog;
 mod database_catalog;
 mod document;
 mod document_batch;
+mod document_bulk;
+pub use document_bulk::BulkPatch;
 mod document_expectations;
 mod document_upsert;
 pub use document_batch::{

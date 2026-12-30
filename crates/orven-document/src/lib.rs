@@ -10,6 +10,8 @@ pub use datetime::{
 mod identity;
 mod limits;
 mod patch;
+mod predicate;
+pub use predicate::{DocumentPredicate, PredicateOp};
 mod record;
 pub use patch::{FieldPath, PatchOperation, PathSegment, patch_body};
 mod schema;
