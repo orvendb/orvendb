@@ -54,6 +54,7 @@ impl ValueType {
 }
 #[derive(Clone, Debug, PartialEq)]
 pub struct FieldRule {
+    pub default: Option<DocumentValue>,
     pub required: bool,
     pub kind: ValueType,
     pub nullable: bool,
@@ -61,6 +62,7 @@ pub struct FieldRule {
 impl FieldRule {
     pub fn new(kind: ValueType) -> Self {
         Self {
+            default: None,
             required: false,
             kind,
             nullable: false,
@@ -74,24 +76,28 @@ impl FieldRule {
         }
     }
     fn to_value(&self) -> DocumentValue {
-        DocumentValue::Object(BTreeMap::from([
+        let mut fields = BTreeMap::from([
             ("required".into(), DocumentValue::Boolean(self.required)),
             (
                 "type".into(),
                 DocumentValue::String(self.kind.label().into()),
             ),
             ("nullable".into(), DocumentValue::Boolean(self.nullable)),
-        ]))
+        ]);
+        if let Some(value) = &self.default {
+            fields.insert("default".into(), value.clone());
+        }
+        DocumentValue::Object(fields)
     }
     fn from_value(value: &DocumentValue) -> Result<Self, DocumentError> {
         let DocumentValue::Object(fields) = value else {
             return Err(DocumentError::Encoding);
         };
         if fields.len() < 2
-            || fields.len() > 3
+            || fields.len() > 4
             || fields
                 .keys()
-                .any(|key| !matches!(key.as_str(), "type" | "nullable" | "required"))
+                .any(|key| !matches!(key.as_str(), "type" | "nullable" | "required" | "default"))
         {
             return Err(DocumentError::Encoding);
         }
@@ -102,6 +108,7 @@ impl FieldRule {
             return Err(DocumentError::Encoding);
         };
         Ok(Self {
+            default: fields.get("default").cloned(),
             required: match fields.get("required") {
                 None => false,
                 Some(DocumentValue::Boolean(value)) => *value,
@@ -161,6 +168,26 @@ pub struct SchemaViolation {
     pub kind: SchemaViolationKind,
 }
 impl SchemaDefinition {
+    pub fn prepare(
+        &self,
+        value: DocumentValue,
+        limits: ValueLimits,
+    ) -> Result<DocumentValue, DocumentError> {
+        crate::measure_value(&value, limits)?;
+        let DocumentValue::Object(mut fields) = value else {
+            return Err(DocumentError::TypeMismatch);
+        };
+        for (name, rule) in &self.fields {
+            if !fields.contains_key(name)
+                && let Some(default) = &rule.default
+            {
+                fields.insert(name.clone(), default.clone());
+            }
+        }
+        let value = DocumentValue::Object(fields);
+        self.validate(&value, limits)?;
+        Ok(value)
+    }
     pub fn validate(
         &self,
         value: &DocumentValue,
@@ -205,8 +232,16 @@ impl SchemaDefinition {
         if fields.len() > 128 {
             return Err(DocumentError::Limit);
         }
-        for name in fields.keys() {
+        for (name, rule) in &fields {
             check_field_name(name)?;
+            if let Some(default) = &rule.default
+                && !rule.accepts(default)
+            {
+                return Err(DocumentError::Validation(SchemaViolation {
+                    field: name.clone(),
+                    kind: SchemaViolationKind::WrongType,
+                }));
+            }
         }
         let schema = Self {
             version: NonZeroU64::new(version).ok_or(DocumentError::TypeMismatch)?,
