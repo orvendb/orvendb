@@ -17,6 +17,28 @@ impl PersistedPages {
     }
 }
 impl AppendAllocator<'_> {
+    pub fn seal_pages(&self, pages: &[PageId]) -> Result<(), SegmentError> {
+        let state = self
+            .state
+            .lock()
+            .map_err(|_| SegmentError::AllocatorPoisoned)?;
+        if state.poisoned || state.maintenance {
+            return Err(SegmentError::AllocatorPoisoned);
+        }
+        let mut protected = self
+            .protected
+            .lock()
+            .map_err(|_| SegmentError::AllocatorPoisoned)?;
+        for page in pages {
+            if page.slot >= state.next_slot || page.generation > state.last_generation {
+                return Err(SegmentError::InvalidAllocatorState);
+            }
+        }
+        for page in pages {
+            protected.remove(page);
+        }
+        Ok(())
+    }
     pub fn persist_prepared_pages(
         &self,
         context: &TreeRoot,
@@ -35,6 +57,7 @@ impl AppendAllocator<'_> {
         if pages.is_empty() || pages.len() > 65536 {
             return Err(SegmentError::Capacity.into());
         }
+        self.seal_pages(pages)?;
         let mut slots = HashSet::new();
         slots.try_reserve(pages.len()).map_err(|error| {
             orven_core::Error::with_source(orven_core::ErrorKind::ResourceExhausted, error)

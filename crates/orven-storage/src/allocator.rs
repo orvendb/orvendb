@@ -85,6 +85,14 @@ impl<'a> AppendAllocator<'a> {
         if id.slot >= state.next_slot || id.generation > state.last_generation {
             return Err(SegmentError::InvalidAllocatorState);
         }
+        if !self
+            .protected
+            .lock()
+            .map_err(|_| SegmentError::AllocatorPoisoned)?
+            .contains_key(&id)
+        {
+            return Err(SegmentError::AllocationFailed);
+        }
         let (segment, index) = self.layout.page_location(id)?;
         let mut file = self.storage.open_segment_file(self.layout, segment, true)?;
         let range =
