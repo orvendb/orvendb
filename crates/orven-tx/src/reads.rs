@@ -72,6 +72,40 @@ pub(crate) fn check_key(key: &[u8]) -> Result<(), TransactionError> {
 }
 
 impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
+    pub fn read_bytes(
+        &mut self,
+        root: &RootKey,
+        key: &[u8],
+        maximum_bytes: usize,
+        cancel: &CancellationToken,
+    ) -> Result<Option<Vec<u8>>, TransactionError> {
+        if maximum_bytes == 0 {
+            return Err(TransactionError::Limit);
+        }
+        let maximum_bytes = maximum_bytes.min(self.limits.maximum_bytes());
+        match self.read(root, key, cancel)?.value {
+            None => Ok(None),
+            Some(LookupValue::Inline(bytes)) => {
+                if bytes.len() > maximum_bytes {
+                    return Err(TransactionError::Limit);
+                }
+                Ok(Some(bytes.into_vec()))
+            }
+            Some(LookupValue::Overflow(descriptor)) => {
+                if descriptor.byte_length() > maximum_bytes as u64 {
+                    return Err(TransactionError::Limit);
+                }
+                Ok(Some(self.reader.read_overflow(
+                    descriptor,
+                    orven_storage::tree::OverflowReadLimits::new(
+                        maximum_bytes as u64,
+                        descriptor.page_count(),
+                    )?,
+                    cancel,
+                )?))
+            }
+        }
+    }
     pub fn read(
         &mut self,
         root: &RootKey,

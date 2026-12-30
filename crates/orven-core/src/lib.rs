@@ -8,10 +8,14 @@ pub mod error;
 pub mod format;
 pub mod identifier;
 pub mod page;
+pub mod reference;
 pub mod revision;
+pub use reference::RecordReference;
 pub mod scope;
 pub mod storage_candidate;
+pub mod uuid;
 pub mod value;
+pub use uuid::Uuid;
 pub mod workload;
 
 pub use error::{Error, ErrorKind, Result};

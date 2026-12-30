@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/orven-core", "crates/orven-storage", "crates/orven-cli", "crates/orven-branch", "crates/orven-catalog", "crates/orven-tx", "crates/orven-speculation"]
+members = ["crates/orven-core", "crates/orven-storage", "crates/orven-cli", "crates/orven-branch", "crates/orven-catalog", "crates/orven-tx", "crates/orven-speculation", "crates/orven-document"]
 default-members = ["crates/orven-cli"]
 resolver = "3"
 
@@ -12,6 +12,7 @@ repository = "https://github.com/orvendb/orvendb"
 publish = false
 
 [workspace.dependencies]
+orven-document = { path = "crates/orven-document", version = "=0.1.0-dev.0" }
 orven-core = { path = "crates/orven-core", version = "=0.1.0-dev.0" }
 orven-storage = { path = "crates/orven-storage", version = "=0.1.0-dev.0" }
 orven-branch = { path = "crates/orven-branch", version = "=0.1.0-dev.0" }

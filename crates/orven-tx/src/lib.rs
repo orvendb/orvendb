@@ -1,9 +1,41 @@
 mod allocator_recovery;
 mod cancellation_cleanup;
+mod catalog;
 mod changes;
 mod checkpoint;
+mod collection_catalog;
+mod database_catalog;
+mod document;
+mod document_batch;
+mod document_bulk;
+mod document_diagnostics;
+mod document_export;
+pub use document_diagnostics::DocumentRevisionDiagnostics;
+mod document_import;
+pub use document_bulk::{BulkDelete, BulkPatch};
+pub use document_export::{DocumentExportFormat, DocumentExportLimits, DocumentExportReport};
+pub use document_import::{ImportTarget, PendingJsonlImport};
+mod document_expectations;
+mod document_upsert;
+pub use document_batch::{
+    DocumentBatchLimits, DocumentInput, MutationAtomicity, PendingDocumentBatch,
+};
+pub use document_expectations::{DocumentExpectation, DocumentRevisionToken};
+pub use document_upsert::{PendingUpsert, UpsertAction};
+mod document_snapshot;
+pub use document_snapshot::DocumentSnapshot;
+mod document_scan;
+mod migration;
+mod migration_preview;
+pub use document_scan::DocumentScanLimits;
+pub use migration::{
+    MigrationDisposition, MigrationToken, MigrationUnitReceipt, PendingMigrationUnit,
+};
+pub use migration_preview::{MigrationPreview, MigrationPreviewCursor, MigrationValidationFailure};
+mod schema;
 pub use allocator_recovery::RecoveredState;
 pub use changes::CommittedChanges;
+pub use document::{CommittedDocumentRevision, PendingDocumentWrite};
 mod checkpoint_store;
 pub use checkpoint_store::{CheckpointSelection, CheckpointStore};
 mod commit;
