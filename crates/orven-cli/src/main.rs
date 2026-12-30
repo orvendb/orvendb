@@ -36,6 +36,15 @@ enum Command {
         manifest_path: PathBuf,
     },
     StorageRequirements,
+    Storage {
+        #[command(subcommand)]
+        command: StorageCommand,
+    },
+}
+
+#[derive(Subcommand)]
+enum StorageCommand {
+    Inspect(orven_cli::storage::InspectionArguments),
 }
 
 #[derive(Subcommand)]
@@ -48,6 +57,9 @@ enum ConfigCommand {
 
 fn run(cli: Cli) -> Result<Value, CliError> {
     match cli.command.unwrap_or(Command::Version) {
+        Command::Storage {
+            command: StorageCommand::Inspect(arguments),
+        } => orven_cli::storage::inspect(arguments),
         Command::Version => serde_json::to_value(build_provenance()).map_err(|_| CliError::Output),
         Command::Capabilities => {
             let capabilities = compiled_capabilities();
@@ -59,7 +71,7 @@ fn run(cli: Cli) -> Result<Value, CliError> {
                 "release_channel": "development",
                 "database_operations_available": storage_available,
                 "core": capabilities.iter().map(|capability| json!({ "name": capability.name, "status": capability.status.as_str() })).collect::<Vec<_>>(),
-                "tools": ["version", "config_check", "license_inventory", "storage_requirements"]
+                "tools": ["version", "config_check", "license_inventory", "storage_requirements","storage_inspect"]
             }))
         }
         Command::Config {
@@ -73,9 +85,15 @@ fn run(cli: Cli) -> Result<Value, CliError> {
             config.apply_environment(std::env::vars_os())?;
             let config = config.validate()?;
             let limits = config.budget_limits();
+            let storage = config.storage_config();
             Ok(json!({
                 "valid": true,
                 "request_timeout_ms": config.request_timeout().as_millis(),
+                "storage": {
+                    "page_size_candidate_bytes": storage.page_size_candidate().bytes(),
+                    "page_cache_bytes": storage.cache_budget_bytes(),
+                    "requested_durability": storage.durability().as_str()
+                },
                 "budgets": {
                     "storage_bytes": limits.storage_bytes,
                     "memory_bytes": limits.memory_bytes,
@@ -123,13 +141,26 @@ fn main() -> ExitCode {
             return ExitCode::from(2);
         }
     };
+    let inspection_requested = matches!(
+        &cli.command,
+        Some(Command::Storage {
+            command: StorageCommand::Inspect(_)
+        })
+    );
     let result = run(cli).and_then(|output| {
+        let exit_code =
+            if inspection_requested && output.get("clean").and_then(Value::as_bool) != Some(true) {
+                ExitCode::FAILURE
+            } else {
+                ExitCode::SUCCESS
+            };
         let mut stdout = io::stdout().lock();
         serde_json::to_writer_pretty(&mut stdout, &output).map_err(|_| CliError::Output)?;
-        writeln!(stdout).map_err(|_| CliError::Output)
+        writeln!(stdout).map_err(|_| CliError::Output)?;
+        Ok(exit_code)
     });
     match result {
-        Ok(()) => ExitCode::SUCCESS,
+        Ok(exit_code) => exit_code,
         Err(error) => {
             if writeln!(io::stderr().lock(), "{}: {error}", error.kind().code()).is_err() {
                 return ExitCode::FAILURE;

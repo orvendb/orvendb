@@ -2,12 +2,15 @@ use std::collections::BTreeSet;
 use std::error::Error as StdError;
 use std::ffi::OsString;
 use std::fmt;
-use std::fs::{self, File};
+use std::fs::File;
 use std::io::{self, Read};
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+use orven_core::ErrorKind;
 use orven_core::budget::BudgetLimits;
+use orven_core::durability::DurabilityMode;
+use orven_storage::{StorageConfig, StorageConfigError};
 use serde::Deserialize;
 
 pub const MAX_CONFIG_BYTES: usize = 65_536;
@@ -22,6 +25,9 @@ pub struct Config {
     pub execution_budget_units: u64,
     pub max_branches: u64,
     pub max_transactions: u64,
+    pub page_size_bytes: u64,
+    pub page_cache_bytes: u64,
+    pub durability: String,
 }
 
 impl Default for Config {
@@ -34,6 +40,9 @@ impl Default for Config {
             execution_budget_units: 1_000_000,
             max_branches: 100,
             max_transactions: 32,
+            page_size_bytes: 4_096,
+            page_cache_bytes: 16_777_216,
+            durability: "synchronous".to_owned(),
         }
     }
 }
@@ -101,6 +110,9 @@ impl Config {
                 "ORVEN_EXECUTION_BUDGET_UNITS" => ConfigField::ExecutionBudget,
                 "ORVEN_MAX_BRANCHES" => ConfigField::BranchLimit,
                 "ORVEN_MAX_TRANSACTIONS" => ConfigField::TransactionLimit,
+                "ORVEN_PAGE_SIZE_BYTES" => ConfigField::PageSize,
+                "ORVEN_PAGE_CACHE_BYTES" => ConfigField::PageCache,
+                "ORVEN_DURABILITY" => ConfigField::Durability,
                 _ => return Err(ConfigError::UnknownEnvironment),
             };
             if !seen.insert(field) {
@@ -108,6 +120,12 @@ impl Config {
             }
             if field == ConfigField::DataDirectory {
                 self.data_dir = PathBuf::from(value);
+                continue;
+            }
+            if field == ConfigField::Durability {
+                self.durability = value
+                    .into_string()
+                    .map_err(|_| ConfigError::InvalidValue(field))?;
                 continue;
             }
             let value = value
@@ -126,14 +144,17 @@ impl Config {
                 ConfigField::ExecutionBudget => self.execution_budget_units = number,
                 ConfigField::BranchLimit => self.max_branches = number,
                 ConfigField::TransactionLimit => self.max_transactions = number,
-                ConfigField::DataDirectory => return Err(ConfigError::InvalidValue(field)),
+                ConfigField::PageSize => self.page_size_bytes = number,
+                ConfigField::PageCache => self.page_cache_bytes = number,
+                ConfigField::DataDirectory | ConfigField::Durability => {
+                    return Err(ConfigError::InvalidValue(field));
+                }
             }
         }
         Ok(())
     }
 
     pub fn validate(self) -> Result<ValidatedConfig, ConfigError> {
-        validate_path(&self.data_dir)?;
         if self.request_timeout_ms == 0 || self.request_timeout_ms > 86_400_000 {
             return Err(ConfigError::InvalidValue(ConfigField::RequestTimeout));
         }
@@ -151,99 +172,65 @@ impl Config {
         if usize::try_from(self.memory_budget_bytes).is_err() {
             return Err(ConfigError::InvalidValue(ConfigField::MemoryBudget));
         }
-        Ok(ValidatedConfig(self))
+        let durability: DurabilityMode = self
+            .durability
+            .parse()
+            .map_err(|_| ConfigError::InvalidValue(ConfigField::Durability))?;
+        let storage = StorageConfig::new(
+            self.data_dir,
+            self.page_size_bytes,
+            self.page_cache_bytes,
+            durability,
+        )?;
+        if storage.cache_budget_bytes() > self.memory_budget_bytes {
+            return Err(ConfigError::InvalidValue(ConfigField::PageCache));
+        }
+        if storage.page_size_candidate().bytes() > self.storage_budget_bytes {
+            return Err(ConfigError::InvalidValue(ConfigField::StorageBudget));
+        }
+        Ok(ValidatedConfig {
+            storage,
+            request_timeout: Duration::from_millis(self.request_timeout_ms),
+            limits: BudgetLimits {
+                storage_bytes: self.storage_budget_bytes,
+                memory_bytes: self.memory_budget_bytes,
+                execution_units: self.execution_budget_units,
+                branches: self.max_branches,
+                transactions: self.max_transactions,
+            },
+        })
     }
 }
 
-#[derive(Clone, Debug)]
-pub struct ValidatedConfig(Config);
+#[derive(Clone)]
+pub struct ValidatedConfig {
+    storage: StorageConfig,
+    request_timeout: Duration,
+    limits: BudgetLimits,
+}
+
+impl fmt::Debug for ValidatedConfig {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str("ValidatedConfig([redacted])")
+    }
+}
 
 impl ValidatedConfig {
     pub fn data_dir(&self) -> &Path {
-        &self.0.data_dir
+        self.storage.directory()
     }
 
     pub fn request_timeout(&self) -> Duration {
-        Duration::from_millis(self.0.request_timeout_ms)
+        self.request_timeout
     }
 
     pub fn budget_limits(&self) -> BudgetLimits {
-        BudgetLimits {
-            storage_bytes: self.0.storage_budget_bytes,
-            memory_bytes: self.0.memory_budget_bytes,
-            execution_units: self.0.execution_budget_units,
-            branches: self.0.max_branches,
-            transactions: self.0.max_transactions,
-        }
+        self.limits
     }
-}
 
-fn validate_path(path: &Path) -> Result<(), ConfigError> {
-    let invalid = || ConfigError::InvalidValue(ConfigField::DataDirectory);
-    let text = path.to_str().ok_or_else(invalid)?;
-    if text.is_empty() || text.bytes().any(|byte| byte.is_ascii_control()) {
-        return Err(invalid());
+    pub fn storage_config(&self) -> &StorageConfig {
+        &self.storage
     }
-    let mut has_normal_component = false;
-    for component in path.components() {
-        match component {
-            Component::ParentDir => return Err(invalid()),
-            Component::Normal(name) => {
-                has_normal_component = true;
-                #[cfg(windows)]
-                {
-                    let name = name.to_str().ok_or_else(invalid)?;
-                    let stem = name
-                        .split('.')
-                        .next()
-                        .ok_or_else(invalid)?
-                        .to_ascii_uppercase();
-                    if name.ends_with(['.', ' '])
-                        || name.contains(['<', '>', ':', '"', '|', '?', '*'])
-                        || matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL")
-                        || (stem.len() == 4
-                            && (stem.starts_with("COM") || stem.starts_with("LPT"))
-                            && stem
-                                .as_bytes()
-                                .last()
-                                .is_some_and(|byte| (b'1'..=b'9').contains(byte)))
-                    {
-                        return Err(invalid());
-                    }
-                }
-                #[cfg(not(windows))]
-                let _ = name;
-            }
-            _ => {}
-        }
-    }
-    if !has_normal_component || (path.has_root() && !path.is_absolute()) {
-        return Err(invalid());
-    }
-    #[cfg(windows)]
-    if path
-        .components()
-        .any(|part| matches!(part, Component::Prefix(_)))
-        && !path.is_absolute()
-    {
-        return Err(invalid());
-    }
-    let absolute = if path.is_absolute() {
-        path.to_owned()
-    } else {
-        std::env::current_dir()
-            .map_err(|error| ConfigError::Read(error.kind()))?
-            .join(path)
-    };
-    for ancestor in absolute.ancestors() {
-        match fs::symlink_metadata(ancestor) {
-            Ok(metadata) if metadata.is_dir() && !metadata.file_type().is_symlink() => {}
-            Ok(_) => return Err(invalid()),
-            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
-            Err(error) => return Err(ConfigError::Read(error.kind())),
-        }
-    }
-    Ok(())
 }
 
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
@@ -255,6 +242,9 @@ pub enum ConfigField {
     ExecutionBudget,
     BranchLimit,
     TransactionLimit,
+    PageSize,
+    PageCache,
+    Durability,
 }
 
 impl fmt::Display for ConfigField {
@@ -267,6 +257,9 @@ impl fmt::Display for ConfigField {
             Self::ExecutionBudget => "execution_budget_units",
             Self::BranchLimit => "max_branches",
             Self::TransactionLimit => "max_transactions",
+            Self::PageSize => "page_size_bytes",
+            Self::PageCache => "page_cache_bytes",
+            Self::Durability => "durability",
         })
     }
 }
@@ -278,6 +271,17 @@ pub enum ConfigError {
     InvalidDocument,
     UnknownEnvironment,
     InvalidValue(ConfigField),
+    Storage(StorageConfigError),
+}
+
+impl ConfigError {
+    pub const fn kind(&self) -> ErrorKind {
+        match self {
+            Self::Read(_) => ErrorKind::Io,
+            Self::Storage(error) => error.kind(),
+            _ => ErrorKind::InvalidInput,
+        }
+    }
 }
 
 impl fmt::Display for ConfigError {
@@ -290,8 +294,22 @@ impl fmt::Display for ConfigError {
                 formatter.write_str("unrecognized configuration environment variable")
             }
             Self::InvalidValue(field) => write!(formatter, "invalid configuration field: {field}"),
+            Self::Storage(error) => error.fmt(formatter),
         }
     }
 }
 
-impl StdError for ConfigError {}
+impl StdError for ConfigError {
+    fn source(&self) -> Option<&(dyn StdError + 'static)> {
+        match self {
+            Self::Storage(error) => Some(error),
+            _ => None,
+        }
+    }
+}
+
+impl From<StorageConfigError> for ConfigError {
+    fn from(error: StorageConfigError) -> Self {
+        Self::Storage(error)
+    }
+}
