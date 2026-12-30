@@ -56,6 +56,7 @@ impl PreparedCatalog {
     }
 }
 pub(crate) struct RegistryState {
+    pub(crate) writers: HashMap<[u8; 16], orven_core::identifier::TransactionId>,
     pub(crate) closed: bool,
     pub(crate) sequences: HashMap<[u8; 16], u64>,
     pub(crate) expirations: HashMap<[u8; 16], super::BranchExpiration>,
@@ -81,6 +82,7 @@ impl RootRegistry {
     ) -> Result<Self, BranchError> {
         Ok(Self {
             state: Arc::new(Mutex::new(RegistryState {
+                writers: HashMap::new(),
                 pins: HashMap::new(),
                 next_pin: 0,
                 fail_closed: false,

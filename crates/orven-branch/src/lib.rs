@@ -33,6 +33,7 @@ mod sequence;
 mod snapshot;
 mod ttl;
 mod write;
+mod writer_coordination;
 
 pub use ancestry::validate_ancestry;
 pub use bulk::{ForkOutcome, ForkRequest};
@@ -60,3 +61,4 @@ pub use scoped::{PinnedRange, ScopedRoot};
 pub use snapshot::CatalogSnapshot;
 pub use ttl::{ExpirationAction, ExpirationOutcome, ExpirationRun};
 pub use write::{BranchWrite, PreparedBranchWrite};
+pub use writer_coordination::WriterPermit;

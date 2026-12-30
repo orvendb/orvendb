@@ -56,6 +56,16 @@ impl Drop for Admission {
 }
 
 impl TransactionCoordinator {
+    pub fn try_writer(
+        &self,
+        transaction: &crate::TransactionIdentity,
+        cancel: &CancellationToken,
+    ) -> Result<orven_branch::WriterPermit, TransactionError> {
+        Ok(self
+            .registry
+            .try_writer(transaction.branch(), transaction.id().clone(), cancel)?)
+    }
+
     pub fn new(registry: RootRegistry, maximum_active: usize) -> Result<Self, TransactionError> {
         if maximum_active == 0 || maximum_active > 65536 {
             return Err(TransactionError::Limit);
