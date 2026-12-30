@@ -2,8 +2,8 @@ use orven_core::{cancellation::CancellationToken, page::PageReader, scope::Datab
 use orven_storage::{
     AllocationOwner, AppendAllocator, PageSizeCandidate,
     tree::{
-        EditLimits, FrozenTree, LeafValue, LocalTreeRoot, Mutation, TraversalLimits, TreeReader,
-        TreeRoot,
+        EditLimits, FrozenTree, LeafValue, LocalTreeRoot, LookupValue, Mutation, TraversalLimits,
+        TreeReader, TreeRoot,
     },
 };
 
@@ -106,6 +106,22 @@ fn decode(mut bytes: &[u8]) -> Result<TreeRoot, CatalogError> {
     ))
 }
 impl CatalogRoots {
+    pub fn lookup<R: PageReader + ?Sized>(
+        reader: &TreeReader<'_, R>,
+        root: &TreeRoot,
+        key: &RootKey,
+        cancel: &CancellationToken,
+    ) -> Result<Option<TreeRoot>, CatalogError> {
+        let Some(value) = reader.lookup_root(root, &key_bytes(key)?, cancel)? else {
+            return Ok(None);
+        };
+        let LookupValue::Inline(bytes) = value else {
+            return Err(CatalogError::Encoding);
+        };
+        let found = decode(&bytes)?;
+        Self::new(root).check(&found)?;
+        Ok(Some(found))
+    }
     pub fn load<R: PageReader + ?Sized>(
         reader: &TreeReader<'_, R>,
         root: &TreeRoot,

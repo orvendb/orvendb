@@ -86,17 +86,22 @@ impl<I: JournalIo> Journal<I> {
                     let tx = pending
                         .get_mut(&record.transaction)
                         .ok_or(JournalError::Corruption)?;
+                    let catalog_only = head == &tx.head && !catalog.same_version(&tx.base);
                     if tx.branch != record.branch
                         || tx.roots.is_some()
                         || tx.pages.is_empty()
                         || catalog.page_size() != history.catalog.page_size()
-                        || tx.head.generation().get().checked_add(1)
-                            != Some(head.generation().get())
-                        || tx.head.revision() == head.revision()
+                        || (!catalog_only
+                            && (tx.head.generation().get().checked_add(1)
+                                != Some(head.generation().get())
+                                || tx.head.revision() == head.revision()))
                     {
                         return Err(JournalError::Corruption);
                     }
-                    for root in [catalog, head.root()] {
+                    for (index, root) in [catalog, head.root()].into_iter().enumerate() {
+                        if catalog_only && index == 1 {
+                            continue;
+                        }
                         if let Some(page) = root.local().page_id()
                             && tx.pages.get(&page.slot) != Some(&page)
                         {

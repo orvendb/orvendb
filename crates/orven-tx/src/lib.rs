@@ -1,7 +1,9 @@
 mod allocator_recovery;
 mod cancellation_cleanup;
+mod changes;
 mod checkpoint;
 pub use allocator_recovery::RecoveredState;
+pub use changes::CommittedChanges;
 mod checkpoint_store;
 pub use checkpoint_store::{CheckpointSelection, CheckpointStore};
 mod commit;
@@ -22,6 +24,7 @@ mod ordering;
 pub use metrics::{DurabilityMetrics, DurabilitySnapshot};
 mod outcome;
 mod preparation;
+mod pruning_commit;
 mod reads;
 mod reclamation;
 mod reclamation_budget;

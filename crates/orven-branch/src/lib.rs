@@ -24,6 +24,7 @@ mod metadata;
 mod name;
 mod parent;
 mod pins;
+mod pruning;
 mod publication;
 mod quota;
 mod registry;

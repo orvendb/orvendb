@@ -16,6 +16,45 @@ pub struct WriteEntry {
 }
 
 impl WriteEntry {
+    pub(crate) fn materialize_before<R: PageReader + ?Sized>(
+        &mut self,
+        reader: &orven_storage::tree::TreeReader<'_, R>,
+        remaining: usize,
+        cancel: &CancellationToken,
+    ) -> Result<usize, TransactionError> {
+        let Some(OwnedLeafValue::Overflow(descriptor)) = self.before.as_ref() else {
+            return Ok(0);
+        };
+        let descriptor = *descriptor;
+        if descriptor.byte_length() > remaining as u64 {
+            return Err(TransactionError::Limit);
+        }
+        let bytes = reader.read_overflow(
+            descriptor,
+            orven_storage::tree::OverflowReadLimits::new(
+                remaining as u64,
+                descriptor.page_count(),
+            )?,
+            cancel,
+        )?;
+        let added = bytes.len();
+        self.bytes = self
+            .bytes
+            .checked_add(added)
+            .ok_or(TransactionError::Limit)?;
+        self.before = Some(OwnedLeafValue::Inline(bytes));
+        Ok(added)
+    }
+    pub fn memory_bytes(&self) -> usize {
+        size_of::<Self>()
+            + self.root.name().len()
+            + self.key.capacity()
+            + self.after.as_ref().map_or(0, Vec::capacity)
+            + match &self.before {
+                Some(OwnedLeafValue::Inline(bytes)) => bytes.capacity(),
+                _ => 0,
+            }
+    }
     pub fn root_key(&self) -> &RootKey {
         &self.root
     }

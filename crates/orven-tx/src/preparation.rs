@@ -50,11 +50,13 @@ impl PreparedTransaction {
             head,
             clock,
             allocations,
+            writes,
             ..
         } = self;
         drop(catalog);
         let identity = admission.identity.clone();
         Ok(crate::group_commit::GroupEntry {
+            writes,
             registry,
             resources: crate::commit::CommitResources {
                 admission,
@@ -86,11 +88,13 @@ impl PreparedTransaction {
             head,
             clock,
             allocations,
+            writes,
             ..
         } = self;
         let identity = admission.identity.clone();
         let guard = registry.reserve_publication(&expected_catalog, catalog, cancel)?;
         Ok(crate::commit::ReservedTransaction {
+            writes,
             guard,
             resources: crate::commit::CommitResources {
                 admission,
@@ -209,9 +213,26 @@ impl<R: PageReader + ?Sized> ValidatedTransaction<'_, '_, R> {
             clock,
             mut roots,
             reads,
-            writes,
+            mut writes,
+            read_bytes,
+            write_bytes,
+            limits,
             ..
         } = transaction;
+        let mut tracked = read_bytes
+            .checked_add(write_bytes)
+            .filter(|bytes| *bytes <= limits.maximum_bytes())
+            .ok_or(TransactionError::Limit)?;
+        for entry in &mut writes {
+            cancel.check()?;
+            let remaining = limits
+                .maximum_bytes()
+                .checked_sub(tracked)
+                .ok_or(TransactionError::Limit)?;
+            tracked = tracked
+                .checked_add(entry.materialize_before(reader, remaining, cancel)?)
+                .ok_or(TransactionError::Limit)?;
+        }
         let owner = admission.identity.allocation_owner();
         let mut allocations = Vec::new();
         let mut keys = Vec::new();

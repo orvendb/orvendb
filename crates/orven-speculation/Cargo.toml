@@ -1,0 +1,19 @@
+[package]
+name = "orven-speculation"
+description = "OrvenDB bounded branch execution and speculative evaluation"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+orven-core.workspace = true
+orven-storage.workspace = true
+orven-branch.workspace = true
+orven-catalog.workspace = true
+orven-tx.workspace = true
+
+[lints]
+workspace = true
