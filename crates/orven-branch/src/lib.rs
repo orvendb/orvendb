@@ -9,6 +9,7 @@ mod lookup;
 mod main_branch;
 mod metadata;
 mod name;
+mod rename;
 mod snapshot;
 
 pub use ancestry::validate_ancestry;

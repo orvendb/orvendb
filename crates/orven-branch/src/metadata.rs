@@ -112,7 +112,8 @@ impl BranchMetadata {
             && (lineage.parent().is_some()
                 || creation_order != NonZeroU64::MIN
                 || state != BranchState::Active))
-            || (kind == BranchKind::Working && lineage.parent().is_none())
+            || (kind == BranchKind::Working
+                && (lineage.parent().is_none() || creation_order == NonZeroU64::MIN))
         {
             return Err(BranchError::InvalidMetadata);
         }
