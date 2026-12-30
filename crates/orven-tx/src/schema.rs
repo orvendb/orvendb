@@ -82,19 +82,8 @@ impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
         else {
             return Ok(None);
         };
-        if bytes.len() != 24 {
-            return Err(CatalogError::Encoding.into());
-        }
-        let version = u64::from_le_bytes(
-            bytes
-                .get(..8)
-                .ok_or(CatalogError::Encoding)?
-                .try_into()
-                .map_err(|_| CatalogError::Encoding)?,
-        );
-        let revision = Revision::try_from(bytes.get(8..).ok_or(CatalogError::Encoding)?)
-            .map_err(|_| CatalogError::Encoding)?;
-        let expected = SchemaIdentity::new(version, revision)?;
+        let expected = decode_schema_pointer(&bytes)?;
+        let version = expected.version().get();
         let schema = self
             .schema_version(collection, version, cancel)?
             .ok_or(CatalogError::Encoding)?;
@@ -161,4 +150,20 @@ impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
         self.stage_schema(&schema, true, cancel)?;
         Ok((self, schema))
     }
+}
+
+pub(crate) fn decode_schema_pointer(bytes: &[u8]) -> Result<SchemaIdentity, TransactionError> {
+    if bytes.len() != 24 {
+        return Err(CatalogError::Encoding.into());
+    }
+    let version = u64::from_le_bytes(
+        bytes
+            .get(..8)
+            .ok_or(CatalogError::Encoding)?
+            .try_into()
+            .map_err(|_| CatalogError::Encoding)?,
+    );
+    let revision = Revision::try_from(bytes.get(8..).ok_or(CatalogError::Encoding)?)
+        .map_err(|_| CatalogError::Encoding)?;
+    Ok(SchemaIdentity::new(version, revision)?)
 }
