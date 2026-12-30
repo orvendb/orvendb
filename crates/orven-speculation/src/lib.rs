@@ -16,6 +16,7 @@ mod scan;
 pub use filter::{Comparison, Filter, FilterOp, Truth};
 pub use scan::{ScanLimits, ScanProgress, TypedScan};
 mod change_history;
+mod compaction;
 mod sum;
 mod task;
 mod telemetry;
@@ -24,6 +25,7 @@ pub use change_history::{
     ChangeCoverage, ChangeHistory, ChangeHistoryLimits, ChangeWindow, CoverageStatus, DirectReason,
     RetentionReport,
 };
+pub use compaction::{CompactedChanges, CompactionLimits, CompactionOutcome, RecordChange};
 pub use descriptor::{WorkClass, WorkContext, WorkDescriptor, WorkEstimate};
 pub use governor::ScopeLimits;
 pub use reference_error::ReferenceError;
