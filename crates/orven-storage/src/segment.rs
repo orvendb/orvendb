@@ -225,6 +225,8 @@ impl WritableStorage {
             .map_err(DirectoryError::Filesystem)?;
         file.set_len(layout.segment_bytes())
             .map_err(DirectoryError::Filesystem)?;
+        file.sync_all().map_err(DirectoryError::Filesystem)?;
+        self.sync_directory()?;
         self.verify()?;
         Ok(file)
     }

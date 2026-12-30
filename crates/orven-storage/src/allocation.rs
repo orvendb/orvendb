@@ -47,7 +47,8 @@ impl<'store> AppendAllocator<'store> {
 }
 
 impl PrivateAllocation<'_, '_> {
-    pub(crate) fn sync_private(&mut self, owner: &AllocationOwner) -> Result<(), SegmentError> {
+    pub fn sync_all(&mut self, owner: &AllocationOwner) -> Result<(), SegmentError> {
+        self.allocator.ensure_healthy()?;
         if self.failed {
             return Err(SegmentError::AllocationFailed);
         }

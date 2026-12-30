@@ -73,6 +73,10 @@ impl ReadOnlyStorage {
 }
 
 impl WritableStorage {
+    pub(crate) fn verify_writer(&self) -> Result<(), DirectoryError> {
+        self.writer.verify()
+    }
+
     pub(crate) fn root(&self) -> &PrivateDir {
         &self.writer.directory().root
     }
@@ -137,13 +141,7 @@ impl WritableStorage {
             .sync_all()
             .map_err(DirectoryError::Filesystem)
             .err();
-        let directory_flush = self
-            .writer
-            .directory()
-            .root
-            .sync_all()
-            .map_err(DirectoryError::Filesystem)
-            .err();
+        let directory_flush = self.sync_directory().err();
         let Self {
             manifest_file,
             writer,

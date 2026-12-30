@@ -1,9 +1,6 @@
 use private_fs::{FileAccess, OpenOptions};
 
-use crate::{
-    AllocationOwner, AppendAllocator, DirectoryError, PrivateAllocation, SegmentError, SegmentId,
-    WritableStorage,
-};
+use crate::{AppendAllocator, DirectoryError, SegmentError, SegmentId, WritableStorage};
 
 impl WritableStorage {
     pub fn flush_segments(&self) -> Result<(), SegmentError> {
@@ -68,12 +65,7 @@ impl WritableStorage {
 
 impl AppendAllocator<'_> {
     pub fn flush_pages(&self) -> Result<(), SegmentError> {
+        self.ensure_healthy()?;
         self.storage.flush_segments()
-    }
-}
-
-impl PrivateAllocation<'_, '_> {
-    pub fn sync_all(&mut self, owner: &AllocationOwner) -> Result<(), SegmentError> {
-        self.sync_private(owner)
     }
 }

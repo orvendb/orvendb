@@ -31,6 +31,17 @@ struct AllocatorState {
 }
 
 impl<'a> AppendAllocator<'a> {
+    pub(crate) fn ensure_healthy(&self) -> Result<(), SegmentError> {
+        let state = self
+            .state
+            .lock()
+            .map_err(|_| SegmentError::AllocatorPoisoned)?;
+        if state.poisoned {
+            return Err(SegmentError::AllocatorPoisoned);
+        }
+        Ok(())
+    }
+
     pub(crate) fn write_private_page(
         &self,
         id: PageId,

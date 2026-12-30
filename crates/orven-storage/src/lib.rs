@@ -2,6 +2,7 @@ pub mod capacity;
 pub mod close;
 pub mod config;
 pub mod directory;
+mod directory_sync;
 mod file_io;
 mod flush;
 pub mod manifest;

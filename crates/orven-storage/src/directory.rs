@@ -55,6 +55,7 @@ pub enum DirectoryError {
     WriterBusy,
     IncompleteInitialization,
     Manifest(crate::ManifestError),
+    DirectorySync(private_fs::Error),
 }
 
 impl DirectoryError {
@@ -69,13 +70,17 @@ impl DirectoryError {
             Self::Manifest(error) => error.kind(),
             Self::Random(_) => ErrorKind::Io,
             Self::Io(error) => match error.kind() {
+                io::ErrorKind::StorageFull | io::ErrorKind::OutOfMemory => {
+                    ErrorKind::ResourceExhausted
+                }
                 io::ErrorKind::PermissionDenied => ErrorKind::PermissionDenied,
                 io::ErrorKind::Unsupported => ErrorKind::Unsupported,
                 _ => ErrorKind::Io,
             },
-            Self::Parent(error) | Self::Filesystem(error) | Self::Publication(error) => {
-                filesystem_error_kind(error)
-            }
+            Self::Parent(error)
+            | Self::Filesystem(error)
+            | Self::Publication(error)
+            | Self::DirectorySync(error) => filesystem_error_kind(error),
         }
     }
 }
@@ -83,6 +88,7 @@ impl DirectoryError {
 fn filesystem_error_kind(error: &private_fs::Error) -> ErrorKind {
     match error {
         private_fs::Error::Io(error) => match error.kind() {
+            io::ErrorKind::StorageFull | io::ErrorKind::OutOfMemory => ErrorKind::ResourceExhausted,
             io::ErrorKind::NotFound => ErrorKind::NotFound,
             io::ErrorKind::AlreadyExists | io::ErrorKind::WouldBlock => ErrorKind::Conflict,
             io::ErrorKind::PermissionDenied => ErrorKind::PermissionDenied,
@@ -130,6 +136,9 @@ impl fmt::Display for DirectoryError {
                 "storage initialization is incomplete; ownership exists but the manifest is missing"
             }
             Self::Manifest(error) => return fmt::Display::fmt(error, formatter),
+            Self::DirectorySync(_) => {
+                "storage directory sync failed; metadata durability was not acknowledged"
+            }
         })
     }
 }
@@ -146,7 +155,10 @@ impl fmt::Debug for DirectoryError {
 impl StdError for DirectoryError {
     fn source(&self) -> Option<&(dyn StdError + 'static)> {
         match self {
-            Self::Parent(error) | Self::Filesystem(error) | Self::Publication(error) => Some(error),
+            Self::Parent(error)
+            | Self::Filesystem(error)
+            | Self::Publication(error)
+            | Self::DirectorySync(error) => Some(error),
             Self::Io(error) => Some(error),
             Self::Random(error) => Some(error),
             Self::Manifest(error) => Some(error),
