@@ -65,7 +65,6 @@ impl WritableStorage {
 
 impl AppendAllocator<'_> {
     pub fn flush_pages(&self) -> Result<(), SegmentError> {
-        self.ensure_healthy()?;
-        self.storage.flush_segments()
+        self.synchronized_flush(|| self.storage.flush_segments())
     }
 }

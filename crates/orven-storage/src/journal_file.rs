@@ -11,6 +11,22 @@ use crate::{AppendAllocator, DirectoryError, WritableStorage};
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub struct JournalId([u8; 16]);
 impl JournalId {
+    pub fn parse_file_name(name: &str) -> Result<Self, crate::SegmentError> {
+        let value = name
+            .strip_prefix("journal-")
+            .and_then(|value| value.strip_suffix(".orv"))
+            .ok_or(crate::SegmentError::InvalidName)?;
+        if value.len() != 32
+            || !value
+                .bytes()
+                .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+        {
+            return Err(crate::SegmentError::InvalidName);
+        }
+        let value =
+            u128::from_str_radix(value, 16).map_err(|_| crate::SegmentError::InvalidName)?;
+        Ok(Self(value.to_be_bytes()))
+    }
     pub fn from_bytes(bytes: [u8; 16]) -> Self {
         Self(bytes)
     }

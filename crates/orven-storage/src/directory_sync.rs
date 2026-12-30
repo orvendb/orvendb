@@ -21,7 +21,6 @@ impl WritableStorage {
 
 impl AppendAllocator<'_> {
     pub fn sync_all(&self) -> Result<(), SegmentError> {
-        self.ensure_healthy()?;
-        self.storage.sync_all()
+        self.synchronized_flush(|| self.storage.sync_all())
     }
 }
