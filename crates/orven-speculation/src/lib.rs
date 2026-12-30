@@ -27,6 +27,8 @@ mod change_history;
 mod compaction;
 mod contribution;
 mod correction;
+mod evaluation;
+pub use evaluation::{CandidateEvaluator, CandidateResult, EvaluationStrategy};
 mod sum;
 mod task;
 mod telemetry;

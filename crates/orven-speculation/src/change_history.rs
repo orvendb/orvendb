@@ -26,6 +26,10 @@ impl Default for ChangeHistoryLimits {
 }
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum DirectReason {
+    IncompatibleScope,
+    MissingBaseline,
+    DeltaBudget,
+    InvalidChangeChain,
     MissingHistory,
     RetentionGap,
     UnmaterializedBefore,
