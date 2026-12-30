@@ -42,6 +42,12 @@ pub struct LeafNode<'a> {
     count: usize,
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum LeafSearch {
+    Found(usize),
+    InsertAt(usize),
+}
+
 struct LeafSlot {
     key: Range<usize>,
     value: Range<usize>,
@@ -56,6 +62,21 @@ pub(crate) fn validate_key(key: &[u8]) -> Result<(), TreeError> {
 }
 
 impl<'a> LeafNode<'a> {
+    pub fn search(&self, key: &[u8]) -> Result<LeafSearch, TreeError> {
+        validate_key(key)?;
+        let mut lower = 0;
+        let mut upper = self.count;
+        while lower < upper {
+            let middle = lower + (upper - lower) / 2;
+            match self.entry(middle)?.key.cmp(key) {
+                std::cmp::Ordering::Equal => return Ok(LeafSearch::Found(middle)),
+                std::cmp::Ordering::Less => lower = middle + 1,
+                std::cmp::Ordering::Greater => upper = middle,
+            }
+        }
+        Ok(LeafSearch::InsertAt(lower))
+    }
+
     pub fn encode(
         entries: &[LeafEntry<'_>],
         page_size: PageSizeCandidate,
