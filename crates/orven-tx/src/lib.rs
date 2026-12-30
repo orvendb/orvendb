@@ -16,6 +16,8 @@ mod ordering;
 mod outcome;
 mod preparation;
 mod reads;
+mod replay;
+pub use replay::ReplayPlan;
 mod transaction;
 mod validation;
 mod writes;
