@@ -1,6 +1,7 @@
 mod ancestry;
 mod bulk;
 mod catalog;
+mod close;
 mod counters;
 mod create_snapshot;
 mod depth;
@@ -36,6 +37,7 @@ mod write;
 pub use ancestry::validate_ancestry;
 pub use bulk::{ForkOutcome, ForkRequest};
 pub use catalog::{BranchCatalog, CatalogEdit};
+pub use close::BranchHandle;
 pub use counters::BranchCounters;
 pub use diagnostics::BranchIsolation;
 pub use entry::BranchCatalogEntry;

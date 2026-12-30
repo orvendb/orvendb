@@ -64,6 +64,12 @@ impl ResolvedBranch {
     }
 }
 impl<R: PageReader + ?Sized> BranchWrite<'_, '_, R> {
+    pub fn abort(mut self) -> Result<(), BranchError> {
+        if let Some(pin) = self.pin.take() {
+            pin.release()?;
+        }
+        Ok(())
+    }
     fn check_expiration(&self) -> Result<(), BranchError> {
         let now = super::ttl::wall_now()?;
         if self

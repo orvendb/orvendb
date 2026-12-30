@@ -40,6 +40,9 @@ impl RootRegistry {
             return Err(BranchError::InvalidLimit);
         }
         let mut state = self.lock()?;
+        if state.closed {
+            return Err(BranchError::Closed);
+        }
         cancel.check()?;
         if database != state.root.database() {
             return Err(BranchError::ScopeMismatch);

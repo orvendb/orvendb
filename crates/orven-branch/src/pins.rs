@@ -144,6 +144,9 @@ impl RootRegistry {
     ) -> Result<RootPin, BranchError> {
         cancel.check()?;
         let mut state = self.lock()?;
+        if state.closed {
+            return Err(BranchError::Closed);
+        }
         cancel.check()?;
         if &reference.database != state.root.database() {
             return Err(BranchError::ScopeMismatch);
@@ -181,6 +184,9 @@ impl RootRegistry {
     ) -> Result<RootPin, BranchError> {
         cancel.check()?;
         let mut state = self.lock()?;
+        if state.closed {
+            return Err(BranchError::Closed);
+        }
         super::catalog::check_identity(&state.root, identity)?;
         let entry = state
             .entries

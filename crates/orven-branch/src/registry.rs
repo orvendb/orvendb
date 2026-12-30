@@ -55,6 +55,7 @@ impl PreparedCatalog {
     }
 }
 pub(crate) struct RegistryState {
+    pub(crate) closed: bool,
     pub(crate) sequences: HashMap<[u8; 16], u64>,
     pub(crate) expirations: HashMap<[u8; 16], super::BranchExpiration>,
     pub(crate) reservations: HashMap<u64, u64>,
@@ -83,6 +84,7 @@ impl RootRegistry {
                 next_pin: 0,
                 fail_closed: false,
                 root: catalog.root().clone(),
+                closed: false,
                 sequences: super::sequence::sequences(catalog, cancel)?,
                 expirations: super::ttl::expirations(catalog, cancel)?,
                 reservations: HashMap::new(),
@@ -141,6 +143,9 @@ impl RootRegistry {
     ) -> Result<TreeRoot, BranchError> {
         cancel.check()?;
         let mut state = self.lock()?;
+        if state.closed {
+            return Err(BranchError::Closed);
+        }
         if prepared
             .guards
             .iter()
