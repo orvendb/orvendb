@@ -131,6 +131,7 @@ impl WritableStorage {
 
     pub fn close(self) -> Result<(), CloseError> {
         let verification = self.verify().err();
+        let segment_flush = self.flush_segments().err();
         let manifest_flush = self
             .manifest_file
             .sync_all()
@@ -152,6 +153,7 @@ impl WritableStorage {
         let writer_release = writer.release().map(drop).err();
         CloseError::finish(
             verification,
+            segment_flush,
             manifest_flush,
             directory_flush,
             writer_release,

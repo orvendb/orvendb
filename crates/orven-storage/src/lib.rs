@@ -3,6 +3,7 @@ pub mod close;
 pub mod config;
 pub mod directory;
 mod file_io;
+mod flush;
 pub mod manifest;
 pub mod ownership;
 pub mod page_buffer;

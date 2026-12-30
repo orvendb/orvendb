@@ -112,6 +112,13 @@ pub struct SegmentFile<'a> {
 }
 
 impl SegmentFile<'_> {
+    pub fn sync_all(&self) -> Result<(), SegmentError> {
+        self.owner.verify()?;
+        self.file.sync_all().map_err(DirectoryError::Filesystem)?;
+        self.owner.verify()?;
+        Ok(())
+    }
+
     pub fn id(&self) -> SegmentId {
         self.id
     }
@@ -156,7 +163,7 @@ impl WritableStorage {
         layout: SegmentLayout,
         id: SegmentId,
     ) -> Result<SegmentFile<'_>, SegmentError> {
-        let file = self.open_segment_file(layout, id, false)?;
+        let file = self.open_segment_file(layout, id, true)?;
         Ok(SegmentFile {
             file,
             owner: self,
@@ -315,6 +322,10 @@ fn segment_length(file: &PrivateFile, layout: SegmentLayout) -> Result<u64, Segm
 }
 
 pub enum SegmentError {
+    FlushFailed {
+        segment: SegmentId,
+        source: Box<SegmentError>,
+    },
     AllocationFailed,
     AllocationPageMismatch,
     Write(crate::PageBufferError),
@@ -336,6 +347,7 @@ pub enum SegmentError {
 impl SegmentError {
     pub fn kind(&self) -> ErrorKind {
         match self {
+            Self::FlushFailed { source, .. } => source.kind(),
             Self::AllocationFailed => ErrorKind::Conflict,
             Self::AllocationPageMismatch => ErrorKind::InvalidInput,
             Self::Write(error) => error.kind(),
@@ -364,6 +376,7 @@ impl SegmentError {
 impl fmt::Display for SegmentError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter.write_str(match self {
+            Self::FlushFailed { .. } => "segment file flush failed",
             Self::AllocationFailed => "private allocation failed during IO and must be aborted",
             Self::AllocationPageMismatch => {
                 "page buffer identity or size differs from its private allocation"
@@ -406,6 +419,7 @@ impl fmt::Debug for SegmentError {
 impl StdError for SegmentError {
     fn source(&self) -> Option<&(dyn StdError + 'static)> {
         match self {
+            Self::FlushFailed { source, .. } => Some(source.as_ref()),
             Self::Write(error) => Some(error),
             Self::Page(error) => Some(error),
             Self::Directory(error) => Some(error),
