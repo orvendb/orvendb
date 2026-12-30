@@ -26,6 +26,7 @@ impl Default for ChangeHistoryLimits {
 }
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum DirectReason {
+    DeltaCost,
     SemanticInvalidated,
     IncompatibleScope,
     MissingBaseline,

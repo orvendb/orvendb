@@ -17,6 +17,7 @@ pub struct PlanExplanation<'a> {
 impl DirectReason {
     pub fn description(self) -> &'static str {
         match self {
+            Self::DeltaCost => "estimated change work exceeds the direct scan threshold",
             Self::SemanticInvalidated => "baseline semantic context was invalidated",
             Self::IncompatibleScope => "snapshot, query scope or clock is incompatible",
             Self::MissingBaseline => "compatible baseline has not been evaluated",

@@ -59,6 +59,16 @@ impl CandidateEvaluator<'_> {
         work: &mut WorkContext,
         coverage: Option<&ChangeCoverage<'_>>,
     ) -> Result<CandidateResult, ReferenceError> {
+        self.evaluate_with_policy(reader, work, coverage, crate::DeltaCostPolicy::default())
+    }
+    pub fn evaluate_with_policy<R: PageReader + ?Sized>(
+        &self,
+        reader: &TreeReader<'_, R>,
+        work: &mut WorkContext,
+        coverage: Option<&ChangeCoverage<'_>>,
+        policy: crate::DeltaCostPolicy,
+    ) -> Result<CandidateResult, ReferenceError> {
+        policy.validate()?;
         self.semantics.validate()?;
         self.scan_limits.validate()?;
         work.check()?;
@@ -89,53 +99,64 @@ impl CandidateEvaluator<'_> {
                         .checked_add(batch.entries().len() as u64)
                         .ok_or(ReferenceError::Limit)
                 })?;
-                work.charge(units)?;
-                match coverage.compact(self.compaction_limits, work.descriptor().cancellation()) {
-                    Ok(CompactionOutcome::Ready(changes)) => {
-                        let value = match self.baseline.query().aggregate() {
-                            AggregateSpec::Count => self
-                                .baseline
-                                .correct_count(&changes, work)
-                                .map(AggregateValue::Count),
-                            AggregateSpec::Sum { .. } => self
-                                .baseline
-                                .correct_sum(&changes, work)
-                                .map(AggregateValue::Sum),
-                        };
-                        match value {
-                            Ok(value) => {
-                                return Ok(CandidateResult {
-                                    baseline_source: Some(crate::BaselineSource {
-                                        snapshot: self.baseline.snapshot().clone(),
-                                        root: self.baseline.root().clone(),
-                                        original_scan: self
-                                            .baseline
-                                            .observed()?
-                                            .ok_or(ReferenceError::Scope)?
-                                            .progress,
-                                    }),
-                                    attribution: crate::ResultAttribution::capture(
-                                        work,
-                                        self.baseline.query(),
-                                        self.semantics,
-                                    )?,
-                                    value,
-                                    progress: ScanProgress::default(),
-                                    strategy: EvaluationStrategy::Shared,
-                                });
+                if !policy.prefers_delta(
+                    self.baseline
+                        .observed()?
+                        .ok_or(ReferenceError::Scope)?
+                        .progress,
+                    units,
+                )? {
+                    Some(DirectReason::DeltaCost)
+                } else {
+                    work.charge(units)?;
+                    match coverage.compact(self.compaction_limits, work.descriptor().cancellation())
+                    {
+                        Ok(CompactionOutcome::Ready(changes)) => {
+                            let value = match self.baseline.query().aggregate() {
+                                AggregateSpec::Count => self
+                                    .baseline
+                                    .correct_count(&changes, work)
+                                    .map(AggregateValue::Count),
+                                AggregateSpec::Sum { .. } => self
+                                    .baseline
+                                    .correct_sum(&changes, work)
+                                    .map(AggregateValue::Sum),
+                            };
+                            match value {
+                                Ok(value) => {
+                                    return Ok(CandidateResult {
+                                        baseline_source: Some(crate::BaselineSource {
+                                            snapshot: self.baseline.snapshot().clone(),
+                                            root: self.baseline.root().clone(),
+                                            original_scan: self
+                                                .baseline
+                                                .observed()?
+                                                .ok_or(ReferenceError::Scope)?
+                                                .progress,
+                                        }),
+                                        attribution: crate::ResultAttribution::capture(
+                                            work,
+                                            self.baseline.query(),
+                                            self.semantics,
+                                        )?,
+                                        value,
+                                        progress: ScanProgress::default(),
+                                        strategy: EvaluationStrategy::Shared,
+                                    });
+                                }
+                                Err(ReferenceError::ChangeChain) => {
+                                    Some(DirectReason::InvalidChangeChain)
+                                }
+                                Err(error) => return Err(error),
                             }
-                            Err(ReferenceError::ChangeChain) => {
-                                Some(DirectReason::InvalidChangeChain)
-                            }
-                            Err(error) => return Err(error),
                         }
+                        Ok(CompactionOutcome::DirectRequired(reason)) => Some(reason),
+                        Err(ReferenceError::Limit | ReferenceError::Allocation(_)) => {
+                            Some(DirectReason::DeltaBudget)
+                        }
+                        Err(ReferenceError::ChangeChain) => Some(DirectReason::InvalidChangeChain),
+                        Err(error) => return Err(error),
                     }
-                    Ok(CompactionOutcome::DirectRequired(reason)) => Some(reason),
-                    Err(ReferenceError::Limit | ReferenceError::Allocation(_)) => {
-                        Some(DirectReason::DeltaBudget)
-                    }
-                    Err(ReferenceError::ChangeChain) => Some(DirectReason::InvalidChangeChain),
-                    Err(error) => return Err(error),
                 }
             }
         } else {
