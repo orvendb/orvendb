@@ -3,6 +3,7 @@ use std::{collections::TryReserveError, error::Error as StdError, fmt};
 use orven_core::{Error, ErrorKind};
 
 pub enum BranchError {
+    InvalidMetadata,
     InvalidIdentifier,
     InvalidEncoding,
     UnsupportedVersion,
@@ -13,6 +14,7 @@ pub enum BranchError {
 impl BranchError {
     pub fn kind(&self) -> ErrorKind {
         match self {
+            Self::InvalidMetadata => ErrorKind::InvalidInput,
             Self::InvalidIdentifier => ErrorKind::InvalidInput,
             Self::InvalidEncoding => ErrorKind::Corruption,
             Self::UnsupportedVersion => ErrorKind::Unsupported,
@@ -23,6 +25,7 @@ impl BranchError {
     }
     pub fn code(&self) -> &'static str {
         match self {
+            Self::InvalidMetadata => "branch_metadata",
             Self::InvalidIdentifier => "branch_identifier",
             Self::InvalidEncoding => "branch_encoding",
             Self::UnsupportedVersion => "branch_format_version",
