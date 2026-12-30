@@ -146,12 +146,21 @@ impl<I: JournalIo> Journal<I> {
             journal.records += 1;
             offset = next;
         }
+        journal.history()?;
         journal.io.sync()?;
         journal.durable = end;
         Ok(journal)
     }
     pub fn header(&self) -> &JournalHeader {
         &self.header
+    }
+    pub fn last_commit_sequence(&mut self) -> Result<Option<crate::CommitSequence>, JournalError> {
+        let sequence = self.history()?.last_commit;
+        if sequence == 0 {
+            Ok(None)
+        } else {
+            Ok(Some(crate::CommitSequence::try_from(sequence)?))
+        }
     }
     pub fn offset(&self) -> u64 {
         self.offset

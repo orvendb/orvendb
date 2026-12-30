@@ -52,7 +52,7 @@ pub struct DurableCommit {
     pub(crate) identity: TransactionIdentity,
     pub(crate) head: BranchHead,
     pub(crate) position: JournalPosition,
-    pub(crate) sequence: NonZeroU64,
+    pub(crate) sequence: crate::CommitSequence,
 }
 impl DurableCommit {
     pub fn publish(self) -> Result<CommitReceipt, TransactionError> {
@@ -97,7 +97,7 @@ impl DurableCommit {
     pub fn marker(&self) -> JournalPosition {
         self.position
     }
-    pub fn commit_sequence(&self) -> NonZeroU64 {
+    pub fn commit_sequence(&self) -> crate::CommitSequence {
         self.sequence
     }
     pub fn catalog_root(&self) -> Result<&TreeRoot, TransactionError> {
@@ -117,7 +117,7 @@ pub struct CommitReceipt {
     head: BranchHead,
     catalog: TreeRoot,
     position: JournalPosition,
-    sequence: NonZeroU64,
+    sequence: crate::CommitSequence,
     acknowledgement: CommitAcknowledgement,
     cleanup: Option<TransactionError>,
 }
@@ -134,7 +134,7 @@ impl CommitReceipt {
     pub fn marker(&self) -> JournalPosition {
         self.position
     }
-    pub fn commit_sequence(&self) -> NonZeroU64 {
+    pub fn commit_sequence(&self) -> crate::CommitSequence {
         self.sequence
     }
     pub fn acknowledgement(&self) -> CommitAcknowledgement {
@@ -167,7 +167,7 @@ impl<I: JournalIo> Journal<I> {
             .catalog
             .same_version(prepared.expected_catalog_root())
         {
-            return Err(JournalError::Sequence.into());
+            return Err(orven_branch::BranchError::StaleCatalog.into());
         }
         if history.seen.contains(prepared.identity().id()) {
             return Err(JournalError::Sequence.into());
@@ -207,19 +207,11 @@ impl<I: JournalIo> Journal<I> {
             catalog: reserved.guard.root()?.clone(),
             head: reserved.head.clone(),
         })?;
-        let sequence = NonZeroU64::new(
-            self.records
-                + reserved
-                    .allocations
-                    .len()
-                    .div_ceil(MAX_ALLOCATION_RECORD_PAGES) as u64
-                + 3,
-        )
-        .ok_or(JournalError::Sequence)?;
+        let sequence = crate::CommitSequence::after(history.last_commit)?;
         push(JournalBody::Commit {
             begin_sequence: begin,
             roots_sequence: roots,
-            commit_sequence: sequence,
+            commit_sequence: sequence.nonzero(),
         })?;
         let encoded = self.preflight(&records)?;
         let mut marker = None;
