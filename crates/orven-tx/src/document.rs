@@ -65,6 +65,7 @@ impl PendingDocumentWrite {
                 maximum_string_bytes: 16_777_216,
                 maximum_binary_bytes: 16_777_216,
                 maximum_working_bytes: 67_108_864,
+                maximum_fields: 4096,
                 ..ValueLimits::default()
             },
         )?;
@@ -84,6 +85,18 @@ impl PendingDocumentWrite {
     }
 }
 impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
+    pub fn document(
+        &mut self,
+        collection: &CollectionId,
+        id: &RecordId,
+        limits: ValueLimits,
+        cancel: &CancellationToken,
+    ) -> Result<Option<StoredDocument>, TransactionError> {
+        let metadata = self.document_metadata(collection, cancel)?;
+        Ok(self
+            .read_stored_document(&metadata, id, limits, cancel)?
+            .filter(|document| !document.is_deleted()))
+    }
     pub(crate) fn document_metadata(
         &mut self,
         collection: &CollectionId,
