@@ -1,0 +1,35 @@
+use std::error::Error as StdError;
+use std::fmt;
+
+use orven_core::{Error, ErrorKind};
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum PageError {
+    InvalidIdentifierLength,
+    SlotOutOfRange,
+    ZeroGeneration,
+}
+
+impl PageError {
+    pub fn kind(self) -> ErrorKind {
+        ErrorKind::Corruption
+    }
+}
+
+impl fmt::Display for PageError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str(match self {
+            Self::InvalidIdentifierLength => "page identifier length is invalid",
+            Self::SlotOutOfRange => "page slot exceeds the supported address range",
+            Self::ZeroGeneration => "page generation must be nonzero",
+        })
+    }
+}
+
+impl StdError for PageError {}
+
+impl From<PageError> for Error {
+    fn from(source: PageError) -> Self {
+        Self::with_source(source.kind(), source)
+    }
+}
