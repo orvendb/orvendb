@@ -1,0 +1,182 @@
+use std::fmt;
+
+use super::{
+    LeafEntry, LeafNode, LeafSearch, LeafValue, OVERFLOW_DESCRIPTOR_BYTES, OverflowDescriptor,
+    TreeError, leaf::validate_key,
+};
+use crate::{PAGE_HEADER_BYTES, PageSizeCandidate};
+
+const HEADER_BYTES: usize = 16;
+const SLOT_BYTES: usize = 16;
+
+pub enum OwnedLeafValue {
+    Inline(Vec<u8>),
+    Overflow(OverflowDescriptor),
+}
+
+impl OwnedLeafValue {
+    pub fn as_value(&self) -> LeafValue<'_> {
+        match self {
+            Self::Inline(bytes) => LeafValue::Inline(bytes),
+            Self::Overflow(descriptor) => LeafValue::Overflow(*descriptor),
+        }
+    }
+    fn copy(value: LeafValue<'_>) -> Result<Self, TreeError> {
+        match value {
+            LeafValue::Inline(bytes) => Ok(Self::Inline(copy_bytes(bytes)?)),
+            LeafValue::Overflow(descriptor) => Ok(Self::Overflow(descriptor)),
+        }
+    }
+}
+
+impl fmt::Debug for OwnedLeafValue {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Inline(bytes) => formatter
+                .debug_struct("InlineLeafValue")
+                .field("length", &bytes.len())
+                .finish_non_exhaustive(),
+            Self::Overflow(descriptor) => formatter
+                .debug_tuple("OverflowLeafValue")
+                .field(descriptor)
+                .finish(),
+        }
+    }
+}
+
+struct OwnedEntry {
+    key: Vec<u8>,
+    value: OwnedLeafValue,
+}
+
+impl OwnedEntry {
+    fn as_entry(&self) -> LeafEntry<'_> {
+        LeafEntry {
+            key: &self.key,
+            value: self.value.as_value(),
+        }
+    }
+}
+
+pub struct PrivateLeaf {
+    entries: Vec<OwnedEntry>,
+    page_size: PageSizeCandidate,
+    payload_bytes: usize,
+}
+
+pub(crate) fn copy_bytes(bytes: &[u8]) -> Result<Vec<u8>, TreeError> {
+    let mut copied = Vec::new();
+    copied.try_reserve_exact(bytes.len())?;
+    copied.extend_from_slice(bytes);
+    Ok(copied)
+}
+
+fn value_length(value: LeafValue<'_>) -> usize {
+    match value {
+        LeafValue::Inline(bytes) => bytes.len(),
+        LeafValue::Overflow(_) => OVERFLOW_DESCRIPTOR_BYTES,
+    }
+}
+
+fn entry_weight(
+    key: &[u8],
+    value: LeafValue<'_>,
+    page_size: PageSizeCandidate,
+) -> Result<usize, TreeError> {
+    validate_key(key)?;
+    if let LeafValue::Overflow(descriptor) = value {
+        descriptor.check_page_size(page_size)?;
+    }
+    SLOT_BYTES
+        .checked_add(key.len())
+        .and_then(|size| size.checked_add(value_length(value)))
+        .filter(|size| *size <= page_size.bytes() as usize - PAGE_HEADER_BYTES - HEADER_BYTES)
+        .ok_or(TreeError::PageFull)
+}
+
+impl PrivateLeaf {
+    pub fn new(page_size: PageSizeCandidate) -> Self {
+        Self {
+            entries: Vec::new(),
+            page_size,
+            payload_bytes: HEADER_BYTES,
+        }
+    }
+
+    pub fn from_node(node: &LeafNode<'_>, page_size: PageSizeCandidate) -> Result<Self, TreeError> {
+        let mut leaf = Self::new(page_size);
+        for index in 0..node.entry_count() {
+            let entry = node.entry(index)?;
+            leaf.insert(entry.key, entry.value)?;
+        }
+        Ok(leaf)
+    }
+
+    pub fn page_size(&self) -> PageSizeCandidate {
+        self.page_size
+    }
+    pub fn entry_count(&self) -> usize {
+        self.entries.len()
+    }
+    pub fn payload_bytes(&self) -> usize {
+        self.payload_bytes
+    }
+
+    pub fn entry(&self, index: usize) -> Result<LeafEntry<'_>, TreeError> {
+        self.entries
+            .get(index)
+            .map(OwnedEntry::as_entry)
+            .ok_or(TreeError::EntryIndex)
+    }
+
+    pub fn search(&self, key: &[u8]) -> Result<LeafSearch, TreeError> {
+        validate_key(key)?;
+        Ok(
+            match self
+                .entries
+                .binary_search_by(|entry| entry.key.as_slice().cmp(key))
+            {
+                Ok(index) => LeafSearch::Found(index),
+                Err(index) => LeafSearch::InsertAt(index),
+            },
+        )
+    }
+
+    pub fn insert(&mut self, key: &[u8], value: LeafValue<'_>) -> Result<(), TreeError> {
+        let index = match self.search(key)? {
+            LeafSearch::Found(_) => return Err(TreeError::DuplicateKey),
+            LeafSearch::InsertAt(index) => index,
+        };
+        let weight = entry_weight(key, value, self.page_size)?;
+        let payload_bytes = self
+            .payload_bytes
+            .checked_add(weight)
+            .filter(|size| *size <= self.page_size.bytes() as usize - PAGE_HEADER_BYTES)
+            .ok_or(TreeError::PageFull)?;
+        let entry = OwnedEntry {
+            key: copy_bytes(key)?,
+            value: OwnedLeafValue::copy(value)?,
+        };
+        self.entries.try_reserve(1)?;
+        self.entries.insert(index, entry);
+        self.payload_bytes = payload_bytes;
+        Ok(())
+    }
+
+    pub fn encode(&self) -> Result<Vec<u8>, TreeError> {
+        let mut entries = Vec::new();
+        entries.try_reserve_exact(self.entries.len())?;
+        entries.extend(self.entries.iter().map(OwnedEntry::as_entry));
+        LeafNode::encode(&entries, self.page_size)
+    }
+}
+
+impl fmt::Debug for PrivateLeaf {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("PrivateLeaf")
+            .field("entries", &self.entries.len())
+            .field("payload_bytes", &self.payload_bytes)
+            .finish_non_exhaustive()
+    }
+}

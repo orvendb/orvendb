@@ -3,6 +3,7 @@ mod internal;
 mod leaf;
 mod ordered_key;
 mod overflow;
+mod private_leaf;
 mod reader;
 mod root;
 
@@ -14,5 +15,6 @@ pub use overflow::{
     MAX_OVERFLOW_BYTES, MAX_OVERFLOW_PAGES, OVERFLOW_DESCRIPTOR_BYTES, OVERFLOW_HEADER_BYTES,
     OverflowDescriptor, OverflowPage, OverflowReadLimits,
 };
+pub use private_leaf::{OwnedLeafValue, PrivateLeaf};
 pub use reader::{LookupLimits, LookupValue, TreeReader, VerifiedTreePages};
 pub use root::{LOCAL_ROOT_BYTES, LocalTreeRoot};

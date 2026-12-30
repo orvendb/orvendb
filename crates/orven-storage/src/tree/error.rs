@@ -5,6 +5,7 @@ use std::fmt;
 use orven_core::{Error, ErrorKind};
 
 pub enum TreeError {
+    DuplicateKey,
     InvalidOverflowChunk,
     OverflowLimit,
     OverflowLengthMismatch,
@@ -45,6 +46,7 @@ pub enum TreeError {
 impl TreeError {
     pub fn kind(&self) -> ErrorKind {
         match self {
+            Self::DuplicateKey => ErrorKind::Conflict,
             Self::InvalidOverflowChunk => ErrorKind::InvalidInput,
             Self::OverflowLimit => ErrorKind::ResourceExhausted,
             Self::OverflowLengthMismatch => ErrorKind::Corruption,
@@ -78,6 +80,7 @@ impl TreeError {
 
     pub fn code(&self) -> &'static str {
         match self {
+            Self::DuplicateKey => "tree_duplicate_key",
             Self::InvalidOverflowChunk => "tree_overflow_chunk",
             Self::OverflowLimit => "tree_overflow_limit",
             Self::OverflowLengthMismatch => "tree_overflow_length",
