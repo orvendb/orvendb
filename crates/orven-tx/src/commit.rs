@@ -170,7 +170,7 @@ impl<I: JournalIo> Journal<I> {
             return Err(orven_branch::BranchError::StaleCatalog.into());
         }
         if history.seen.contains(prepared.identity().id()) {
-            return Err(JournalError::Sequence.into());
+            return Err(TransactionError::OutcomeAlreadyRecorded);
         }
         let mut reserved = prepared.reserve(cancel)?;
         let mut records = Vec::new();

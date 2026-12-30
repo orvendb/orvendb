@@ -3,6 +3,7 @@ use std::{collections::TryReserveError, error::Error as StdError, fmt};
 use orven_core::{Error, ErrorKind};
 
 pub enum TransactionError {
+    OutcomeAlreadyRecorded,
     Journal(crate::journal::JournalError),
     CommitIndeterminate {
         identity: Box<crate::TransactionIdentity>,
@@ -35,6 +36,7 @@ pub enum TransactionError {
 impl TransactionError {
     pub fn kind(&self) -> ErrorKind {
         match self {
+            Self::OutcomeAlreadyRecorded => ErrorKind::Conflict,
             Self::Journal(error) => error.kind(),
             Self::CommitIndeterminate { .. } => ErrorKind::Io,
             Self::EmptyWriteSet => ErrorKind::InvalidInput,
@@ -55,6 +57,7 @@ impl TransactionError {
 
     pub fn code(&self) -> &'static str {
         match self {
+            Self::OutcomeAlreadyRecorded => "transaction_outcome_recorded",
             Self::Journal(error) => error.code(),
             Self::CommitIndeterminate { .. } => "transaction_commit_indeterminate",
             Self::EmptyWriteSet => "transaction_empty_write_set",

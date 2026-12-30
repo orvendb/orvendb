@@ -283,6 +283,12 @@ impl<I: JournalIo> Journal<I> {
         &mut self,
         mut visitor: impl FnMut(&JournalRecord) -> Result<(), JournalError>,
     ) -> Result<(), JournalError> {
+        self.inspect_positions(|record, _| visitor(record))
+    }
+    pub(crate) fn inspect_positions(
+        &mut self,
+        mut visitor: impl FnMut(&JournalRecord, JournalPosition) -> Result<(), JournalError>,
+    ) -> Result<(), JournalError> {
         let mut offset = self.header_end;
         let mut sequence = 0;
         while offset < self.offset {
@@ -292,7 +298,14 @@ impl<I: JournalIo> Journal<I> {
             }
             self.check_branch(&record.branch)?;
             sequence += 1;
-            visitor(&record)?;
+            visitor(
+                &record,
+                JournalPosition {
+                    sequence: record.sequence,
+                    offset,
+                    end: next,
+                },
+            )?;
             offset = next;
         }
         Ok(())

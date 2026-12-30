@@ -10,6 +10,7 @@ use orven_storage::tree::TreeRoot;
 use super::{Journal, JournalBody, JournalError, JournalIo};
 
 pub(crate) struct JournalHistory {
+    pub(crate) outcomes: HashMap<TransactionId, (BranchIdentity, crate::TransactionOutcome, u64)>,
     pub(crate) catalog: TreeRoot,
     pub(crate) last_commit: u64,
     pub(crate) seen: HashSet<TransactionId>,
@@ -25,12 +26,13 @@ struct Pending {
 impl<I: JournalIo> Journal<I> {
     pub(crate) fn history(&mut self) -> Result<JournalHistory, JournalError> {
         let mut history = JournalHistory {
+            outcomes: HashMap::new(),
             catalog: self.header.base_catalog().clone(),
             last_commit: 0,
             seen: HashSet::new(),
         };
         let mut pending = HashMap::<TransactionId, Pending>::new();
-        self.inspect(|record| {
+        self.inspect_positions(|record, position| {
             match &record.body {
                 JournalBody::Begin { catalog, head, .. } => {
                     history.seen.try_reserve(1)?;
@@ -104,7 +106,7 @@ impl<I: JournalIo> Journal<I> {
                     let tx = pending
                         .remove(&record.transaction)
                         .ok_or(JournalError::Corruption)?;
-                    let (roots, catalog, _) = tx.roots.ok_or(JournalError::Corruption)?;
+                    let (roots, catalog, head) = tx.roots.ok_or(JournalError::Corruption)?;
                     if tx.branch != record.branch
                         || tx.sequence != *begin_sequence
                         || roots != *roots_sequence
@@ -114,6 +116,23 @@ impl<I: JournalIo> Journal<I> {
                         return Err(JournalError::Sequence);
                     }
                     history.last_commit = commit_sequence.get();
+                    history.outcomes.try_reserve(1)?;
+                    history.outcomes.insert(
+                        record.transaction.clone(),
+                        (
+                            record.branch.clone(),
+                            crate::TransactionOutcome::Committed(Box::new(
+                                crate::CommittedOutcome {
+                                    sequence: crate::CommitSequence::try_from(
+                                        commit_sequence.get(),
+                                    )?,
+                                    catalog: catalog.clone(),
+                                    head,
+                                },
+                            )),
+                            position.end,
+                        ),
+                    );
                     history.catalog = catalog;
                 }
                 JournalBody::Abort { begin_sequence } => {
@@ -123,6 +142,15 @@ impl<I: JournalIo> Journal<I> {
                     if tx.branch != record.branch || tx.sequence != *begin_sequence {
                         return Err(JournalError::Corruption);
                     }
+                    history.outcomes.try_reserve(1)?;
+                    history.outcomes.insert(
+                        record.transaction.clone(),
+                        (
+                            record.branch.clone(),
+                            crate::TransactionOutcome::Aborted,
+                            position.end,
+                        ),
+                    );
                 }
             }
             Ok(())
