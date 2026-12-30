@@ -69,6 +69,9 @@ pub struct LeafSplit {
 }
 
 impl LeafSplit {
+    pub(crate) fn into_pages(self) -> Vec<PrivateLeaf> {
+        self.pages
+    }
     pub fn pages(&self) -> &[PrivateLeaf] {
         &self.pages
     }

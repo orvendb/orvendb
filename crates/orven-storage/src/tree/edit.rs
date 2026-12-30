@@ -127,7 +127,7 @@ pub(crate) struct Checkpoint {
     undo: Vec<(usize, EditNode)>,
 }
 pub(crate) struct EditPath {
-    pub(crate) parents: Vec<(usize, usize)>,
+    pub(crate) parents: Vec<(usize, usize, Fence)>,
     pub(crate) leaf: usize,
 }
 
@@ -337,7 +337,7 @@ impl<R: PageReader + ?Sized> TreeEdit<'_, '_, R> {
                 .children
                 .get_mut(child_index)
                 .ok_or(TreeError::EntryIndex)? = Link::Draft(child);
-            parents.push((index, child_index));
+            parents.push((index, child_index, fence));
             fence = next_fence;
             index = child;
         }

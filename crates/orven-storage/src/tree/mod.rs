@@ -2,6 +2,7 @@ mod edit;
 mod error;
 mod internal;
 mod leaf;
+mod mutation;
 mod ordered_key;
 mod overflow;
 mod private_internal;
