@@ -1,3 +1,4 @@
+mod edit;
 mod error;
 mod internal;
 mod leaf;
@@ -9,7 +10,9 @@ mod private_root;
 mod reader;
 mod reference;
 mod root;
+mod walk;
 
+pub use edit::{EditLimits, TreeEdit};
 pub use error::TreeError;
 pub use internal::{InternalNode, InternalRoute, InternalSeparator, MAX_TREE_HEIGHT};
 pub use leaf::{LeafEntry, LeafNode, LeafSearch, LeafValue, MAX_KEY_BYTES};

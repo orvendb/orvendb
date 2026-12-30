@@ -5,6 +5,7 @@ use std::fmt;
 use orven_core::{Error, ErrorKind};
 
 pub enum TreeError {
+    EditLimit,
     GeometryMismatch,
     StoreMismatch,
     StaleRoot,
@@ -58,6 +59,7 @@ pub enum TreeError {
 impl TreeError {
     pub fn kind(&self) -> ErrorKind {
         match self {
+            Self::EditLimit => ErrorKind::ResourceExhausted,
             Self::GeometryMismatch => ErrorKind::InvalidInput,
             Self::StoreMismatch => ErrorKind::PermissionDenied,
             Self::StaleRoot => ErrorKind::Conflict,
@@ -100,6 +102,7 @@ impl TreeError {
 
     pub fn code(&self) -> &'static str {
         match self {
+            Self::EditLimit => "tree_edit_limit",
             Self::GeometryMismatch => "tree_page_geometry",
             Self::StoreMismatch => "tree_store_mismatch",
             Self::StaleRoot => "tree_stale_root",
