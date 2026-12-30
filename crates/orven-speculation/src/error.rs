@@ -12,6 +12,7 @@ pub enum Backpressure {
 
 #[derive(Debug)]
 pub enum ExecutionError {
+    MemoryExceeded,
     Cancelled,
     Deadline,
     CostExceeded,
@@ -29,6 +30,7 @@ pub enum ExecutionError {
 impl fmt::Display for ExecutionError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
+            Self::MemoryExceeded => "execution memory budget exceeded",
             Self::Cancelled => "execution cancelled",
             Self::Deadline => "execution deadline exceeded",
             Self::CostExceeded => "execution cost budget exceeded",

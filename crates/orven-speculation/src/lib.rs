@@ -1,3 +1,4 @@
+mod batch;
 mod completion;
 mod descriptor;
 mod error;
@@ -5,6 +6,7 @@ mod governor;
 mod pool;
 mod queue;
 mod task;
+pub use batch::{BatchLimits, BatchProgress, WorkItem};
 pub use descriptor::{WorkClass, WorkContext, WorkDescriptor, WorkEstimate};
 pub use governor::ScopeLimits;
 
