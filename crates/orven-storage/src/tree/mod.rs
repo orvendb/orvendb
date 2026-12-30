@@ -40,5 +40,5 @@ pub use reader::{LookupLimits, LookupValue, TreeReader, VerifiedTreePages};
 pub use reference::TreeRoot;
 pub use root::{LOCAL_ROOT_BYTES, LocalTreeRoot};
 pub use sharing::PageSharing;
-pub use validation::StructureReport;
+pub use validation::{OverflowValidation, StructureReport, TreeValidation};
 pub use walk::TraversalLimits;
