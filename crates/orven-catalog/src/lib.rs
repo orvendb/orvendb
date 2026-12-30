@@ -4,10 +4,12 @@ use orven_core::ErrorKind;
 use orven_storage::tree::TreeRoot;
 mod codec;
 mod collection;
+mod schema;
 pub use collection::{
     CollectionMetadata, CollectionSelector, collection_metadata_key, collection_metadata_root,
     collection_name_key,
 };
+pub use schema::{CollectionSchema, schema_active_key, schema_root_key, schema_version_key};
 mod database;
 pub use database::{DatabaseMetadata, database_key, database_prefix};
 mod metadata;
@@ -105,6 +107,7 @@ impl CatalogRoots {
     }
 }
 pub enum CatalogError {
+    Document(orven_document::DocumentError),
     Missing,
     Duplicate,
     StaleCursor,
@@ -121,6 +124,7 @@ pub enum CatalogError {
 impl CatalogError {
     pub fn kind(&self) -> ErrorKind {
         match self {
+            Self::Document(error) => error.kind(),
             Self::Missing => ErrorKind::NotFound,
             Self::Duplicate | Self::StaleCursor => ErrorKind::Conflict,
             Self::ReservedName => ErrorKind::InvalidInput,
@@ -149,6 +153,7 @@ impl fmt::Display for CatalogError {
 impl StdError for CatalogError {
     fn source(&self) -> Option<&(dyn StdError + 'static)> {
         match self {
+            Self::Document(error) => Some(error),
             Self::Source(error) => Some(error),
             Self::Allocation(error) => Some(error),
             Self::Tree(error) => Some(error),

@@ -1,0 +1,211 @@
+use crate::{DocumentError, ValueLimits, check_field_name, decode_value, encode_value};
+use orven_core::{Revision, value::DocumentValue};
+use std::{collections::BTreeMap, num::NonZeroU64};
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ValueType {
+    Any,
+    Boolean,
+    Integer,
+    Unsigned,
+    Float,
+    Decimal,
+    String,
+    Timestamp,
+    Uuid,
+    Binary,
+    Object,
+    Array,
+}
+impl ValueType {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Any => "any",
+            Self::Boolean => "boolean",
+            Self::Integer => "integer",
+            Self::Unsigned => "unsigned",
+            Self::Float => "float",
+            Self::Decimal => "decimal",
+            Self::String => "string",
+            Self::Timestamp => "timestamp",
+            Self::Uuid => "uuid",
+            Self::Binary => "binary",
+            Self::Object => "object",
+            Self::Array => "array",
+        }
+    }
+    pub fn parse(label: &str) -> Result<Self, DocumentError> {
+        Ok(match label {
+            "any" => Self::Any,
+            "boolean" => Self::Boolean,
+            "integer" => Self::Integer,
+            "unsigned" => Self::Unsigned,
+            "float" => Self::Float,
+            "decimal" => Self::Decimal,
+            "string" => Self::String,
+            "timestamp" => Self::Timestamp,
+            "uuid" => Self::Uuid,
+            "binary" => Self::Binary,
+            "object" => Self::Object,
+            "array" => Self::Array,
+            _ => return Err(DocumentError::TypeMismatch),
+        })
+    }
+}
+#[derive(Clone, Debug, PartialEq)]
+pub struct FieldRule {
+    pub kind: ValueType,
+    pub nullable: bool,
+}
+impl FieldRule {
+    pub fn new(kind: ValueType) -> Self {
+        Self {
+            kind,
+            nullable: false,
+        }
+    }
+    pub fn accepts(&self, value: &DocumentValue) -> bool {
+        if matches!(value, DocumentValue::Null) {
+            self.nullable
+        } else {
+            self.kind == ValueType::Any || self.kind.label() == value.kind()
+        }
+    }
+    fn to_value(&self) -> DocumentValue {
+        DocumentValue::Object(BTreeMap::from([
+            (
+                "type".into(),
+                DocumentValue::String(self.kind.label().into()),
+            ),
+            ("nullable".into(), DocumentValue::Boolean(self.nullable)),
+        ]))
+    }
+    fn from_value(value: &DocumentValue) -> Result<Self, DocumentError> {
+        let DocumentValue::Object(fields) = value else {
+            return Err(DocumentError::Encoding);
+        };
+        if fields.len() != 2 {
+            return Err(DocumentError::Encoding);
+        }
+        let Some(DocumentValue::String(kind)) = fields.get("type") else {
+            return Err(DocumentError::Encoding);
+        };
+        let Some(DocumentValue::Boolean(nullable)) = fields.get("nullable") else {
+            return Err(DocumentError::Encoding);
+        };
+        Ok(Self {
+            kind: ValueType::parse(kind)?,
+            nullable: *nullable,
+        })
+    }
+}
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct SchemaIdentity {
+    version: NonZeroU64,
+    revision: Revision,
+}
+impl SchemaIdentity {
+    pub fn new(version: u64, revision: Revision) -> Result<Self, DocumentError> {
+        Ok(Self {
+            version: NonZeroU64::new(version).ok_or(DocumentError::TypeMismatch)?,
+            revision,
+        })
+    }
+    pub fn version(self) -> NonZeroU64 {
+        self.version
+    }
+    pub fn revision(self) -> Revision {
+        self.revision
+    }
+}
+#[derive(Clone, Debug, PartialEq)]
+pub struct SchemaDefinition {
+    version: NonZeroU64,
+    fields: BTreeMap<String, FieldRule>,
+    allow_unknown: bool,
+}
+pub fn schema_limits() -> ValueLimits {
+    ValueLimits {
+        maximum_bytes: 65536,
+        maximum_nodes: 4096,
+        maximum_fields: 256,
+        maximum_array_entries: 1024,
+        maximum_string_bytes: 4096,
+        maximum_binary_bytes: 65536,
+        maximum_working_bytes: 1_048_576,
+        ..ValueLimits::default()
+    }
+}
+impl SchemaDefinition {
+    pub fn new(
+        version: u64,
+        fields: BTreeMap<String, FieldRule>,
+        allow_unknown: bool,
+    ) -> Result<Self, DocumentError> {
+        if fields.len() > 128 {
+            return Err(DocumentError::Limit);
+        }
+        for name in fields.keys() {
+            check_field_name(name)?;
+        }
+        let schema = Self {
+            version: NonZeroU64::new(version).ok_or(DocumentError::TypeMismatch)?,
+            fields,
+            allow_unknown,
+        };
+        schema.encode()?;
+        Ok(schema)
+    }
+    pub fn version(&self) -> NonZeroU64 {
+        self.version
+    }
+    pub fn fields(&self) -> &BTreeMap<String, FieldRule> {
+        &self.fields
+    }
+    pub fn allows_unknown(&self) -> bool {
+        self.allow_unknown
+    }
+    pub fn encode(&self) -> Result<Vec<u8>, DocumentError> {
+        let rules = self
+            .fields
+            .iter()
+            .map(|(name, rule)| (name.clone(), rule.to_value()))
+            .collect();
+        encode_value(
+            &DocumentValue::Object(BTreeMap::from([
+                (
+                    "version".into(),
+                    DocumentValue::Unsigned(self.version.get()),
+                ),
+                (
+                    "allow_unknown".into(),
+                    DocumentValue::Boolean(self.allow_unknown),
+                ),
+                ("fields".into(), DocumentValue::Object(rules)),
+            ])),
+            schema_limits(),
+        )
+    }
+    pub fn decode(bytes: &[u8]) -> Result<Self, DocumentError> {
+        let DocumentValue::Object(mut root) = decode_value(bytes, schema_limits())? else {
+            return Err(DocumentError::Encoding);
+        };
+        if root.len() != 3 {
+            return Err(DocumentError::Encoding);
+        }
+        let Some(DocumentValue::Unsigned(version)) = root.remove("version") else {
+            return Err(DocumentError::Encoding);
+        };
+        let Some(DocumentValue::Boolean(allow_unknown)) = root.remove("allow_unknown") else {
+            return Err(DocumentError::Encoding);
+        };
+        let Some(DocumentValue::Object(fields)) = root.remove("fields") else {
+            return Err(DocumentError::Encoding);
+        };
+        let mut rules = BTreeMap::new();
+        for (name, value) in fields {
+            rules.insert(name, FieldRule::from_value(&value)?);
+        }
+        Self::new(version, rules, allow_unknown)
+    }
+}

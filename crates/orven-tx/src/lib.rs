@@ -5,6 +5,7 @@ mod changes;
 mod checkpoint;
 mod collection_catalog;
 mod database_catalog;
+mod schema;
 pub use allocator_recovery::RecoveredState;
 pub use changes::CommittedChanges;
 mod checkpoint_store;

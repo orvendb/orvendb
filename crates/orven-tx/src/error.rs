@@ -3,6 +3,7 @@ use std::{collections::TryReserveError, error::Error as StdError, fmt};
 use orven_core::{Error, ErrorKind};
 
 pub enum TransactionError {
+    Document(orven_document::DocumentError),
     Cancelled {
         identity: Box<crate::TransactionIdentity>,
         cleanup: Option<Box<TransactionError>>,
@@ -49,6 +50,7 @@ pub enum TransactionError {
 impl TransactionError {
     pub fn kind(&self) -> ErrorKind {
         match self {
+            Self::Document(error) => error.kind(),
             Self::Cancelled { .. } | Self::GroupCancelled { .. } => ErrorKind::Cancelled,
             Self::GroupCommitIndeterminate { .. } => ErrorKind::Io,
             Self::UnsupportedDurability(_) => ErrorKind::Unsupported,
@@ -73,6 +75,7 @@ impl TransactionError {
 
     pub fn code(&self) -> &'static str {
         match self {
+            Self::Document(_) => "transaction_document",
             Self::Cancelled { .. } => "transaction_cancelled",
             Self::GroupCancelled { .. } => "transaction_group_cancelled",
             Self::GroupCommitIndeterminate { .. } => "transaction_group_commit_indeterminate",
@@ -116,6 +119,7 @@ impl fmt::Display for TransactionError {
 impl StdError for TransactionError {
     fn source(&self) -> Option<&(dyn StdError + 'static)> {
         match self {
+            Self::Document(error) => Some(error),
             Self::Cancelled { cleanup, .. } | Self::GroupCancelled { cleanup, .. } => cleanup
                 .as_deref()
                 .map(|source| source as &(dyn StdError + 'static)),
@@ -147,6 +151,7 @@ macro_rules! convert {
 }
 
 convert!(orven_branch::BranchError, Branch);
+convert!(orven_document::DocumentError, Document);
 convert!(orven_catalog::CatalogError, Catalog);
 convert!(orven_storage::tree::TreeError, Tree);
 convert!(Error, Source);

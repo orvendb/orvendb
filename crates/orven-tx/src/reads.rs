@@ -79,9 +79,10 @@ impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
         maximum_bytes: usize,
         cancel: &CancellationToken,
     ) -> Result<Option<Vec<u8>>, TransactionError> {
-        if maximum_bytes == 0 || maximum_bytes > self.limits.maximum_bytes() {
+        if maximum_bytes == 0 {
             return Err(TransactionError::Limit);
         }
+        let maximum_bytes = maximum_bytes.min(self.limits.maximum_bytes());
         match self.read(root, key, cancel)?.value {
             None => Ok(None),
             Some(LookupValue::Inline(bytes)) => {
