@@ -27,7 +27,9 @@ pub use change_history::{
     RetentionReport,
 };
 pub use compaction::{CompactedChanges, CompactionLimits, CompactionOutcome, RecordChange};
-pub use contribution::{AggregateSpec, ContributionChange, RowContribution, insert_contribution};
+pub use contribution::{
+    AggregateSpec, ContributionChange, RowContribution, delete_contribution, insert_contribution,
+};
 pub use descriptor::{WorkClass, WorkContext, WorkDescriptor, WorkEstimate};
 pub use governor::ScopeLimits;
 pub use reference_error::ReferenceError;

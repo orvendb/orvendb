@@ -70,3 +70,13 @@ pub fn insert_contribution(
         added: contribution(row, filter, aggregate)?,
     })
 }
+pub fn delete_contribution(
+    row: &ScanRow,
+    filter: &Filter,
+    aggregate: &AggregateSpec,
+) -> Result<ContributionChange, ReferenceError> {
+    Ok(ContributionChange {
+        removed: contribution(row, filter, aggregate)?,
+        added: RowContribution::default(),
+    })
+}
