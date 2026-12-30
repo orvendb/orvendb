@@ -6,16 +6,45 @@ use std::sync::{Arc, Mutex};
 
 use orven_core::{Error, ErrorKind};
 
-use crate::{ImmutablePage, PageCacheKey, PageHeader};
+use crate::{ImmutablePage, PageCacheKey, PageHeader, PageSizeCandidate, SegmentError};
 
 pub struct PageCache {
     byte_budget: u64,
     retained: Arc<AtomicU64>,
     state: Mutex<CacheState>,
+    counters: CacheCounters,
 }
 
 struct CacheState {
     pages: HashMap<PageCacheKey, CachedPage>,
+}
+
+#[derive(Default)]
+struct CacheCounters {
+    hits: AtomicU64,
+    misses: AtomicU64,
+    loads: AtomicU64,
+    successes: AtomicU64,
+    failures: AtomicU64,
+    admissions: AtomicU64,
+    capacity_rejections: AtomicU64,
+}
+
+fn increment(counter: &AtomicU64) {
+    let _ = counter.fetch_update(Ordering::Relaxed, Ordering::Relaxed, |value| {
+        Some(value.saturating_add(1))
+    });
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct CacheStats {
+    pub hits: u64,
+    pub misses: u64,
+    pub load_attempts: u64,
+    pub load_successes: u64,
+    pub load_failures: u64,
+    pub admissions: u64,
+    pub capacity_rejections: u64,
 }
 
 struct CacheCharge {
@@ -79,6 +108,7 @@ impl PageCache {
             state: Mutex::new(CacheState {
                 pages: HashMap::new(),
             }),
+            counters: CacheCounters::default(),
         }
     }
 
@@ -94,7 +124,59 @@ impl PageCache {
 
     pub fn get(&self, key: &PageCacheKey) -> Result<Option<CachedPage>, CacheError> {
         let state = self.state.lock().map_err(|_| CacheError::Poisoned)?;
-        Ok(state.pages.get(key).cloned())
+        let page = state.pages.get(key).cloned();
+        increment(if page.is_some() {
+            &self.counters.hits
+        } else {
+            &self.counters.misses
+        });
+        Ok(page)
+    }
+
+    pub fn stats(&self) -> CacheStats {
+        let c = &self.counters;
+        CacheStats {
+            hits: c.hits.load(Ordering::Relaxed),
+            misses: c.misses.load(Ordering::Relaxed),
+            load_attempts: c.loads.load(Ordering::Relaxed),
+            load_successes: c.successes.load(Ordering::Relaxed),
+            load_failures: c.failures.load(Ordering::Relaxed),
+            admissions: c.admissions.load(Ordering::Relaxed),
+            capacity_rejections: c.capacity_rejections.load(Ordering::Relaxed),
+        }
+    }
+
+    pub fn get_or_load(
+        &self,
+        key: PageCacheKey,
+        page_size: PageSizeCandidate,
+        loader: impl FnOnce() -> Result<ImmutablePage, SegmentError>,
+    ) -> Result<CachedPage, CacheError> {
+        if let Some(page) = self.get(&key)? {
+            if page.byte_length() != page_size.bytes() {
+                return Err(CacheError::PageSizeMismatch);
+            }
+            return Ok(page);
+        }
+        let charge = self.reserve(page_size.bytes())?;
+        increment(&self.counters.loads);
+        let result = (|| {
+            let page = loader().map_err(|error| CacheError::Load(Arc::new(error)))?;
+            if page.byte_length() != page_size.bytes() {
+                return Err(CacheError::PageSizeMismatch);
+            }
+            if page.header().id() != key.page_id() {
+                return Err(CacheError::KeyMismatch);
+            }
+            let mut state = self.state.lock().map_err(|_| CacheError::Poisoned)?;
+            self.admit(&mut state, key, page, charge)
+        })();
+        increment(if result.is_ok() {
+            &self.counters.successes
+        } else {
+            &self.counters.failures
+        });
+        result
     }
 
     pub fn insert(&self, key: PageCacheKey, page: ImmutablePage) -> Result<CachedPage, CacheError> {
@@ -109,6 +191,22 @@ impl PageCache {
             return Ok(existing.clone());
         }
         let charge = self.reserve(page.byte_length())?;
+        self.admit(&mut state, key, page, charge)
+    }
+
+    fn admit(
+        &self,
+        state: &mut CacheState,
+        key: PageCacheKey,
+        page: ImmutablePage,
+        charge: CacheCharge,
+    ) -> Result<CachedPage, CacheError> {
+        if let Some(existing) = state.pages.get(&key) {
+            if existing.bytes() != page.bytes() {
+                return Err(CacheError::ContentConflict);
+            }
+            return Ok(existing.clone());
+        }
         state
             .pages
             .try_reserve(1)
@@ -120,6 +218,7 @@ impl PageCache {
             }),
         };
         state.pages.insert(key, cached.clone());
+        increment(&self.counters.admissions);
         Ok(cached)
     }
 
@@ -134,7 +233,10 @@ impl PageCache {
                 used.checked_add(bytes)
                     .filter(|total| *total <= self.byte_budget)
             })
-            .map_err(|_| CacheError::Capacity)?;
+            .map_err(|_| {
+                increment(&self.counters.capacity_rejections);
+                CacheError::Capacity
+            })?;
         Ok(CacheCharge {
             retained: self.retained.clone(),
             bytes,
@@ -144,6 +246,8 @@ impl PageCache {
 
 #[derive(Clone)]
 pub enum CacheError {
+    PageSizeMismatch,
+    Load(Arc<SegmentError>),
     Capacity,
     Poisoned,
     KeyMismatch,
@@ -154,6 +258,8 @@ pub enum CacheError {
 impl CacheError {
     pub fn kind(&self) -> ErrorKind {
         match self {
+            Self::PageSizeMismatch => ErrorKind::InvalidInput,
+            Self::Load(error) => error.kind(),
             Self::Capacity | Self::Allocation(_) => ErrorKind::ResourceExhausted,
             Self::Poisoned => ErrorKind::Conflict,
             Self::KeyMismatch => ErrorKind::InvalidInput,
@@ -174,6 +280,8 @@ impl fmt::Debug for CacheError {
 impl fmt::Display for CacheError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter.write_str(match self {
+            Self::PageSizeMismatch => "page size differs from the cache load reservation",
+            Self::Load(_) => "page cache backing load failed",
             Self::Capacity => "page cache byte budget is exhausted",
             Self::Poisoned => "page cache state is unavailable after a failed operation",
             Self::KeyMismatch => "page cache key differs from the verified page identity",
@@ -188,6 +296,7 @@ impl fmt::Display for CacheError {
 impl StdError for CacheError {
     fn source(&self) -> Option<&(dyn StdError + 'static)> {
         match self {
+            Self::Load(error) => Some(error.as_ref()),
             Self::Allocation(error) => Some(error.as_ref()),
             _ => None,
         }

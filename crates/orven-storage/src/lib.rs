@@ -23,7 +23,7 @@ pub mod segment;
 pub mod store;
 pub mod writer;
 
-pub use cache::{CacheError, CacheUsage, CachedPage, PageCache};
+pub use cache::{CacheError, CacheStats, CacheUsage, CachedPage, PageCache};
 pub use cache_key::PageCacheKey;
 pub use capacity::AllocationLimits;
 pub use close::CloseError;
