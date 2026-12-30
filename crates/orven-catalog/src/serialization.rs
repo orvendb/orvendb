@@ -38,7 +38,7 @@ fn decode_key(bytes: &[u8]) -> Result<RootKey, CatalogError> {
         .map_err(|_| CatalogError::Encoding)?;
     RootKey::new(kind, name).map_err(|_| CatalogError::Encoding)
 }
-fn encode(root: &TreeRoot) -> Result<Vec<u8>, CatalogError> {
+pub(crate) fn encode(root: &TreeRoot) -> Result<Vec<u8>, CatalogError> {
     let mut bytes = Vec::new();
     append(&mut bytes, b"ORCR\x01\0")?;
     for text in [
@@ -69,7 +69,7 @@ fn text<'a>(bytes: &mut &'a [u8]) -> Result<&'a str, CatalogError> {
     }
     std::str::from_utf8(take(bytes, length)?).map_err(|_| CatalogError::Encoding)
 }
-fn decode(mut bytes: &[u8]) -> Result<TreeRoot, CatalogError> {
+pub(crate) fn decode(mut bytes: &[u8]) -> Result<TreeRoot, CatalogError> {
     if take(&mut bytes, 4)? != b"ORCR" {
         return Err(CatalogError::Encoding);
     }

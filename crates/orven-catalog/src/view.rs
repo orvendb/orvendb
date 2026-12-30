@@ -75,6 +75,62 @@ impl<'reader, 'source, R: PageReader + ?Sized> CatalogView<'reader, 'source, R> 
         };
         Ok(record)
     }
+    pub fn database_record(
+        &self,
+        scope: &orven_core::scope::DatabaseScope,
+        cancel: &CancellationToken,
+    ) -> Result<Option<crate::DatabaseMetadata>, CatalogError> {
+        self.check_directory()?;
+        let record = self
+            .read_record(
+                &directory_root_key()?,
+                &crate::database_key(&scope.namespace, scope.database.as_str(), false),
+                cancel,
+            )?
+            .map(|bytes| crate::DatabaseMetadata::decode(&bytes))
+            .transpose()?;
+        if record.as_ref().is_some_and(|record| {
+            record.scope() != scope
+                || record.initial_catalog_root().store_id() != self.root.store_id()
+                || record.initial_catalog_root().page_size() != self.root.page_size()
+        }) {
+            return Err(CatalogError::Encoding);
+        };
+        Ok(record)
+    }
+    pub fn database(
+        &self,
+        namespace: &NamespaceId,
+        name: &crate::CatalogName,
+        cancel: &CancellationToken,
+    ) -> Result<Option<crate::DatabaseMetadata>, CatalogError> {
+        self.check_directory()?;
+        let Some(bytes) = self.read_record(
+            &directory_root_key()?,
+            &crate::database_key(namespace, name.as_str(), true),
+            cancel,
+        )?
+        else {
+            return Ok(None);
+        };
+        let id = std::str::from_utf8(&bytes)
+            .map_err(|_| CatalogError::Encoding)?
+            .parse()
+            .map_err(|_| CatalogError::Encoding)?;
+        let record = self
+            .database_record(
+                &orven_core::scope::DatabaseScope {
+                    namespace: namespace.clone(),
+                    database: id,
+                },
+                cancel,
+            )?
+            .ok_or(CatalogError::Encoding)?;
+        if record.is_retired() || record.name() != name {
+            return Err(CatalogError::Encoding);
+        };
+        Ok(Some(record))
+    }
     pub(crate) fn page(
         &self,
         tree: &RootKey,

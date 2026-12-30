@@ -3,6 +3,8 @@ use std::{collections::TryReserveError, error::Error as StdError, fmt};
 use orven_core::ErrorKind;
 use orven_storage::tree::TreeRoot;
 mod codec;
+mod database;
+pub use database::{DatabaseMetadata, database_key, database_prefix};
 mod metadata;
 mod serialization;
 mod view;

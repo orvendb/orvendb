@@ -3,6 +3,7 @@ mod cancellation_cleanup;
 mod catalog;
 mod changes;
 mod checkpoint;
+mod database_catalog;
 pub use allocator_recovery::RecoveredState;
 pub use changes::CommittedChanges;
 mod checkpoint_store;
