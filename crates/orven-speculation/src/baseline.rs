@@ -18,6 +18,7 @@ pub struct BaselineObservation {
 pub struct BaselineSnapshot {
     pin: RootPin,
     snapshot: SnapshotReference,
+    identity: crate::BaselineIdentity,
     query: Arc<EvaluationQuery>,
     clock: ClockContext,
     limits: ScanLimits,
@@ -28,16 +29,31 @@ impl BaselineSnapshot {
         registry: &RootRegistry,
         snapshot: &SnapshotReference,
         query: Arc<EvaluationQuery>,
+        semantics: crate::SemanticScope,
         clock: ClockContext,
         limits: ScanLimits,
         cancellation: &orven_core::cancellation::CancellationToken,
     ) -> Result<Self, ReferenceError> {
         limits.validate()?;
+        semantics.validate()?;
         let pin = registry
             .pin_snapshot(snapshot, cancellation)
             .map_err(ExecutionError::from)?;
+        let identity = crate::BaselineIdentity {
+            snapshot: snapshot.clone(),
+            branch: pin
+                .reference()
+                .branch()
+                .ok_or(ReferenceError::Scope)?
+                .clone(),
+            root: pin.root().clone(),
+            operation: query.normalized_operation()?,
+            semantics,
+            clock,
+        };
         Ok(Self {
             pin,
+            identity,
             snapshot: snapshot.clone(),
             query,
             clock,
@@ -47,6 +63,9 @@ impl BaselineSnapshot {
     }
     pub fn root(&self) -> &TreeRoot {
         self.pin.root()
+    }
+    pub fn identity(&self) -> &crate::BaselineIdentity {
+        &self.identity
     }
     pub fn snapshot(&self) -> &SnapshotReference {
         &self.snapshot

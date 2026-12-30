@@ -38,6 +38,9 @@ pub struct Filter {
     stack: usize,
 }
 impl Filter {
+    pub(crate) fn operations(&self) -> &[FilterOp] {
+        &self.ops
+    }
     pub fn new(ops: Vec<FilterOp>) -> Result<Self, ReferenceError> {
         if ops.is_empty() || ops.len() > 1024 {
             return Err(ReferenceError::Predicate);

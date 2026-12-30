@@ -1,5 +1,7 @@
 mod aggregate;
 mod baseline;
+mod identity;
+pub use identity::{BaselineIdentity, SemanticScope};
 mod query;
 pub use baseline::{BaselineObservation, BaselineSnapshot};
 pub use query::{AggregateValue, EvaluationQuery};
