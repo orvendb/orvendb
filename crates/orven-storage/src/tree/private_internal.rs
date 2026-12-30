@@ -40,6 +40,39 @@ impl InternalSplit {
 }
 
 impl PrivateInternal {
+    pub fn merge(&self, bridge: &[u8], right: &Self) -> Result<Self, TreeError> {
+        Self::from_separators(
+            self.height,
+            self.first_child,
+            &self.combined(bridge, right)?,
+            self.page_size,
+        )
+    }
+
+    pub fn merge_siblings(
+        &mut self,
+        old_left: PageId,
+        old_right: PageId,
+        merged: PageId,
+    ) -> Result<(), TreeError> {
+        let index = self.sibling_index(old_left, old_right)?;
+        let mut separators = self.borrowed_separators(0)?;
+        separators.remove(index);
+        let first_child = if index == 0 {
+            merged
+        } else {
+            separators
+                .get_mut(index - 1)
+                .ok_or(TreeError::EntryIndex)?
+                .right_child = merged;
+            self.first_child
+        };
+        let replacement =
+            Self::from_separators(self.height, first_child, &separators, self.page_size)?;
+        *self = replacement;
+        Ok(())
+    }
+
     fn combined<'a>(
         &'a self,
         bridge: &'a [u8],

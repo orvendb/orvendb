@@ -112,6 +112,10 @@ fn entry_weight(
 }
 
 impl PrivateLeaf {
+    pub fn merge(&self, right: &Self) -> Result<Self, TreeError> {
+        Self::from_entries(&self.combined(right)?, self.page_size)
+    }
+
     fn combined<'a>(&'a self, right: &'a Self) -> Result<Vec<LeafEntry<'a>>, TreeError> {
         if self.page_size != right.page_size {
             return Err(TreeError::GeometryMismatch);
