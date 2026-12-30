@@ -14,6 +14,7 @@ mod main_branch;
 mod metadata;
 mod name;
 mod parent;
+mod pins;
 mod registry;
 mod rename;
 mod resolution;
@@ -32,6 +33,7 @@ pub use metadata::{BranchHead, BranchKind, BranchLineage, BranchMetadata, Branch
 pub use name::{MAX_BRANCH_NAME_BYTES, validate_branch_name};
 pub use orven_catalog::{CatalogError, CatalogRoots, RootKey, RootKind};
 pub use parent::ParentInspection;
+pub use pins::{RootPin, RootPinKind, RootReference};
 pub use registry::{PreparedCatalog, RootRegistry};
 pub use resolution::ResolvedBranch;
 pub use snapshot::CatalogSnapshot;

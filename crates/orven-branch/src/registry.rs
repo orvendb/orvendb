@@ -47,6 +47,9 @@ impl PreparedCatalog {
     }
 }
 pub(crate) struct RegistryState {
+    pub(crate) pins: HashMap<u64, super::RootReference>,
+    pub(crate) next_pin: u64,
+    pub(crate) fail_closed: bool,
     pub(crate) root: TreeRoot,
     pub(crate) entries: HashMap<[u8; 16], BranchCatalogEntry>,
     pub(crate) epoch: u64,
@@ -62,6 +65,9 @@ impl RootRegistry {
     ) -> Result<Self, BranchError> {
         Ok(Self {
             state: Arc::new(Mutex::new(RegistryState {
+                pins: HashMap::new(),
+                next_pin: 0,
+                fail_closed: false,
                 root: catalog.root().clone(),
                 entries: entries(catalog, cancel)?,
                 epoch: 1,
@@ -69,7 +75,14 @@ impl RootRegistry {
         })
     }
     pub(crate) fn lock(&self) -> Result<MutexGuard<'_, RegistryState>, BranchError> {
-        self.state.lock().map_err(|_| BranchError::RegistryPoisoned)
+        let state = self
+            .state
+            .lock()
+            .map_err(|_| BranchError::RegistryPoisoned)?;
+        if state.fail_closed {
+            return Err(BranchError::RegistryPoisoned);
+        }
+        Ok(state)
     }
     pub fn root(&self) -> Result<TreeRoot, BranchError> {
         Ok(self.lock()?.root.clone())
