@@ -5,8 +5,8 @@ use std::{
 };
 
 use crate::{
-    Backpressure, BoundedQueue, ExecutionError, ScopeLimits, WorkContext, WorkDescriptor,
-    WorkHandle,
+    Backpressure, BoundedQueue, ExecutionError, ScopeLimits, WorkClass, WorkContext,
+    WorkDescriptor, WorkHandle,
     completion::Completion,
     governor::{BranchWorkKey, Governor},
     task::{Task, TypedTask},
@@ -14,6 +14,8 @@ use crate::{
 
 #[derive(Clone, Copy, Debug)]
 pub struct PoolConfig {
+    pub production_burst: usize,
+    pub production_reserve_percent: u8,
     pub database_limits: ScopeLimits,
     pub branch_limits: ScopeLimits,
     pub workers: usize,
@@ -25,6 +27,8 @@ impl Default for PoolConfig {
     fn default() -> Self {
         let workers = thread::available_parallelism().map_or(1, |count| count.get().min(32));
         Self {
+            production_burst: 3,
+            production_reserve_percent: 12,
             database_limits: ScopeLimits {
                 maximum_queued: 256,
                 maximum_running: workers.div_ceil(2),
@@ -46,6 +50,7 @@ struct Job {
     task: Box<dyn Task>,
 }
 struct State {
+    production_streak: usize,
     governor: Governor,
     reserved_memory: u64,
     reserved_units: u64,
@@ -70,6 +75,12 @@ impl CpuPool {
     pub fn new(config: PoolConfig) -> Result<Self, ExecutionError> {
         config.branch_limits.validate()?;
         config.database_limits.validate()?;
+        if config.production_burst == 0
+            || config.production_burst > 1024
+            || config.production_reserve_percent > 50
+        {
+            return Err(ExecutionError::InvalidLimits);
+        }
         if config.workers == 0
             || config.workers > 256
             || config.maximum_memory_bytes == 0
@@ -80,6 +91,7 @@ impl CpuPool {
         }
         let shared = Arc::new(Shared {
             state: Mutex::new(State {
+                production_streak: 0,
                 governor: Governor::default(),
                 reserved_memory: 0,
                 reserved_units: 0,
@@ -148,6 +160,20 @@ impl CpuExecutor {
         if state.queue.len() >= state.queue.capacity() {
             return Err(ExecutionError::Backpressure(Backpressure::GlobalQueue));
         }
+        if descriptor.class() == WorkClass::Speculative {
+            let reserve =
+                state.queue.capacity() * usize::from(state.config.production_reserve_percent) / 100;
+            let speculative = state
+                .queue
+                .iter()
+                .filter(|job| job.descriptor.class() == WorkClass::Speculative)
+                .count();
+            if speculative >= state.queue.capacity() - reserve {
+                return Err(ExecutionError::Backpressure(
+                    Backpressure::ProductionReserve,
+                ));
+            }
+        }
         let (completion, handle) = Completion::pair();
         let key = BranchWorkKey::new(&descriptor)?;
         let limits = state.config.branch_limits;
@@ -183,13 +209,38 @@ fn worker_loop(shared: Arc<Shared>) {
             }
         };
         let job = loop {
-            let position = state.queue.iter().position(|job| {
-                state.governor.can_run(
+            let mut production = None;
+            let mut speculative = None;
+            for (position, job) in state.queue.iter().enumerate() {
+                if state.governor.can_run(
                     &job.key,
                     state.config.branch_limits,
                     state.config.database_limits,
-                )
-            });
+                ) {
+                    match job.descriptor.class() {
+                        WorkClass::Production if production.is_none() => {
+                            production = Some(position)
+                        }
+                        WorkClass::Speculative if speculative.is_none() => {
+                            speculative = Some(position)
+                        }
+                        _ => (),
+                    }
+                }
+                if production.is_some() && speculative.is_some() {
+                    break;
+                }
+            }
+            let position = match (production, speculative) {
+                (Some(production), Some(speculative)) => Some(
+                    if state.production_streak >= state.config.production_burst {
+                        speculative
+                    } else {
+                        production
+                    },
+                ),
+                (production, speculative) => production.or(speculative),
+            };
             if let Some(position) = position
                 && let Some(job) = state.queue.remove(position)
             {
@@ -202,6 +253,14 @@ fn worker_loop(shared: Arc<Shared>) {
                     return;
                 }
                 state.active += 1;
+                state.production_streak = if job.descriptor.class() == WorkClass::Production {
+                    state
+                        .production_streak
+                        .saturating_add(1)
+                        .min(state.config.production_burst)
+                } else {
+                    0
+                };
                 break job;
             }
             if state.closing && state.queue.is_empty() {

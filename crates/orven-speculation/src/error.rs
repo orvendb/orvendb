@@ -2,6 +2,7 @@ use std::{error::Error as StdError, fmt};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Backpressure {
+    ProductionReserve,
     DatabaseQueue,
     BranchQueue,
     GlobalQueue,
