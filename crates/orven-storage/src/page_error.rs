@@ -19,6 +19,7 @@ pub enum PageError {
     TruncatedPage,
     IdentityMismatch,
     InvalidPadding,
+    PayloadBounds,
 }
 
 impl PageError {
@@ -47,6 +48,7 @@ impl fmt::Display for PageError {
             Self::TruncatedPage => "page read ended before the complete page",
             Self::IdentityMismatch => "page slot or generation differs from the requested page",
             Self::InvalidPadding => "page padding is invalid",
+            Self::PayloadBounds => "page payload encoding exceeds its bounds",
         })
     }
 }
