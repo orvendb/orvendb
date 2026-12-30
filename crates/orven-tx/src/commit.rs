@@ -187,6 +187,9 @@ impl<I: JournalIo> Journal<I> {
             return Err(TransactionError::OutcomeAlreadyRecorded);
         }
         let mut reserved = prepared.reserve(cancel)?;
+        if history.pending_pages + reserved.allocations.len() > 65_536 {
+            return Err(TransactionError::Limit);
+        }
         let mut records = Vec::new();
         records.try_reserve_exact(
             reserved

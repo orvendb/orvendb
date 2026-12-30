@@ -10,6 +10,7 @@ use orven_storage::tree::TreeRoot;
 use super::{Journal, JournalBody, JournalError, JournalIo};
 
 pub(crate) struct JournalHistory {
+    pub(crate) pending_pages: usize,
     pub(crate) outcomes: HashMap<TransactionId, (BranchIdentity, crate::TransactionOutcome, u64)>,
     pub(crate) catalog: TreeRoot,
     pub(crate) last_commit: u64,
@@ -26,6 +27,7 @@ struct Pending {
 impl<I: JournalIo> Journal<I> {
     pub(crate) fn history(&mut self) -> Result<JournalHistory, JournalError> {
         let mut history = JournalHistory {
+            pending_pages: 0,
             outcomes: HashMap::new(),
             catalog: self.header.base_catalog().clone(),
             last_commit: self.header.base_commit_sequence(),
@@ -59,6 +61,11 @@ impl<I: JournalIo> Journal<I> {
                     );
                 }
                 JournalBody::Allocations { pages } => {
+                    history.pending_pages = history
+                        .pending_pages
+                        .checked_add(pages.len())
+                        .filter(|count| *count <= 65_536)
+                        .ok_or(JournalError::Limit)?;
                     let tx = pending
                         .get_mut(&record.transaction)
                         .ok_or(JournalError::Corruption)?;
@@ -107,6 +114,10 @@ impl<I: JournalIo> Journal<I> {
                         .remove(&record.transaction)
                         .ok_or(JournalError::Corruption)?;
                     let (roots, catalog, head) = tx.roots.ok_or(JournalError::Corruption)?;
+                    history.pending_pages = history
+                        .pending_pages
+                        .checked_sub(tx.pages.len())
+                        .ok_or(JournalError::Corruption)?;
                     if tx.branch != record.branch
                         || tx.sequence != *begin_sequence
                         || roots != *roots_sequence
@@ -138,6 +149,10 @@ impl<I: JournalIo> Journal<I> {
                 JournalBody::Abort { begin_sequence } => {
                     let tx = pending
                         .remove(&record.transaction)
+                        .ok_or(JournalError::Corruption)?;
+                    history.pending_pages = history
+                        .pending_pages
+                        .checked_sub(tx.pages.len())
                         .ok_or(JournalError::Corruption)?;
                     if tx.branch != record.branch || tx.sequence != *begin_sequence {
                         return Err(JournalError::Corruption);

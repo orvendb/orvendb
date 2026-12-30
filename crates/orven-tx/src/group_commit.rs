@@ -212,6 +212,9 @@ impl<I: JournalIo> Journal<I> {
             });
         }
         let mut records = Vec::new();
+        if history.pending_pages + allocations.len() > 65_536 {
+            return Err(TransactionError::Limit);
+        }
         let mut markers = Vec::new();
         markers.try_reserve_exact(entries.len())?;
         let mut sequences = Vec::new();

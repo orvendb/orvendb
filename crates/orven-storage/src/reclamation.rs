@@ -84,6 +84,9 @@ impl AllocationBarrier<'_, '_> {
         cancel: &CancellationToken,
     ) -> Result<bool, orven_core::Error> {
         cancel.check()?;
+        if page.generation > self.watermark.last_generation() {
+            return Err(SegmentError::InvalidAllocatorState.into());
+        }
         let observed = self.inspect_slot(page.slot, cancel)?;
         if observed.is_some_and(|id| id != page) {
             return Ok(false);

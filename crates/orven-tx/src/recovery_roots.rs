@@ -129,6 +129,7 @@ impl<R: PageReader> PageReader for CensusPages<'_, R> {
 }
 
 pub(crate) struct RootCensus {
+    pub(crate) registry: RootRegistry,
     pub(crate) pages: Vec<PageId>,
     pub(crate) reads: u64,
 }
@@ -190,6 +191,7 @@ pub(crate) fn census(
         enqueue(1, root)?;
     }
     let mut position = 0;
+    let mut current_registry = None;
     while position < pending.len() {
         cancel.check()?;
         let (role, root) = pending
@@ -211,6 +213,9 @@ pub(crate) fn census(
             }
             let catalog = BranchCatalog::open(&reader, &root, cancel)?;
             let registry = RootRegistry::new(&catalog, cancel)?;
+            if root.same_version(context) {
+                current_registry = Some(registry.clone());
+            }
             let mut cursor = None;
             loop {
                 let page = catalog.list(root.database(), 1024, cursor.as_ref(), cancel)?;
@@ -279,7 +284,11 @@ pub(crate) fn census(
     pages.try_reserve_exact(map.len())?;
     pages.extend(map.into_values());
     pages.sort_unstable_by_key(|page| page.slot);
-    Ok(RootCensus { pages, reads })
+    Ok(RootCensus {
+        pages,
+        reads,
+        registry: current_registry.ok_or(crate::journal::JournalError::Corruption)?,
+    })
 }
 
 impl ReplayPlan {
@@ -298,15 +307,6 @@ impl ReplayPlan {
             limits,
             cancel,
         )?;
-        let source = AllocatorTreePages::new(allocator, self.catalog.database().clone());
-        let reader = TreeReader::new(
-            &source,
-            self.catalog.store_id().clone(),
-            self.catalog.database().clone(),
-            self.catalog.page_size(),
-        );
-        let catalog = BranchCatalog::open(&reader, &self.catalog, cancel)?;
-        let registry = RootRegistry::new(&catalog, cancel)?;
         if allocator.snapshot().map_err(Error::from)? != watermark {
             return Err(TransactionError::StaleHead);
         }
@@ -321,7 +321,7 @@ impl ReplayPlan {
         Ok(ValidatedRecovery {
             reusable,
             plan: self,
-            registry,
+            registry: marked.registry,
             pages: marked.pages,
             reads: marked.reads,
             watermark,

@@ -129,10 +129,17 @@ impl<I: JournalIo> ReachabilityMark<'_, '_, I> {
             return Err(TransactionError::Limit);
         }
         let history = self.journal.history()?;
-        let mut candidates = Vec::new();
         let durable = self.journal.durable_offset();
         let marked = &self.pages;
+        let mut reusable = self.allocator.reusable_pages().map_err(Error::from)?;
+        let barrier = &self.allocation_barrier;
+        let allocator = self.allocator;
+        let metrics = self.journal.metrics();
+        let page_bytes = self.epoch.root().page_size().bytes();
+        let mut reclaimed = 0;
+        let mut written = 0u64;
         self.journal.inspect(|record| {
+            cancel.check().map_err(JournalError::from)?;
             if history
                 .outcomes
                 .get(&record.transaction)
@@ -142,40 +149,41 @@ impl<I: JournalIo> ReachabilityMark<'_, '_, I> {
                 && let crate::journal::JournalBody::Allocations { pages } = &record.body
             {
                 for page in pages {
-                    if candidates.len() < maximum_pages
-                        && marked
-                            .binary_search_by_key(&page.slot, |id| id.slot)
-                            .is_err()
+                    if reclaimed >= maximum_pages {
+                        break;
+                    }
+                    if marked
+                        .binary_search_by_key(&page.slot, |id| id.slot)
+                        .is_ok()
                     {
-                        candidates.try_reserve(1)?;
-                        candidates.push((record.transaction.clone(), *page));
+                        continue;
+                    }
+                    let position = match reusable.binary_search_by_key(&page.slot, |id| id.slot) {
+                        Ok(_) => continue,
+                        Err(position) => position,
+                    };
+                    let required = allocator
+                        .retirement_write_bytes()
+                        .map_err(Error::from)
+                        .map_err(JournalError::from)?;
+                    if written.saturating_add(required) > budget.maximum_write_bytes {
+                        break;
+                    }
+                    reusable.try_reserve(1)?;
+                    if barrier
+                        .retire_private(&record.transaction, *page, cancel)
+                        .map_err(JournalError::from)?
+                    {
+                        reusable.insert(position, *page);
+                        metrics.reclaimed(page_bytes);
+                        reclaimed += 1;
+                        written += required;
                     }
                 }
             }
             Ok(())
         })?;
-        let mut reclaimed = 0;
-        let mut written = 0u64;
-        for (transaction, page) in candidates {
-            self.verify(cancel)?;
-            let required = self
-                .allocator
-                .retirement_write_bytes()
-                .map_err(Error::from)?;
-            if written.saturating_add(required) > budget.maximum_write_bytes {
-                break;
-            }
-            if self
-                .allocation_barrier
-                .retire_private(&transaction, page, cancel)?
-            {
-                self.journal
-                    .metrics
-                    .reclaimed(self.epoch.root().page_size().bytes());
-                reclaimed += 1;
-                written += required;
-            }
-        }
+        self.verify(cancel)?;
         Ok(reclaimed)
     }
     pub fn pages(&self) -> &[PageId] {
@@ -281,6 +289,11 @@ impl<I: JournalIo> Journal<I> {
         }
         let allocation_barrier = allocator.allocation_barrier().map_err(Error::from)?;
         let watermark = allocation_barrier.watermark();
+        if plan.allocations.iter().any(|page| {
+            page.slot >= watermark.next_slot() || page.generation > watermark.last_generation()
+        }) {
+            return Err(JournalError::Corruption.into());
+        }
         let mut catalogs = plan.retained;
         let mut data = Vec::new();
         for reference in epoch.references() {
