@@ -40,5 +40,32 @@ pub(crate) fn snapshot_references<R: PageReader + ?Sized>(
             snapshot: Some(snapshot.reference().clone()),
         });
     }
+    let mut cursor = None;
+    loop {
+        let page = catalog.list(catalog.root().database(), 1024, cursor.as_ref(), cancel)?;
+        for entry in page.entries() {
+            if !entry.metadata().state().is_readable() {
+                continue;
+            }
+            if let Some(base) = entry.metadata().lineage().base() {
+                let snapshot = catalog
+                    .read_snapshot(base, cancel)?
+                    .ok_or(BranchError::MissingSnapshot)?;
+                snapshot.check_base(entry.metadata())?;
+                references.try_reserve(1)?;
+                references.push(RootReference {
+                    kind: RootPinKind::DescendantBase,
+                    root: snapshot.root().clone(),
+                    catalog: catalog.root().clone(),
+                    branch: Some(entry.metadata().identity().clone()),
+                    snapshot: Some(base.clone()),
+                });
+            }
+        }
+        cursor = page.next_cursor().cloned();
+        if cursor.is_none() {
+            break;
+        }
+    }
     Ok(references)
 }
