@@ -324,6 +324,7 @@ fn segment_length(file: &PrivateFile, layout: SegmentLayout) -> Result<u64, Segm
 }
 
 pub enum SegmentError {
+    InvalidInspectionOptions,
     FlushFailed {
         segment: SegmentId,
         source: Box<SegmentError>,
@@ -349,6 +350,7 @@ pub enum SegmentError {
 impl SegmentError {
     pub fn kind(&self) -> ErrorKind {
         match self {
+            Self::InvalidInspectionOptions => ErrorKind::InvalidInput,
             Self::FlushFailed { source, .. } => source.kind(),
             Self::AllocationFailed => ErrorKind::Conflict,
             Self::AllocationPageMismatch => ErrorKind::InvalidInput,
@@ -378,6 +380,7 @@ impl SegmentError {
 impl fmt::Display for SegmentError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter.write_str(match self {
+            Self::InvalidInspectionOptions => "storage inspection limits are invalid",
             Self::FlushFailed { .. } => "segment file flush failed",
             Self::AllocationFailed => "private allocation failed during IO and must be aborted",
             Self::AllocationPageMismatch => {

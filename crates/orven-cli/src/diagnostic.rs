@@ -8,6 +8,7 @@ use crate::license::InventoryError;
 
 #[derive(Debug)]
 pub enum CliError {
+    Storage(orven_core::Error),
     Configuration(ConfigError),
     LicenseInventory(InventoryError),
     Output,
@@ -16,6 +17,7 @@ pub enum CliError {
 impl CliError {
     pub const fn kind(&self) -> ErrorKind {
         match self {
+            Self::Storage(error) => error.kind(),
             Self::Output => ErrorKind::Io,
             Self::Configuration(error) => error.kind(),
             Self::LicenseInventory(_) => ErrorKind::Io,
@@ -26,6 +28,7 @@ impl CliError {
 impl fmt::Display for CliError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            Self::Storage(_) => formatter.write_str("storage inspection failed"),
             Self::Configuration(error) => error.fmt(formatter),
             Self::LicenseInventory(error) => error.fmt(formatter),
             Self::Output => formatter.write_str("could not write command output"),
@@ -36,6 +39,7 @@ impl fmt::Display for CliError {
 impl StdError for CliError {
     fn source(&self) -> Option<&(dyn StdError + 'static)> {
         match self {
+            Self::Storage(error) => Some(error),
             Self::Configuration(error) => Some(error),
             Self::LicenseInventory(error) => Some(error),
             Self::Output => None,
@@ -52,5 +56,11 @@ impl From<ConfigError> for CliError {
 impl From<InventoryError> for CliError {
     fn from(error: InventoryError) -> Self {
         Self::LicenseInventory(error)
+    }
+}
+
+impl From<orven_core::Error> for CliError {
+    fn from(error: orven_core::Error) -> Self {
+        Self::Storage(error)
     }
 }

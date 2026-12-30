@@ -314,3 +314,17 @@ fn read_field<const N: usize>(input: &mut &[u8]) -> Result<[u8; N], SegmentError
         .map_err(|_| SegmentError::InvalidAllocatorState)?;
     Ok(bytes)
 }
+
+pub(crate) fn inspect_watermark(
+    storage: &crate::ReadOnlyStorage,
+    layout: SegmentLayout,
+) -> Result<Option<(u64, u64)>, SegmentError> {
+    match storage.root().open_file(ALLOCATION_STATE_FILE) {
+        Ok(mut file) => {
+            let state = read_state(&mut file, storage.manifest(), layout)?;
+            Ok(Some((state.next_slot, state.last_generation.get())))
+        }
+        Err(private_fs::Error::Io(error)) if error.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(DirectoryError::Filesystem(error).into()),
+    }
+}

@@ -42,6 +42,7 @@ impl fmt::Debug for NewDataDirectory {
 }
 
 pub enum DirectoryError {
+    MissingWriterLock,
     InvalidLocation,
     AlreadyExists,
     Parent(private_fs::Error),
@@ -61,6 +62,7 @@ pub enum DirectoryError {
 impl DirectoryError {
     pub fn kind(&self) -> ErrorKind {
         match self {
+            Self::MissingWriterLock => ErrorKind::Corruption,
             Self::InvalidLocation => ErrorKind::InvalidInput,
             Self::AlreadyExists | Self::WriterBusy => ErrorKind::Conflict,
             Self::NotEmpty => ErrorKind::Conflict,
@@ -109,6 +111,7 @@ fn filesystem_error_kind(error: &private_fs::Error) -> ErrorKind {
 impl fmt::Display for DirectoryError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter.write_str(match self {
+            Self::MissingWriterLock=>"writer lock control file is missing; read-only inspection cannot establish a stable view",
             Self::InvalidLocation => "invalid storage directory location",
             Self::AlreadyExists => {
                 "storage directory already exists; existing directories are not adopted"
