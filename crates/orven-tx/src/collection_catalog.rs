@@ -7,6 +7,43 @@ use orven_core::{cancellation::CancellationToken, identifier::CollectionId, page
 use orven_storage::tree::{LocalTreeRoot, TreeRoot};
 
 impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
+    pub fn retire_collection(
+        mut self,
+        id: &CollectionId,
+        cancel: &CancellationToken,
+    ) -> Result<(Self, CollectionMetadata), TransactionError> {
+        let record = self
+            .collection(orven_catalog::CollectionSelector::Id(id), cancel)?
+            .ok_or(CatalogError::Missing)?;
+        let data_key = record.data_root_key()?;
+        if self
+            .write_set()
+            .iter()
+            .any(|entry| entry.root_key() == &data_key)
+        {
+            return Err(CatalogError::Duplicate.into());
+        }
+        let retired = record.retired(catalog_revision()?)?;
+        let tree = collection_metadata_root()?;
+        self.stage(
+            &tree,
+            &collection_metadata_key(id),
+            Some(&retired.encode()?),
+            cancel,
+        )?;
+        self.stage(&tree, &collection_name_key(record.name()), None, cancel)?;
+        let bytes = size_of::<orven_catalog::RootKey>() + data_key.name().len();
+        if self.root_removals.len() >= 1024
+            || self.tracked_bytes().saturating_add(bytes) > self.limits().maximum_bytes()
+        {
+            return Err(TransactionError::Limit);
+        }
+        self.root_removals.try_reserve_exact(1)?;
+        self.root_removals.push(data_key.clone());
+        self.write_bytes += bytes;
+        self.roots.remove(&data_key).ok_or(CatalogError::Encoding)?;
+        Ok((self, retired))
+    }
     pub fn rename_collection(
         mut self,
         id: &CollectionId,

@@ -96,6 +96,24 @@ impl CollectionMetadata {
             .ok_or(CatalogError::Limit)?;
         Ok(renamed)
     }
+    pub fn retired(&self, revision: Revision) -> Result<Self, CatalogError> {
+        if self.retired {
+            return Err(CatalogError::Missing);
+        }
+        if self.revision == revision {
+            return Err(CatalogError::Duplicate);
+        }
+        let mut retired = self.clone();
+        retired.retired = true;
+        retired.revision = revision;
+        retired.version = self
+            .version
+            .get()
+            .checked_add(1)
+            .and_then(NonZeroU64::new)
+            .ok_or(CatalogError::Limit)?;
+        Ok(retired)
+    }
     pub fn encode(&self) -> Result<Vec<u8>, CatalogError> {
         let mut out = Encoder::new(b"ORCL");
         for text in [

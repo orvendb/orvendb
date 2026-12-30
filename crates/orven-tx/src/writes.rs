@@ -104,6 +104,9 @@ impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
         if self.access != TransactionAccess::ReadWrite {
             return Err(TransactionError::ReadOnly);
         }
+        if self.root_removals.contains(root) {
+            return Err(orven_catalog::CatalogError::Missing.into());
+        }
         check_key(key)?;
         if let Some(bytes) = after {
             PrivateLeaf::new(self.pin.root().page_size()).insert(key, LeafValue::Inline(bytes))?;
