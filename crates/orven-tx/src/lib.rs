@@ -3,9 +3,11 @@ mod error;
 mod identity;
 mod reads;
 mod transaction;
+mod writes;
 
 pub use coordinator::TransactionCoordinator;
 pub use error::TransactionError;
 pub use identity::TransactionIdentity;
 pub use reads::{KeyRevision, ReadObservation, TransactionRead};
 pub use transaction::{Transaction, TransactionAccess, TransactionLimits};
+pub use writes::WriteEntry;

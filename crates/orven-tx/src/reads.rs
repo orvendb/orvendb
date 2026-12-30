@@ -86,7 +86,8 @@ impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
             && (self.reads.len() >= self.limits.maximum_keys
                 || self
                     .read_bytes
-                    .checked_add(charge)
+                    .checked_add(self.write_bytes)
+                    .and_then(|bytes| bytes.checked_add(charge))
                     .is_none_or(|bytes| bytes > self.limits.maximum_bytes))
         {
             return Err(TransactionError::Limit);

@@ -49,6 +49,8 @@ impl Default for TransactionLimits {
 }
 
 pub struct Transaction<'reader, 'source, R: PageReader + ?Sized> {
+    pub(crate) writes: Vec<crate::WriteEntry>,
+    pub(crate) write_bytes: usize,
     pub(crate) reads: Vec<crate::ReadObservation>,
     pub(crate) read_bytes: usize,
     pub(crate) reader: &'reader TreeReader<'source, R>,

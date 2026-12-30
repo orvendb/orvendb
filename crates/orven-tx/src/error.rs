@@ -3,6 +3,7 @@ use std::{collections::TryReserveError, error::Error as StdError, fmt};
 use orven_core::{Error, ErrorKind};
 
 pub enum TransactionError {
+    ReadOnly,
     InvalidKey,
     Limit,
     Poisoned,
@@ -17,6 +18,7 @@ pub enum TransactionError {
 impl TransactionError {
     pub fn kind(&self) -> ErrorKind {
         match self {
+            Self::ReadOnly => ErrorKind::PermissionDenied,
             Self::InvalidKey => ErrorKind::InvalidInput,
             Self::Limit | Self::Allocation(_) => ErrorKind::ResourceExhausted,
             Self::Poisoned | Self::StaleHead => ErrorKind::Conflict,
@@ -29,6 +31,7 @@ impl TransactionError {
 
     pub fn code(&self) -> &'static str {
         match self {
+            Self::ReadOnly => "transaction_read_only",
             Self::InvalidKey => "transaction_key",
             Self::Limit => "transaction_limit",
             Self::Poisoned => "transaction_coordinator_poisoned",
