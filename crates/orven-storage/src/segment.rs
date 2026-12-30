@@ -3,17 +3,43 @@ use std::fmt;
 use std::io;
 
 use orven_core::{Error, ErrorKind};
-use private_fs::PrivateFile;
+use private_fs::{FileAccess, OpenOptions, PrivateDir, PrivateFile};
 
-use crate::{DirectoryError, MAX_PAGE_SLOT, PageSizeCandidate, WritableStorage};
+use crate::{
+    DirectoryError, MANIFEST_FILE, MAX_PAGE_SLOT, OWNERSHIP_MARKER, PageSizeCandidate,
+    ReadOnlyStorage, WRITER_LOCK_FILE, WritableStorage,
+};
 
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub struct SegmentId(pub u32);
 
 impl SegmentId {
+    pub fn parse_file_name(name: &str) -> Result<Self, SegmentError> {
+        let hex = name
+            .strip_prefix("segment-")
+            .and_then(|name| name.strip_suffix(".orv"))
+            .ok_or(SegmentError::InvalidName)?;
+        if hex.len() != 8
+            || !hex
+                .bytes()
+                .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+        {
+            return Err(SegmentError::InvalidName);
+        }
+        Ok(Self(
+            u32::from_str_radix(hex, 16).map_err(|_| SegmentError::InvalidName)?,
+        ))
+    }
+
     pub fn file_name(self) -> String {
         format!("segment-{:08x}.orv", self.0)
     }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct SegmentInfo {
+    pub id: SegmentId,
+    pub length_bytes: u64,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -93,18 +119,62 @@ impl SegmentFile<'_> {
     }
     pub fn length_bytes(&self) -> Result<u64, SegmentError> {
         self.owner.verify()?;
-        self.file.verify().map_err(DirectoryError::Filesystem)?;
-        let length = crate::file_io::duplicate_file(&self.file)?
-            .metadata()?
-            .len();
-        if length != self.layout.segment_bytes() {
-            return Err(SegmentError::InvalidLength);
-        }
-        Ok(length)
+        segment_length(&self.file, self.layout)
     }
 }
 
 impl WritableStorage {
+    pub fn discover_segments(
+        &self,
+        layout: SegmentLayout,
+    ) -> Result<Vec<SegmentInfo>, SegmentError> {
+        self.verify()?;
+        layout.check(self, SegmentId(0))?;
+        let result = discover(self.root(), layout)?;
+        self.verify()?;
+        Ok(result)
+    }
+
+    pub fn open_segment(
+        &mut self,
+        layout: SegmentLayout,
+        id: SegmentId,
+    ) -> Result<SegmentFile<'_>, SegmentError> {
+        let file = self.open_segment_file(layout, id, false)?;
+        Ok(SegmentFile {
+            file,
+            owner: self,
+            id,
+            layout,
+        })
+    }
+
+    pub(crate) fn open_segment_file(
+        &self,
+        layout: SegmentLayout,
+        id: SegmentId,
+        writable: bool,
+    ) -> Result<PrivateFile, SegmentError> {
+        self.verify()?;
+        layout.check(self, id)?;
+        let file = self
+            .root()
+            .open_file_with(
+                id.file_name(),
+                OpenOptions {
+                    access: if writable {
+                        FileAccess::ReadWrite
+                    } else {
+                        FileAccess::Read
+                    },
+                    ..OpenOptions::default()
+                },
+            )
+            .map_err(DirectoryError::Filesystem)?;
+        segment_length(&file, layout)?;
+        Ok(file)
+    }
+
     pub fn create_segment(
         &mut self,
         layout: SegmentLayout,
@@ -137,7 +207,62 @@ impl WritableStorage {
     }
 }
 
+impl ReadOnlyStorage {
+    pub fn discover_segments(
+        &self,
+        layout: SegmentLayout,
+    ) -> Result<Vec<SegmentInfo>, SegmentError> {
+        if u64::from(self.manifest().page_size_bytes()) != layout.page_size.bytes() {
+            return Err(SegmentError::InvalidLayout);
+        }
+        self.open_file(OWNERSHIP_MARKER)?;
+        let result = discover(self.root(), layout)?;
+        self.open_file(OWNERSHIP_MARKER)?;
+        Ok(result)
+    }
+}
+
+fn discover(root: &PrivateDir, layout: SegmentLayout) -> Result<Vec<SegmentInfo>, SegmentError> {
+    let mut segments = Vec::new();
+    for entry in root.entries().map_err(DirectoryError::Filesystem)? {
+        let name = entry.to_str().ok_or(SegmentError::InvalidName)?;
+        if matches!(name, OWNERSHIP_MARKER | WRITER_LOCK_FILE | MANIFEST_FILE) {
+            continue;
+        }
+        let id = SegmentId::parse_file_name(name)?;
+        if id.0 >= layout.maximum_segments
+            || segments.len() as u64 >= u64::from(layout.maximum_segments)
+        {
+            return Err(SegmentError::Capacity);
+        }
+        let file = root.open_file(name).map_err(DirectoryError::Filesystem)?;
+        let length_bytes = segment_length(&file, layout)?;
+        segments
+            .try_reserve(1)
+            .map_err(|error| io::Error::new(io::ErrorKind::OutOfMemory, error))?;
+        segments.push(SegmentInfo { id, length_bytes });
+    }
+    segments.sort_unstable_by_key(|segment| segment.id);
+    for (expected, segment) in segments.iter().enumerate() {
+        if u64::from(segment.id.0) != expected as u64 {
+            return Err(SegmentError::InvalidSequence);
+        }
+    }
+    Ok(segments)
+}
+
+fn segment_length(file: &PrivateFile, layout: SegmentLayout) -> Result<u64, SegmentError> {
+    file.verify().map_err(DirectoryError::Filesystem)?;
+    let length = crate::file_io::duplicate_file(file)?.metadata()?.len();
+    if length != layout.segment_bytes() {
+        return Err(SegmentError::InvalidLength);
+    }
+    Ok(length)
+}
+
 pub enum SegmentError {
+    InvalidName,
+    InvalidSequence,
     InvalidLayout,
     Capacity,
     InvalidLength,
@@ -150,11 +275,15 @@ impl SegmentError {
         match self {
             Self::InvalidLayout => ErrorKind::InvalidInput,
             Self::Capacity => ErrorKind::ResourceExhausted,
-            Self::InvalidLength => ErrorKind::Corruption,
+            Self::InvalidLength | Self::InvalidName | Self::InvalidSequence => {
+                ErrorKind::Corruption
+            }
             Self::Directory(error) => error.kind(),
             Self::Io(error) => match error.kind() {
                 io::ErrorKind::PermissionDenied => ErrorKind::PermissionDenied,
-                io::ErrorKind::StorageFull => ErrorKind::ResourceExhausted,
+                io::ErrorKind::StorageFull | io::ErrorKind::OutOfMemory => {
+                    ErrorKind::ResourceExhausted
+                }
                 _ => ErrorKind::Io,
             },
         }
@@ -164,6 +293,8 @@ impl SegmentError {
 impl fmt::Display for SegmentError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter.write_str(match self {
+            Self::InvalidName => "storage directory contains an unexpected segment name",
+            Self::InvalidSequence => "storage segment sequence has a gap",
             Self::InvalidLayout => "segment layout is invalid or differs from the store",
             Self::Capacity => "segment or page capacity is exhausted",
             Self::InvalidLength => "segment byte length is invalid",

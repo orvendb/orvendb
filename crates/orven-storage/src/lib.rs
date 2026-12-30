@@ -31,6 +31,6 @@ pub use page_header::{PAGE_HEADER_BYTES, PageHeader, PageType};
 pub use page_id::{MAX_PAGE_SLOT, PAGE_ID_BYTES, decode_page_id, encode_page_id};
 pub use page_offset::checked_page_range;
 pub use read_only::{ReadOnlyDataDirectory, ReadOnlyFile};
-pub use segment::{SegmentError, SegmentFile, SegmentId, SegmentLayout};
+pub use segment::{SegmentError, SegmentFile, SegmentId, SegmentInfo, SegmentLayout};
 pub use store::{ReadOnlyStorage, WritableStorage};
 pub use writer::{WRITER_LOCK_FILE, WriterGuard};

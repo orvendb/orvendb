@@ -24,6 +24,10 @@ pub struct WritableStorage {
 }
 
 impl ReadOnlyStorage {
+    pub(crate) fn root(&self) -> &PrivateDir {
+        self.directory.root()
+    }
+
     pub fn open(config: &StorageConfig) -> Result<Self, DirectoryError> {
         let directory = ReadOnlyDataDirectory::open(config)?;
         let manifest = read_manifest(

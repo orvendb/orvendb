@@ -17,6 +17,10 @@ pub struct ReadOnlyFile<'a> {
 }
 
 impl ReadOnlyDataDirectory {
+    pub(crate) fn root(&self) -> &private_fs::PrivateDir {
+        &self.directory.root
+    }
+
     pub fn open(config: &StorageConfig) -> Result<Self, DirectoryError> {
         Ok(Self {
             directory: OwnedDataDirectory::open(config)?,
