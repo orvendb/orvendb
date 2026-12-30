@@ -34,3 +34,5 @@ pub use read_only::{ReadOnlyDataDirectory, ReadOnlyFile};
 pub use segment::{SegmentError, SegmentFile, SegmentId, SegmentInfo, SegmentLayout};
 pub use store::{ReadOnlyStorage, WritableStorage};
 pub use writer::{WRITER_LOCK_FILE, WriterGuard};
+pub mod allocator;
+pub use allocator::{ALLOCATION_STATE_FILE, AppendAllocator};

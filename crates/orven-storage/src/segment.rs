@@ -226,7 +226,10 @@ fn discover(root: &PrivateDir, layout: SegmentLayout) -> Result<Vec<SegmentInfo>
     let mut segments = Vec::new();
     for entry in root.entries().map_err(DirectoryError::Filesystem)? {
         let name = entry.to_str().ok_or(SegmentError::InvalidName)?;
-        if matches!(name, OWNERSHIP_MARKER | WRITER_LOCK_FILE | MANIFEST_FILE) {
+        if matches!(
+            name,
+            OWNERSHIP_MARKER | WRITER_LOCK_FILE | MANIFEST_FILE | crate::ALLOCATION_STATE_FILE
+        ) {
             continue;
         }
         let id = SegmentId::parse_file_name(name)?;
@@ -261,6 +264,9 @@ fn segment_length(file: &PrivateFile, layout: SegmentLayout) -> Result<u64, Segm
 }
 
 pub enum SegmentError {
+    MissingAllocatorState,
+    InvalidAllocatorState,
+    AllocatorPoisoned,
     InvalidName,
     InvalidSequence,
     InvalidLayout,
@@ -273,6 +279,8 @@ pub enum SegmentError {
 impl SegmentError {
     pub fn kind(&self) -> ErrorKind {
         match self {
+            Self::MissingAllocatorState | Self::InvalidAllocatorState => ErrorKind::Corruption,
+            Self::AllocatorPoisoned => ErrorKind::Conflict,
             Self::InvalidLayout => ErrorKind::InvalidInput,
             Self::Capacity => ErrorKind::ResourceExhausted,
             Self::InvalidLength | Self::InvalidName | Self::InvalidSequence => {
@@ -293,6 +301,15 @@ impl SegmentError {
 impl fmt::Display for SegmentError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter.write_str(match self {
+            Self::MissingAllocatorState => {
+                "segment files exist without allocator state; adoption refused"
+            }
+            Self::InvalidAllocatorState => {
+                "allocator state is invalid or inconsistent with the store"
+            }
+            Self::AllocatorPoisoned => {
+                "allocator cannot continue after an uncertain operation; close and reopen the store"
+            }
             Self::InvalidName => "storage directory contains an unexpected segment name",
             Self::InvalidSequence => "storage segment sequence has a gap",
             Self::InvalidLayout => "segment layout is invalid or differs from the store",
