@@ -58,7 +58,7 @@ impl Drop for Admission {
 impl TransactionCoordinator {
     pub fn validate<'reader, 'source, R: PageReader + ?Sized>(
         &self,
-        transaction: Transaction<'reader, 'source, R>,
+        mut transaction: Transaction<'reader, 'source, R>,
         cancel: &CancellationToken,
     ) -> Result<crate::ValidatedTransaction<'reader, 'source, R>, TransactionError> {
         cancel.check()?;
@@ -70,6 +70,7 @@ impl TransactionCoordinator {
         }
         let permit = self.try_writer(transaction.identity(), cancel)?;
         crate::validation::check_head(&permit, transaction.expected_head(), cancel)?;
+        transaction.maintain_indexes(cancel)?;
         Ok(crate::ValidatedTransaction {
             transaction,
             permit,

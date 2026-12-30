@@ -24,6 +24,15 @@ impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
         {
             return Err(CatalogError::Duplicate.into());
         }
+        for definition in self.indexes(id, cancel)? {
+            self.remove_index_root(&definition)?;
+            self.stage_internal(
+                &orven_index::metadata_root()?,
+                &definition.metadata_key()?,
+                None,
+                cancel,
+            )?;
+        }
         let retired = record.retired(catalog_revision()?)?;
         let tree = collection_metadata_root()?;
         self.stage(

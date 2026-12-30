@@ -100,6 +100,20 @@ impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
         after: Option<&[u8]>,
         cancel: &CancellationToken,
     ) -> Result<(), TransactionError> {
+        if (root.kind() == orven_catalog::RootKind::Index && root.name().starts_with("ix_"))
+            || root == &orven_index::metadata_root()?
+        {
+            return Err(orven_index::IndexError::Definition.into());
+        }
+        self.stage_internal(root, key, after, cancel)
+    }
+    pub(crate) fn stage_internal(
+        &mut self,
+        root: &RootKey,
+        key: &[u8],
+        after: Option<&[u8]>,
+        cancel: &CancellationToken,
+    ) -> Result<(), TransactionError> {
         cancel.check()?;
         if self.access != TransactionAccess::ReadWrite {
             return Err(TransactionError::ReadOnly);
