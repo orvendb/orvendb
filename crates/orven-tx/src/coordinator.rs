@@ -56,6 +56,15 @@ impl Drop for Admission {
 }
 
 impl TransactionCoordinator {
+    pub(crate) fn check_admission<R: PageReader + ?Sized>(
+        &self,
+        transaction: &Transaction<'_, '_, R>,
+    ) -> Result<(), TransactionError> {
+        if !Arc::ptr_eq(&self.admission, &transaction.admission.state) {
+            return Err(TransactionError::ScopeMismatch);
+        }
+        Ok(())
+    }
     pub fn validate<'reader, 'source, R: PageReader + ?Sized>(
         &self,
         mut transaction: Transaction<'reader, 'source, R>,
@@ -69,7 +78,21 @@ impl TransactionCoordinator {
             return Err(TransactionError::ReadOnly);
         }
         let permit = self.try_writer(transaction.identity(), cancel)?;
-        crate::validation::check_head(&permit, transaction.expected_head(), cancel)?;
+        if let Err(error) =
+            crate::validation::check_head(&permit, transaction.expected_head(), cancel)
+        {
+            return Err(if matches!(error, TransactionError::StaleHead) {
+                transaction.classify_stale(
+                    self.registry
+                        .head_version(transaction.identity().branch(), cancel)?
+                        .head()
+                        .root(),
+                    cancel,
+                )?
+            } else {
+                error
+            });
+        }
         transaction.maintain_indexes(cancel)?;
         Ok(crate::ValidatedTransaction {
             transaction,
@@ -141,6 +164,31 @@ impl TransactionCoordinator {
         clock: &dyn AuthoritativeClock,
         cancel: &CancellationToken,
     ) -> Result<Transaction<'reader, 'source, R>, TransactionError> {
+        self.begin_with_options(
+            reader,
+            branch,
+            crate::TransactionOptions {
+                access,
+                limits,
+                isolation: crate::IsolationMode::Snapshot,
+            },
+            clock,
+            cancel,
+        )
+    }
+    pub fn begin_with_options<'reader, 'source, R: PageReader + ?Sized>(
+        &self,
+        reader: &'reader TreeReader<'source, R>,
+        branch: &BranchIdentity,
+        options: crate::TransactionOptions,
+        clock: &dyn AuthoritativeClock,
+        cancel: &CancellationToken,
+    ) -> Result<Transaction<'reader, 'source, R>, TransactionError> {
+        let crate::TransactionOptions {
+            access,
+            limits,
+            isolation,
+        } = options;
         cancel.check()?;
         let admission = self.admit(branch)?;
         let expected = self.registry.head_version(branch, cancel)?;
@@ -156,6 +204,8 @@ impl TransactionCoordinator {
         let roots = orven_catalog::CatalogRoots::load(reader, pin.root(), cancel)?;
         cancel.check()?;
         Ok(Transaction {
+            isolation,
+            predicates: Vec::new(),
             root_removals: Vec::new(),
             writes: Vec::new(),
             write_bytes: 0,

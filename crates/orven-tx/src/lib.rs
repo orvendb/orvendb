@@ -49,6 +49,8 @@ mod expectations;
 mod group_commit;
 mod identity;
 mod index_catalog;
+mod isolation;
+pub use isolation::{ConflictCategory, IsolationMode, PredicateObservation, TransactionOptions};
 mod index_maintenance;
 pub use index_catalog::{IndexBuildProgress, IndexCreate};
 mod journal_retention;
