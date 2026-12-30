@@ -5,6 +5,7 @@ use std::fmt;
 use orven_core::{Error, ErrorKind};
 
 pub enum TreeError {
+    MalformedRoot,
     MalformedInternal,
     InvalidHeight,
     DuplicateChild,
@@ -23,7 +24,9 @@ impl TreeError {
     pub fn kind(&self) -> ErrorKind {
         match self {
             Self::InvalidHeight => ErrorKind::InvalidInput,
-            Self::MalformedInternal | Self::DuplicateChild => ErrorKind::Corruption,
+            Self::MalformedInternal | Self::DuplicateChild | Self::MalformedRoot => {
+                ErrorKind::Corruption
+            }
             Self::InvalidKey | Self::KeyOrder | Self::EntryIndex => ErrorKind::InvalidInput,
             Self::UnsupportedVersion | Self::UnsupportedValueKind => ErrorKind::Unsupported,
             Self::PageFull | Self::Allocation(_) => ErrorKind::ResourceExhausted,
@@ -34,6 +37,7 @@ impl TreeError {
 
     pub fn code(&self) -> &'static str {
         match self {
+            Self::MalformedRoot => "tree_root_layout",
             Self::MalformedInternal => "tree_internal_layout",
             Self::InvalidHeight => "tree_height",
             Self::DuplicateChild => "tree_duplicate_child",
