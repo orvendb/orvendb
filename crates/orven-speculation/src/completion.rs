@@ -118,7 +118,9 @@ impl<T> Future for WorkHandle<T> {
         if state.finished {
             return Poll::Ready(Err(ExecutionError::AlreadyConsumed));
         }
-        state.waker = Some(waker);
+        let previous = state.waker.replace(waker);
+        drop(state);
+        drop(previous);
         Poll::Pending
     }
 }

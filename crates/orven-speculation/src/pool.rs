@@ -108,7 +108,9 @@ impl Future for Shutdown<'_> {
             drop(state);
             return Poll::Ready(self.pool.executor.snapshot());
         }
-        state.shutdown_waker = Some(waker);
+        let previous = state.shutdown_waker.replace(waker);
+        drop(state);
+        drop(previous);
         Poll::Pending
     }
 }
@@ -279,6 +281,10 @@ impl CpuPool {
         self.executor.clone()
     }
     pub fn shutdown(&mut self, mode: ShutdownMode) -> Result<Shutdown<'_>, ExecutionError> {
+        if CURRENT_POOL.with(|current| current.get() == Arc::as_ptr(&self.executor.shared) as usize)
+        {
+            return Err(ExecutionError::WouldDeadlock);
+        }
         self.executor.begin_shutdown(mode)?;
         Ok(Shutdown { pool: self })
     }
