@@ -24,6 +24,27 @@ impl<I: JournalIo> Journal<I> {
         clock: Timestamp,
         cancel: &CancellationToken,
     ) -> Result<CommitReceipt, TransactionError> {
+        self.commit_catalog_change(prepared, registry, allocator, clock, false, cancel)
+    }
+    pub fn commit_catalog_additions(
+        &mut self,
+        prepared: PreparedCatalog,
+        registry: &RootRegistry,
+        allocator: &AppendAllocator<'_>,
+        clock: Timestamp,
+        cancel: &CancellationToken,
+    ) -> Result<CommitReceipt, TransactionError> {
+        self.commit_catalog_change(prepared, registry, allocator, clock, true, cancel)
+    }
+    fn commit_catalog_change(
+        &mut self,
+        prepared: PreparedCatalog,
+        registry: &RootRegistry,
+        allocator: &AppendAllocator<'_>,
+        clock: Timestamp,
+        additions: bool,
+        cancel: &CancellationToken,
+    ) -> Result<CommitReceipt, TransactionError> {
         cancel.check()?;
         let base = registry.root()?;
         let history = self.history()?;
@@ -42,7 +63,11 @@ impl<I: JournalIo> Journal<I> {
         allocations.try_reserve_exact(prepared.allocated_pages().len())?;
         allocations.extend_from_slice(prepared.allocated_pages());
         let _persisted = allocator.persist_prepared_pages(prepared.root(), &allocations, cancel)?;
-        let (mut guard, branch, head) = registry.reserve_pruning(&base, prepared, cancel)?;
+        let (mut guard, branch, head) = if additions {
+            registry.reserve_catalog_additions(&base, prepared, cancel)?
+        } else {
+            registry.reserve_pruning(&base, prepared, cancel)?
+        };
         let identity = TransactionIdentity::generate(branch.clone())?;
         let mut records = Vec::new();
         records.try_reserve_exact(allocations.len().div_ceil(MAX_ALLOCATION_RECORD_PAGES) + 3)?;

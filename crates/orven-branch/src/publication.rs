@@ -1,7 +1,28 @@
 use orven_core::cancellation::CancellationToken;
 use orven_storage::tree::TreeRoot;
+use std::collections::HashMap;
 
 use super::{BranchError, PreparedCatalog, RootRegistry};
+
+fn retention_key(reference: &super::RootReference) -> Result<(u8, [u8; 16], &str), BranchError> {
+    let kind = match reference.kind() {
+        super::RootPinKind::NamedSnapshot => 0,
+        super::RootPinKind::DescendantBase => 1,
+        _ => return Err(BranchError::InvalidMetadata),
+    };
+    Ok((
+        kind,
+        reference
+            .branch()
+            .ok_or(BranchError::InvalidMetadata)?
+            .bytes()?,
+        reference
+            .snapshot()
+            .ok_or(BranchError::InvalidMetadata)?
+            .snapshot
+            .as_str(),
+    ))
+}
 
 pub struct PublicationGuard {
     registry: RootRegistry,
@@ -13,10 +34,66 @@ pub struct PublicationGuard {
     finished: bool,
 }
 impl RootRegistry {
+    pub fn reserve_catalog_additions(
+        &self,
+        expected: &TreeRoot,
+        prepared: PreparedCatalog,
+        cancel: &CancellationToken,
+    ) -> Result<(PublicationGuard, super::BranchIdentity, super::BranchHead), BranchError> {
+        let state = self.lock()?;
+        let mut retained = HashMap::new();
+        retained.try_reserve(prepared.durable.len())?;
+        for reference in &prepared.durable {
+            cancel.check()?;
+            if retained
+                .insert(retention_key(reference)?, reference)
+                .is_some()
+            {
+                return Err(BranchError::InvalidMetadata);
+            }
+        }
+        for reference in &state.durable {
+            cancel.check()?;
+            let next = retained
+                .get(&retention_key(reference)?)
+                .ok_or(BranchError::InvalidMetadata)?;
+            if reference.root() != next.root() || reference.snapshot() != next.snapshot() {
+                return Err(BranchError::InvalidMetadata);
+            }
+        }
+        if state.quota != prepared.quota
+            || state.expirations != prepared.expirations
+            || state
+                .entries
+                .iter()
+                .any(|(id, entry)| prepared.entries.get(id) != Some(entry))
+        {
+            return Err(BranchError::InvalidMetadata);
+        }
+        let main = state
+            .entries
+            .values()
+            .find(|entry| entry.metadata().kind() == super::BranchKind::Main)
+            .ok_or(BranchError::BranchMissing)?;
+        let identity = main.metadata().identity().clone();
+        let head = main.metadata().head().clone();
+        drop(state);
+        let guard = self.reserve_publication_inner(expected, prepared, true, cancel)?;
+        Ok((guard, identity, head))
+    }
     pub fn reserve_publication(
         &self,
         expected: &TreeRoot,
         prepared: PreparedCatalog,
+        cancel: &CancellationToken,
+    ) -> Result<PublicationGuard, BranchError> {
+        self.reserve_publication_inner(expected, prepared, false, cancel)
+    }
+    fn reserve_publication_inner(
+        &self,
+        expected: &TreeRoot,
+        prepared: PreparedCatalog,
+        additions: bool,
         cancel: &CancellationToken,
     ) -> Result<PublicationGuard, BranchError> {
         cancel.check()?;
@@ -27,7 +104,9 @@ impl RootRegistry {
         if state.publication.is_some() || state.maintenance {
             return Err(BranchError::PublicationBusy);
         }
-        if prepared.entries.len() != state.entries.len() || prepared.quota != state.quota {
+        if (!additions && prepared.entries.len() != state.entries.len())
+            || prepared.quota != state.quota
+        {
             return Err(BranchError::InvalidState);
         }
         let epoch = self.validate_candidate(&state, expected, &prepared, None, cancel)?;
