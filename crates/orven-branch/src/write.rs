@@ -21,6 +21,9 @@ pub struct PreparedBranchWrite {
     pub(crate) revision: Revision,
 }
 impl PreparedBranchWrite {
+    pub fn allocated_pages(&self) -> &[orven_core::page::PageId] {
+        self.tree.allocated_pages()
+    }
     pub fn identity(&self) -> &BranchIdentity {
         &self.identity
     }

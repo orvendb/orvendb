@@ -196,6 +196,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "orven-tx"
+version = "0.1.0-dev.0"
+dependencies = [
+ "crc32fast",
+ "getrandom",
+ "orven-branch",
+ "orven-catalog",
+ "orven-core",
+ "orven-storage",
+]
+
+[[package]]
 name = "private-fs"
 version = "0.2.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"

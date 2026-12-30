@@ -1,0 +1,172 @@
+use std::{
+    collections::HashSet,
+    sync::{Arc, Mutex},
+};
+
+use orven_branch::{BranchIdentity, RootRegistry};
+use orven_core::{
+    cancellation::CancellationToken,
+    clock::{AuthoritativeClock, ClockContext},
+    identifier::TransactionId,
+    page::PageReader,
+};
+use orven_storage::tree::TreeReader;
+
+use crate::{
+    Transaction, TransactionAccess, TransactionError, TransactionIdentity, TransactionLimits,
+};
+
+#[derive(Clone)]
+pub struct TransactionCoordinator {
+    pub(crate) registry: RootRegistry,
+    admission: Arc<Mutex<AdmissionState>>,
+}
+
+struct AdmissionState {
+    active: HashSet<TransactionId>,
+    maximum: usize,
+}
+
+pub(crate) struct Admission {
+    state: Arc<Mutex<AdmissionState>>,
+    pub(crate) identity: TransactionIdentity,
+    released: bool,
+}
+
+impl Admission {
+    pub(crate) fn release(mut self) -> Result<(), TransactionError> {
+        let mut state = self.state.lock().map_err(|_| TransactionError::Poisoned)?;
+        if !state.active.remove(self.identity.id()) {
+            return Err(TransactionError::Poisoned);
+        }
+        self.released = true;
+        Ok(())
+    }
+}
+
+impl Drop for Admission {
+    fn drop(&mut self) {
+        if self.released {
+            return;
+        }
+        if let Ok(mut state) = self.state.lock() {
+            state.active.remove(self.identity.id());
+        }
+    }
+}
+
+impl TransactionCoordinator {
+    pub fn validate<'reader, 'source, R: PageReader + ?Sized>(
+        &self,
+        transaction: Transaction<'reader, 'source, R>,
+        cancel: &CancellationToken,
+    ) -> Result<crate::ValidatedTransaction<'reader, 'source, R>, TransactionError> {
+        cancel.check()?;
+        if !Arc::ptr_eq(&self.admission, &transaction.admission.state) {
+            return Err(TransactionError::ScopeMismatch);
+        }
+        if transaction.access() != TransactionAccess::ReadWrite {
+            return Err(TransactionError::ReadOnly);
+        }
+        let permit = self.try_writer(transaction.identity(), cancel)?;
+        crate::validation::check_head(&permit, transaction.expected_head(), cancel)?;
+        Ok(crate::ValidatedTransaction {
+            transaction,
+            permit,
+            registry: self.registry.clone(),
+        })
+    }
+
+    pub fn try_writer(
+        &self,
+        transaction: &crate::TransactionIdentity,
+        cancel: &CancellationToken,
+    ) -> Result<orven_branch::WriterPermit, TransactionError> {
+        Ok(self
+            .registry
+            .try_writer(transaction.branch(), transaction.id().clone(), cancel)?)
+    }
+
+    pub fn new(registry: RootRegistry, maximum_active: usize) -> Result<Self, TransactionError> {
+        if maximum_active == 0 || maximum_active > 65536 {
+            return Err(TransactionError::Limit);
+        }
+        Ok(Self {
+            registry,
+            admission: Arc::new(Mutex::new(AdmissionState {
+                active: HashSet::new(),
+                maximum: maximum_active,
+            })),
+        })
+    }
+
+    pub fn active_count(&self) -> Result<usize, TransactionError> {
+        Ok(self
+            .admission
+            .lock()
+            .map_err(|_| TransactionError::Poisoned)?
+            .active
+            .len())
+    }
+
+    fn admit(&self, branch: &BranchIdentity) -> Result<Admission, TransactionError> {
+        let mut state = self
+            .admission
+            .lock()
+            .map_err(|_| TransactionError::Poisoned)?;
+        if state.active.len() >= state.maximum {
+            return Err(TransactionError::Limit);
+        }
+        state.active.try_reserve(1)?;
+        for _ in 0..8 {
+            let identity = TransactionIdentity::generate(branch.clone())?;
+            if state.active.insert(identity.id().clone()) {
+                return Ok(Admission {
+                    state: self.admission.clone(),
+                    identity,
+                    released: false,
+                });
+            }
+        }
+        Err(TransactionError::Limit)
+    }
+
+    pub fn begin<'reader, 'source, R: PageReader + ?Sized>(
+        &self,
+        reader: &'reader TreeReader<'source, R>,
+        branch: &BranchIdentity,
+        access: TransactionAccess,
+        limits: TransactionLimits,
+        clock: &dyn AuthoritativeClock,
+        cancel: &CancellationToken,
+    ) -> Result<Transaction<'reader, 'source, R>, TransactionError> {
+        cancel.check()?;
+        let admission = self.admit(branch)?;
+        let expected = self.registry.head_version(branch, cancel)?;
+        let pin = match access {
+            TransactionAccess::ReadOnly => self.registry.pin_reader(branch, cancel)?,
+            TransactionAccess::ReadWrite => self.registry.pin_transaction(branch, cancel)?,
+        };
+        self.registry.check_head(&expected, cancel)?;
+        if !pin.root().same_version(expected.head().root()) {
+            return Err(TransactionError::StaleHead);
+        }
+        let clock = ClockContext::Pinned(clock.sample()?);
+        let roots = orven_catalog::CatalogRoots::load(reader, pin.root(), cancel)?;
+        cancel.check()?;
+        Ok(Transaction {
+            writes: Vec::new(),
+            write_bytes: 0,
+            reads: Vec::new(),
+            read_bytes: 0,
+            reader,
+            admission,
+            expected,
+            pin,
+            clock,
+            roots,
+            access,
+            limits,
+        })
+    }
+}

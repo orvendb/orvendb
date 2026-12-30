@@ -53,7 +53,7 @@ impl PageReader for AllocatorTreePages<'_, '_> {
 pub struct FrozenTree {
     root: TreeRoot,
     owner: AllocationOwner,
-    written_pages: usize,
+    allocations: Vec<PageId>,
 }
 impl FrozenTree {
     pub fn root(&self) -> &TreeRoot {
@@ -63,7 +63,10 @@ impl FrozenTree {
         &self.owner
     }
     pub fn written_pages(&self) -> usize {
-        self.written_pages
+        self.allocations.len()
+    }
+    pub fn allocated_pages(&self) -> &[PageId] {
+        &self.allocations
     }
 }
 
@@ -260,7 +263,11 @@ impl<R: PageReader + ?Sized> TreeEdit<'_, '_, R> {
         })();
         match result {
             Ok(local) => {
-                let written_pages = freezer.allocations.len();
+                let mut allocations = Vec::new();
+                if let Err(error) = allocations.try_reserve_exact(freezer.allocations.len()) {
+                    return Err(discard(freezer.allocations, error.into()));
+                }
+                allocations.extend(freezer.allocations.iter().map(PrivateAllocation::page_id));
                 drop(freezer);
                 Ok(FrozenTree {
                     root: TreeRoot::new(
@@ -270,7 +277,7 @@ impl<R: PageReader + ?Sized> TreeEdit<'_, '_, R> {
                         local,
                     ),
                     owner: self.owner,
-                    written_pages,
+                    allocations,
                 })
             }
             Err(error) => Err(discard(freezer.allocations, error)),

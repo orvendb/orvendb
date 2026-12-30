@@ -1,0 +1,132 @@
+use orven_catalog::RootKey;
+use orven_core::{cancellation::CancellationToken, page::PageReader};
+use orven_storage::tree::{LeafValue, LookupValue, OwnedLeafValue, PrivateLeaf};
+
+use crate::{
+    Transaction, TransactionAccess, TransactionError,
+    reads::{check_key, copy_bytes},
+};
+
+pub struct WriteEntry {
+    pub(crate) root: RootKey,
+    pub(crate) key: Vec<u8>,
+    pub(crate) before: Option<OwnedLeafValue>,
+    pub(crate) after: Option<Vec<u8>>,
+    bytes: usize,
+}
+
+impl WriteEntry {
+    pub fn root_key(&self) -> &RootKey {
+        &self.root
+    }
+    pub fn key(&self) -> &[u8] {
+        &self.key
+    }
+    pub fn before(&self) -> Option<LeafValue<'_>> {
+        self.before.as_ref().map(OwnedLeafValue::as_value)
+    }
+    pub fn after(&self) -> Option<&[u8]> {
+        self.after.as_deref()
+    }
+}
+
+fn before_bytes(before: &Option<OwnedLeafValue>) -> usize {
+    match before {
+        Some(OwnedLeafValue::Inline(bytes)) => bytes.len(),
+        _ => 0,
+    }
+}
+
+fn unchanged(before: &Option<OwnedLeafValue>, after: Option<&[u8]>) -> bool {
+    match (before, after) {
+        (None, None) => true,
+        (Some(OwnedLeafValue::Inline(before)), Some(after)) => before == after,
+        _ => false,
+    }
+}
+
+impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
+    pub fn write_set(&self) -> &[WriteEntry] {
+        &self.writes
+    }
+
+    pub fn tracked_bytes(&self) -> usize {
+        self.read_bytes + self.write_bytes
+    }
+
+    pub fn stage(
+        &mut self,
+        root: &RootKey,
+        key: &[u8],
+        after: Option<&[u8]>,
+        cancel: &CancellationToken,
+    ) -> Result<(), TransactionError> {
+        cancel.check()?;
+        if self.access != TransactionAccess::ReadWrite {
+            return Err(TransactionError::ReadOnly);
+        }
+        check_key(key)?;
+        if let Some(bytes) = after {
+            PrivateLeaf::new(self.pin.root().page_size()).insert(key, LeafValue::Inline(bytes))?;
+        }
+        if let Some(index) = self
+            .writes
+            .iter()
+            .position(|entry| &entry.root == root && entry.key == key)
+        {
+            let entry = self.writes.get(index).ok_or(TransactionError::Poisoned)?;
+            let new_bytes = entry.bytes - entry.after.as_ref().map_or(0, Vec::len)
+                + after.map_or(0, <[u8]>::len);
+            let next = self.write_bytes - entry.bytes + new_bytes;
+            if unchanged(&entry.before, after) {
+                self.write_bytes -= self.writes.remove(index).bytes;
+            } else {
+                if self.read_bytes + next > self.limits.maximum_bytes {
+                    return Err(TransactionError::Limit);
+                }
+                let after = after.map(copy_bytes).transpose()?;
+                cancel.check()?;
+                let entry = self
+                    .writes
+                    .get_mut(index)
+                    .ok_or(TransactionError::Poisoned)?;
+                entry.after = after;
+                entry.bytes = new_bytes;
+                self.write_bytes = next;
+            }
+            return Ok(());
+        }
+        let before = self
+            .read_snapshot(root, key, cancel)?
+            .value
+            .map(|value| match value {
+                LookupValue::Inline(bytes) => OwnedLeafValue::Inline(bytes.into_vec()),
+                LookupValue::Overflow(descriptor) => OwnedLeafValue::Overflow(descriptor),
+            });
+        if unchanged(&before, after) {
+            return Ok(());
+        }
+        let bytes = std::mem::size_of::<WriteEntry>()
+            + root.name().len()
+            + key.len()
+            + before_bytes(&before)
+            + after.map_or(0, <[u8]>::len);
+        if self.writes.len() >= self.limits.maximum_keys
+            || self.tracked_bytes() + bytes > self.limits.maximum_bytes
+        {
+            return Err(TransactionError::Limit);
+        }
+        self.writes.try_reserve(1)?;
+        let entry = WriteEntry {
+            root: root.clone(),
+            key: copy_bytes(key)?,
+            before,
+            after: after.map(copy_bytes).transpose()?,
+            bytes,
+        };
+        cancel.check()?;
+        self.writes.push(entry);
+        self.write_bytes += bytes;
+        Ok(())
+    }
+}

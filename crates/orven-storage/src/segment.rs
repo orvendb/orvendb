@@ -300,6 +300,15 @@ fn discover(root: &PrivateDir, layout: SegmentLayout) -> Result<Vec<SegmentInfo>
         ) {
             continue;
         }
+        if crate::ControlFile::parse_file_name(name)?.is_some() {
+            root.open_file(name).map_err(DirectoryError::Filesystem)?;
+            continue;
+        }
+        if name.starts_with("journal-") {
+            crate::JournalId::parse_file_name(name)?;
+            root.open_file(name).map_err(DirectoryError::Filesystem)?;
+            continue;
+        }
         let id = SegmentId::parse_file_name(name)?;
         if id.0 >= layout.maximum_segments
             || segments.len() as u64 >= u64::from(layout.maximum_segments)
