@@ -61,6 +61,7 @@ pub use compaction::{
 };
 mod operations;
 mod resources;
+mod workload;
 pub use contribution::{
     AggregateSpec, ContributionChange, RowContribution, delete_contribution, insert_contribution,
 };
@@ -73,6 +74,7 @@ pub use resources::{BranchResourceReport, ResourceInspectionLimits, inspect_bran
 pub use row::ScanRow;
 pub use sum::{SumAccumulator, SumValue, direct_sum};
 pub use telemetry::{QueueTelemetry, SchedulerSnapshot, ScopeLoad};
+pub use workload::{ValidatedWorkload, WorkloadBudget, WorkloadParameters};
 
 pub use completion::WorkHandle;
 pub use error::{Backpressure, ExecutionError};
