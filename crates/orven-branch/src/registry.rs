@@ -68,6 +68,7 @@ impl PreparedCatalog {
     }
 }
 pub(crate) struct RegistryState {
+    pub(crate) read_only: bool,
     pub(crate) maintenance: bool,
     pub(crate) publication: Option<u64>,
     pub(crate) next_publication: u64,
@@ -100,6 +101,7 @@ impl RootRegistry {
     ) -> Result<Self, BranchError> {
         Ok(Self {
             state: Arc::new(Mutex::new(RegistryState {
+                read_only: false,
                 maintenance: false,
                 publication: None,
                 next_publication: 0,
@@ -199,6 +201,9 @@ impl RootRegistry {
         reservation: Option<&super::CapacityReservation>,
         cancel: &CancellationToken,
     ) -> Result<u64, BranchError> {
+        if state.read_only {
+            return Err(BranchError::ReadOnly);
+        }
         if prepared
             .guards
             .iter()

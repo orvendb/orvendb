@@ -28,6 +28,9 @@ impl WriterPermit {
         if state.fail_closed {
             return Err(BranchError::RegistryPoisoned);
         }
+        if state.read_only {
+            return Err(BranchError::ReadOnly);
+        }
         if state.closed {
             return Err(BranchError::Closed);
         }
@@ -105,6 +108,9 @@ impl RootRegistry {
     ) -> Result<WriterPermit, BranchError> {
         cancel.check()?;
         let mut state = self.lock()?;
+        if state.read_only {
+            return Err(BranchError::ReadOnly);
+        }
         if state.closed {
             return Err(BranchError::Closed);
         }

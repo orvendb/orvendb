@@ -66,3 +66,4 @@ pub use snapshot::CatalogSnapshot;
 pub use ttl::{ExpirationAction, ExpirationOutcome, ExpirationRun};
 pub use write::{BranchWrite, PreparedBranchWrite};
 pub use writer_coordination::WriterPermit;
+mod read_only;

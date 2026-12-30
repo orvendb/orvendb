@@ -3,6 +3,7 @@ use std::{collections::TryReserveError, error::Error as StdError, fmt};
 use orven_core::{Error, ErrorKind};
 
 pub enum BranchError {
+    ReadOnly,
     PublicationBusy,
     WriterBusy,
     Closed,
@@ -45,6 +46,7 @@ pub enum BranchError {
 impl BranchError {
     pub fn kind(&self) -> ErrorKind {
         match self {
+            Self::ReadOnly => ErrorKind::PermissionDenied,
             Self::PublicationBusy => ErrorKind::Conflict,
             Self::WriterBusy => ErrorKind::Conflict,
             Self::Closed => ErrorKind::Conflict,
@@ -84,6 +86,7 @@ impl BranchError {
     }
     pub fn code(&self) -> &'static str {
         match self {
+            Self::ReadOnly => "branch_read_only",
             Self::PublicationBusy => "branch_publication_busy",
             Self::WriterBusy => "branch_writer_busy",
             Self::Closed => "branch_closed",
