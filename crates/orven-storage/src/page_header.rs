@@ -1,6 +1,6 @@
 use orven_core::page::PageId;
 
-use crate::{PageError, decode_page_id, encode_page_id};
+use crate::{PageError, PageSizeCandidate, decode_page_id, encode_page_id};
 
 pub const PAGE_HEADER_BYTES: usize = 64;
 const MAGIC: &[u8; 8] = b"ORVPAGE\0";
@@ -48,6 +48,26 @@ impl PageHeader {
 
     pub fn payload_offset(self) -> u32 {
         self.payload_offset
+    }
+
+    pub fn payload_range(
+        self,
+        page_size: PageSizeCandidate,
+    ) -> Result<std::ops::Range<usize>, PageError> {
+        if self.payload_offset != PAGE_HEADER_BYTES as u32 {
+            return Err(PageError::InvalidPayloadRange);
+        }
+        let end = self
+            .payload_offset
+            .checked_add(self.payload_length)
+            .ok_or(PageError::InvalidPayloadRange)?;
+        if u64::from(end) > page_size.bytes() {
+            return Err(PageError::InvalidPayloadRange);
+        }
+        let start =
+            usize::try_from(self.payload_offset).map_err(|_| PageError::InvalidPayloadRange)?;
+        let end = usize::try_from(end).map_err(|_| PageError::InvalidPayloadRange)?;
+        Ok(start..end)
     }
 
     pub fn encode(self) -> Result<[u8; PAGE_HEADER_BYTES], PageError> {

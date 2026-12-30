@@ -11,6 +11,7 @@ pub enum PageError {
     InvalidHeader,
     InvalidMagic,
     UnsupportedVersion,
+    InvalidPayloadRange,
 }
 
 impl PageError {
@@ -28,6 +29,7 @@ impl fmt::Display for PageError {
             Self::InvalidHeader => "page header is invalid",
             Self::InvalidMagic => "page signature is invalid",
             Self::UnsupportedVersion => "page format version is unsupported",
+            Self::InvalidPayloadRange => "page payload length or offset is invalid",
         })
     }
 }
