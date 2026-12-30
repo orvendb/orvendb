@@ -179,6 +179,7 @@ dependencies = [
  "orven-catalog",
  "orven-core",
  "orven-document",
+ "orven-index",
  "orven-storage",
  "orven-tx",
  "private-fs",
