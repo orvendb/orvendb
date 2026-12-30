@@ -37,6 +37,7 @@ pub(crate) fn entries<R: PageReader + ?Sized>(
     Ok(entries)
 }
 pub struct PreparedCatalog {
+    pub(crate) guards: Vec<super::RootPin>,
     pub(crate) durable: Vec<super::RootReference>,
     pub(crate) base: TreeRoot,
     pub(crate) frozen: FrozenTree,
@@ -106,6 +107,13 @@ impl RootRegistry {
     ) -> Result<TreeRoot, BranchError> {
         cancel.check()?;
         let mut state = self.lock()?;
+        if prepared
+            .guards
+            .iter()
+            .any(|guard| !Arc::ptr_eq(&guard.state, &self.state))
+        {
+            return Err(BranchError::ScopeMismatch);
+        }
         if !state.root.same_version(expected) || !prepared.base.same_version(expected) {
             return Err(BranchError::StaleCatalog);
         }
@@ -137,7 +145,10 @@ impl RootRegistry {
         state.durable = prepared.durable;
         state.entries = prepared.entries;
         state.epoch = epoch;
-        Ok(state.root.clone())
+        let root = state.root.clone();
+        drop(state);
+        drop(prepared.guards);
+        Ok(root)
     }
 }
 impl<R: PageReader + ?Sized> CatalogEdit<'_, '_, R> {
@@ -175,15 +186,20 @@ impl<R: PageReader + ?Sized> CatalogEdit<'_, '_, R> {
                 .updated(head.clone(), entry.metadata().state())?,
             entry.name(),
         )?;
+        self.guards.try_reserve(1)?;
         self.replace_descriptor(&replacement, cancel)?;
+        if let Some(pin) = prepared.pin {
+            self.guards.push(pin);
+        }
         Ok(head)
     }
     pub fn prepare(
-        self,
+        mut self,
         allocator: &AppendAllocator<'_>,
         cancel: &CancellationToken,
     ) -> Result<PreparedCatalog, BranchError> {
         let base = self.tree.base().clone();
+        let guards = std::mem::take(&mut self.guards);
         let frozen = self.freeze(allocator, cancel)?;
         let pages = AllocatorTreePages::new(allocator, base.database().clone());
         let reader = TreeReader::new(
@@ -196,6 +212,7 @@ impl<R: PageReader + ?Sized> CatalogEdit<'_, '_, R> {
         let entries = entries(&catalog, cancel)?;
         let durable = super::retention::snapshot_references(&catalog, cancel)?;
         Ok(PreparedCatalog {
+            guards,
             base,
             frozen,
             entries,

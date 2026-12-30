@@ -6,6 +6,7 @@ mod entry;
 mod error;
 mod expiration;
 mod fork;
+mod guarded_write;
 mod identity;
 mod lifecycle;
 mod listing;

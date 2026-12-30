@@ -43,6 +43,18 @@ pub struct RootPin {
     pub(crate) reference: RootReference,
 }
 impl RootPin {
+    pub fn release(mut self) -> Result<(), BranchError> {
+        let mut state = self
+            .state
+            .lock()
+            .map_err(|_| BranchError::RegistryPoisoned)?;
+        let id = self.id.take().ok_or(BranchError::InvalidState)?;
+        if state.pins.remove(&id).is_none() {
+            state.fail_closed = true;
+            return Err(BranchError::RegistryPoisoned);
+        }
+        Ok(())
+    }
     pub fn root(&self) -> &TreeRoot {
         self.reference.root()
     }
@@ -80,6 +92,7 @@ impl RootRegistry {
     ) -> Result<RootPin, BranchError> {
         cancel.check()?;
         let mut state = self.lock()?;
+        cancel.check()?;
         if &reference.database != state.root.database() {
             return Err(BranchError::ScopeMismatch);
         }

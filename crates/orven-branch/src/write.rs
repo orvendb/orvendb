@@ -7,10 +7,12 @@ use orven_storage::{
 use super::{BranchError, BranchHead, BranchIdentity, BranchState, ResolvedBranch};
 
 pub struct BranchWrite<'reader, 'source, R: PageReader + ?Sized> {
+    pub(crate) pin: Option<super::RootPin>,
     tree: TreeEdit<'reader, 'source, R>,
     selected: ResolvedBranch,
 }
 pub struct PreparedBranchWrite {
+    pub(crate) pin: Option<super::RootPin>,
     pub(crate) identity: BranchIdentity,
     pub(crate) expected: BranchHead,
     pub(crate) tree: FrozenTree,
@@ -47,6 +49,7 @@ impl ResolvedBranch {
             return Err(BranchError::InvalidState);
         }
         Ok(BranchWrite {
+            pin: None,
             tree: reader.edit(self.head().root(), owner, limits, cancel)?,
             selected: self.clone(),
         })
@@ -91,6 +94,7 @@ impl<R: PageReader + ?Sized> BranchWrite<'_, '_, R> {
             return Err(BranchError::InvalidMetadata);
         }
         Ok(PreparedBranchWrite {
+            pin: self.pin,
             identity: self.selected.identity().clone(),
             expected: self.selected.head().clone(),
             tree,
