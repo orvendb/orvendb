@@ -3,6 +3,13 @@ use std::{collections::TryReserveError, error::Error as StdError, fmt};
 use orven_core::{Error, ErrorKind};
 
 pub enum BranchError {
+    InvalidName,
+    DuplicateBranch,
+    DuplicateSnapshot,
+    SequenceExhausted,
+    ProtectedMain,
+    MissingMain,
+    MissingSnapshot,
     InvalidSnapshot,
     Tree(orven_storage::tree::TreeError),
     InvalidLimit,
@@ -22,6 +29,11 @@ pub enum BranchError {
 impl BranchError {
     pub fn kind(&self) -> ErrorKind {
         match self {
+            Self::InvalidName => ErrorKind::InvalidInput,
+            Self::DuplicateBranch | Self::DuplicateSnapshot => ErrorKind::Conflict,
+            Self::SequenceExhausted => ErrorKind::ResourceExhausted,
+            Self::ProtectedMain => ErrorKind::PermissionDenied,
+            Self::MissingMain | Self::MissingSnapshot => ErrorKind::NotFound,
             Self::InvalidSnapshot => ErrorKind::InvalidInput,
             Self::Tree(error) => error.kind(),
             Self::InvalidLimit | Self::InvalidParent => ErrorKind::InvalidInput,
@@ -40,6 +52,13 @@ impl BranchError {
     }
     pub fn code(&self) -> &'static str {
         match self {
+            Self::InvalidName => "branch_name",
+            Self::DuplicateBranch => "branch_duplicate_id",
+            Self::DuplicateSnapshot => "branch_duplicate_snapshot",
+            Self::SequenceExhausted => "branch_creation_order_exhausted",
+            Self::ProtectedMain => "branch_main_protected",
+            Self::MissingMain => "branch_main_missing",
+            Self::MissingSnapshot => "branch_snapshot_missing",
             Self::InvalidSnapshot => "branch_snapshot",
             Self::Tree(error) => error.code(),
             Self::InvalidLimit => "branch_limits",
