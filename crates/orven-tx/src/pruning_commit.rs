@@ -95,7 +95,19 @@ impl<I: JournalIo> Journal<I> {
                 });
             }
             if matches!(record.body, JournalBody::Commit { .. }) {
-                guard.begin_commit(cancel)?;
+                if let Err(error) = guard.begin_commit(cancel) {
+                    if cancel.is_cancelled() {
+                        let cleanup = self
+                            .abort_prefix(records.get(..index).ok_or(JournalError::Corruption)?)
+                            .err()
+                            .map(Box::new);
+                        return Err(TransactionError::Cancelled {
+                            identity: Box::new(identity),
+                            cleanup,
+                        });
+                    }
+                    return Err(error.into());
+                }
                 let persisted = self
                     .append_encoded(record.sequence, bytes)
                     .and_then(|position| self.sync_commit().map(|_| position));
