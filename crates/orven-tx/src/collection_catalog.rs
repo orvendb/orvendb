@@ -1,0 +1,91 @@
+use crate::{Transaction, TransactionError, catalog::catalog_revision};
+use orven_catalog::{
+    CatalogError, CatalogName, CollectionMetadata, collection_metadata_key,
+    collection_metadata_root, collection_name_key, directory_scope,
+};
+use orven_core::{cancellation::CancellationToken, identifier::CollectionId, page::PageReader};
+use orven_storage::tree::{LocalTreeRoot, TreeRoot};
+
+impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
+    pub(crate) fn check_document_database(&self) -> Result<(), TransactionError> {
+        if self.identity().branch().database() == &directory_scope()? {
+            return Err(TransactionError::ScopeMismatch);
+        }
+        Ok(())
+    }
+    pub(crate) fn collection_metadata(
+        &mut self,
+        id: &CollectionId,
+        cancel: &CancellationToken,
+    ) -> Result<Option<CollectionMetadata>, TransactionError> {
+        self.check_document_database()?;
+        let record = self
+            .metadata_bytes(
+                &collection_metadata_root()?,
+                &collection_metadata_key(id),
+                cancel,
+            )?
+            .map(|bytes| CollectionMetadata::decode(&bytes))
+            .transpose()?;
+        if record.as_ref().is_some_and(|record| {
+            record.id() != id || record.scope() != self.identity().branch().database()
+        }) {
+            return Err(CatalogError::Encoding.into());
+        }
+        Ok(record)
+    }
+    pub fn create_collection(
+        mut self,
+        name: CatalogName,
+        cancel: &CancellationToken,
+    ) -> Result<(Self, CollectionMetadata), TransactionError> {
+        self.check_document_database()?;
+        let tree = collection_metadata_root()?;
+        if self
+            .metadata_bytes(&tree, &collection_name_key(&name), cancel)?
+            .is_some()
+        {
+            return Err(CatalogError::Duplicate.into());
+        }
+        let mut chosen = None;
+        for _ in 0..8 {
+            let entropy = catalog_revision()?.to_bytes();
+            let id: CollectionId = format!("cl_{:032x}", u128::from_be_bytes(entropy))
+                .parse()
+                .map_err(|_| CatalogError::Encoding)?;
+            let key =
+                orven_catalog::RootKey::new(orven_catalog::RootKind::Collection, id.as_str())?;
+            if self.collection_metadata(&id, cancel)?.is_none() && self.roots.get(&key).is_none() {
+                chosen = Some(id);
+                break;
+            }
+        }
+        let record = CollectionMetadata::new(
+            self.identity().branch().database().clone(),
+            chosen.ok_or(CatalogError::Duplicate)?,
+            name,
+            catalog_revision()?,
+            self.clock().effective_time(),
+        )?;
+        let root = TreeRoot::new(
+            self.snapshot_root().store_id().clone(),
+            self.snapshot_root().database().clone(),
+            self.snapshot_root().page_size(),
+            LocalTreeRoot::empty(),
+        );
+        self.roots.set(record.data_root_key()?, root)?;
+        self.stage(
+            &tree,
+            &collection_metadata_key(record.id()),
+            Some(&record.encode()?),
+            cancel,
+        )?;
+        self.stage(
+            &tree,
+            &collection_name_key(record.name()),
+            Some(record.id().as_str().as_bytes()),
+            cancel,
+        )?;
+        Ok((self, record))
+    }
+}
