@@ -8,6 +8,37 @@ use orven_core::{
 };
 
 impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
+    pub fn retire_database(
+        mut self,
+        scope: &DatabaseScope,
+        cancel: &CancellationToken,
+    ) -> Result<(Self, DatabaseMetadata), TransactionError> {
+        self.check_directory()?;
+        let record = self
+            .database_record(scope, cancel)?
+            .ok_or(CatalogError::Missing)?;
+        let indexed = self
+            .database(&scope.namespace, record.name(), cancel)?
+            .ok_or(CatalogError::Missing)?;
+        if indexed.scope() != scope {
+            return Err(CatalogError::Encoding.into());
+        }
+        let retired = record.retired(catalog_revision()?)?;
+        let tree = directory_root_key()?;
+        self.stage(
+            &tree,
+            &database_key(&scope.namespace, scope.database.as_str(), false),
+            Some(&retired.encode()?),
+            cancel,
+        )?;
+        self.stage(
+            &tree,
+            &database_key(&scope.namespace, record.name().as_str(), true),
+            None,
+            cancel,
+        )?;
+        Ok((self, retired))
+    }
     pub fn database_record(
         &mut self,
         scope: &DatabaseScope,

@@ -74,6 +74,18 @@ impl DatabaseMetadata {
     pub fn initial_catalog_root(&self) -> &TreeRoot {
         &self.initial_root
     }
+    pub fn retired(&self, revision: Revision) -> Result<Self, CatalogError> {
+        if self.retired {
+            return Err(CatalogError::Missing);
+        }
+        if self.revision == revision {
+            return Err(CatalogError::Duplicate);
+        }
+        let mut retired = self.clone();
+        retired.retired = true;
+        retired.revision = revision;
+        Ok(retired)
+    }
     pub fn encode(&self) -> Result<Vec<u8>, CatalogError> {
         let mut out = Encoder::new(b"ORDB");
         out.text(self.scope.namespace.as_str())?;
