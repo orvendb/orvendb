@@ -2,7 +2,7 @@ use std::collections::{HashMap, TryReserveError};
 use std::error::Error as StdError;
 use std::fmt;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Condvar, Mutex};
 use std::time::Instant;
 
 use orven_core::{Error, ErrorKind};
@@ -18,6 +18,63 @@ pub struct PageCache {
 
 struct CacheState {
     pages: HashMap<PageCacheKey, ResidentPage>,
+    flights: HashMap<PageCacheKey, Arc<LoadFlight>>,
+}
+
+struct LoadFlight {
+    owner: std::thread::ThreadId,
+    page_size: u64,
+    result: Mutex<Option<Result<CachedPage, CacheError>>>,
+    ready: Condvar,
+}
+
+struct LoadGuard<'a> {
+    cache: &'a PageCache,
+    key: PageCacheKey,
+    flight: Arc<LoadFlight>,
+    completed: bool,
+}
+
+impl LoadGuard<'_> {
+    fn finish(
+        mut self,
+        mut result: Result<CachedPage, CacheError>,
+    ) -> Result<CachedPage, CacheError> {
+        match self.cache.state.lock() {
+            Ok(mut state) => {
+                state.flights.remove(&self.key);
+            }
+            Err(_) => result = Err(CacheError::Poisoned),
+        }
+        match self.flight.result.lock() {
+            Ok(mut outcome) => *outcome = Some(result.clone()),
+            Err(_) => result = Err(CacheError::Poisoned),
+        }
+        self.flight.ready.notify_all();
+        self.completed = true;
+        increment(if result.is_ok() {
+            &self.cache.counters.successes
+        } else {
+            &self.cache.counters.failures
+        });
+        result
+    }
+}
+
+impl Drop for LoadGuard<'_> {
+    fn drop(&mut self) {
+        if self.completed {
+            return;
+        }
+        if let Ok(mut state) = self.cache.state.lock() {
+            state.flights.remove(&self.key);
+        }
+        if let Ok(mut result) = self.flight.result.lock() {
+            *result = Some(Err(CacheError::LoaderAborted));
+        }
+        self.flight.ready.notify_all();
+        increment(&self.cache.counters.failures);
+    }
 }
 
 struct ResidentPage {
@@ -35,6 +92,7 @@ struct CacheCounters {
     admissions: AtomicU64,
     capacity_rejections: AtomicU64,
     evictions: AtomicU64,
+    coalesced: AtomicU64,
 }
 
 fn increment(counter: &AtomicU64) {
@@ -53,6 +111,7 @@ pub struct CacheStats {
     pub admissions: u64,
     pub capacity_rejections: u64,
     pub evictions: u64,
+    pub coalesced_waits: u64,
 }
 
 struct CacheCharge {
@@ -115,6 +174,7 @@ impl PageCache {
             retained: Arc::new(AtomicU64::new(0)),
             state: Mutex::new(CacheState {
                 pages: HashMap::new(),
+                flights: HashMap::new(),
             }),
             counters: CacheCounters::default(),
         }
@@ -159,6 +219,7 @@ impl PageCache {
             admissions: c.admissions.load(Ordering::Relaxed),
             capacity_rejections: c.capacity_rejections.load(Ordering::Relaxed),
             evictions: c.evictions.load(Ordering::Relaxed),
+            coalesced_waits: c.coalesced.load(Ordering::Relaxed),
         }
     }
 
@@ -168,15 +229,61 @@ impl PageCache {
         page_size: PageSizeCandidate,
         loader: impl FnOnce() -> Result<ImmutablePage, SegmentError>,
     ) -> Result<CachedPage, CacheError> {
-        if let Some(page) = self.get(&key)? {
-            if page.byte_length() != page_size.bytes() {
-                return Err(CacheError::PageSizeMismatch);
-            }
-            return Ok(page);
-        }
-        let charge = {
+        let (flight, charge) = {
             let mut state = self.state.lock().map_err(|_| CacheError::Poisoned)?;
-            self.reserve_with_eviction(&mut state, page_size.bytes())?
+            if let Some(resident) = state.pages.get_mut(&key) {
+                resident.last_used = Instant::now();
+                increment(&self.counters.hits);
+                if resident.page.byte_length() != page_size.bytes() {
+                    return Err(CacheError::PageSizeMismatch);
+                }
+                return Ok(resident.page.clone());
+            }
+            increment(&self.counters.misses);
+            if state
+                .flights
+                .values()
+                .any(|flight| flight.owner == std::thread::current().id())
+            {
+                return Err(CacheError::ReentrantLoad);
+            }
+            if let Some(flight) = state.flights.get(&key) {
+                if flight.page_size != page_size.bytes() {
+                    return Err(CacheError::PageSizeMismatch);
+                }
+                increment(&self.counters.coalesced);
+                (flight.clone(), None)
+            } else {
+                let charge = self.reserve_with_eviction(&mut state, page_size.bytes())?;
+                state
+                    .flights
+                    .try_reserve(1)
+                    .map_err(|error| CacheError::Allocation(Arc::new(error)))?;
+                let flight = Arc::new(LoadFlight {
+                    owner: std::thread::current().id(),
+                    page_size: page_size.bytes(),
+                    result: Mutex::new(None),
+                    ready: Condvar::new(),
+                });
+                state.flights.insert(key.clone(), flight.clone());
+                (flight, Some(charge))
+            }
+        };
+        let Some(charge) = charge else {
+            let mut result = flight.result.lock().map_err(|_| CacheError::Poisoned)?;
+            while result.is_none() {
+                result = flight
+                    .ready
+                    .wait(result)
+                    .map_err(|_| CacheError::Poisoned)?;
+            }
+            return result.as_ref().cloned().ok_or(CacheError::Poisoned)?;
+        };
+        let guard = LoadGuard {
+            cache: self,
+            key: key.clone(),
+            flight,
+            completed: false,
         };
         increment(&self.counters.loads);
         let result = (|| {
@@ -190,14 +297,8 @@ impl PageCache {
             let mut state = self.state.lock().map_err(|_| CacheError::Poisoned)?;
             self.admit(&mut state, key, page, charge)
         })();
-        increment(if result.is_ok() {
-            &self.counters.successes
-        } else {
-            &self.counters.failures
-        });
-        result
+        guard.finish(result)
     }
-
     pub fn insert(&self, key: PageCacheKey, page: ImmutablePage) -> Result<CachedPage, CacheError> {
         if key.page_id() != page.header().id() {
             return Err(CacheError::KeyMismatch);
@@ -298,6 +399,8 @@ impl PageCache {
 
 #[derive(Clone)]
 pub enum CacheError {
+    ReentrantLoad,
+    LoaderAborted,
     PageSizeMismatch,
     Load(Arc<SegmentError>),
     Capacity,
@@ -310,6 +413,7 @@ pub enum CacheError {
 impl CacheError {
     pub fn kind(&self) -> ErrorKind {
         match self {
+            Self::ReentrantLoad | Self::LoaderAborted => ErrorKind::Conflict,
             Self::PageSizeMismatch => ErrorKind::InvalidInput,
             Self::Load(error) => error.kind(),
             Self::Capacity | Self::Allocation(_) => ErrorKind::ResourceExhausted,
@@ -332,6 +436,8 @@ impl fmt::Debug for CacheError {
 impl fmt::Display for CacheError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter.write_str(match self {
+            Self::ReentrantLoad => "recursive backing loads on the same cache are refused",
+            Self::LoaderAborted => "page cache backing loader terminated before completion",
             Self::PageSizeMismatch => "page size differs from the cache load reservation",
             Self::Load(_) => "page cache backing load failed",
             Self::Capacity => "page cache byte budget is exhausted",
