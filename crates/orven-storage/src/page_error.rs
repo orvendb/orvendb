@@ -20,6 +20,7 @@ pub enum PageError {
     IdentityMismatch,
     InvalidPadding,
     PayloadBounds,
+    UnknownType,
 }
 
 impl PageError {
@@ -40,12 +41,13 @@ impl PageError {
             Self::IdentityMismatch => "page_identity",
             Self::InvalidPadding => "page_padding",
             Self::PayloadBounds => "page_payload_bounds",
+            Self::UnknownType => "page_type_unknown",
         }
     }
 
     pub fn kind(self) -> ErrorKind {
         match self {
-            Self::UnsupportedVersion => ErrorKind::Unsupported,
+            Self::UnsupportedVersion | Self::UnknownType => ErrorKind::Unsupported,
             _ => ErrorKind::Corruption,
         }
     }
@@ -69,6 +71,7 @@ impl fmt::Display for PageError {
             Self::IdentityMismatch => "page slot or generation differs from the requested page",
             Self::InvalidPadding => "page padding is invalid",
             Self::PayloadBounds => "page payload encoding exceeds its bounds",
+            Self::UnknownType => "page type tag is unsupported",
         })
     }
 }

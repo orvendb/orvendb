@@ -42,6 +42,17 @@ impl PageHeader {
         self.type_tag
     }
 
+    pub fn page_type(self) -> Result<PageType, PageError> {
+        match self.type_tag {
+            1 => Ok(PageType::Internal),
+            2 => Ok(PageType::Leaf),
+            3 => Ok(PageType::Overflow),
+            4 => Ok(PageType::Catalog),
+            5 => Ok(PageType::Allocator),
+            _ => Err(PageError::UnknownType),
+        }
+    }
+
     pub fn payload_length(self) -> u32 {
         self.payload_length
     }
@@ -71,6 +82,7 @@ impl PageHeader {
     }
 
     pub fn encode(self) -> Result<[u8; PAGE_HEADER_BYTES], PageError> {
+        self.page_type()?;
         let id = encode_page_id(self.id)?;
         let length = self.payload_length.to_le_bytes();
         let offset = self.payload_offset.to_le_bytes();
@@ -107,12 +119,14 @@ impl PageHeader {
         {
             return Err(PageError::InvalidHeader);
         }
-        Ok(Self {
+        let header = Self {
             id: decode_page_id(bytes.get(16..32).ok_or(PageError::InvalidHeader)?)?,
             type_tag: *bytes.get(12).ok_or(PageError::InvalidHeader)?,
             payload_length: read_u32(bytes, 32..36)?,
             payload_offset: read_u32(bytes, 36..40)?,
-        })
+        };
+        header.page_type()?;
+        Ok(header)
     }
 }
 
