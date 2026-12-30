@@ -81,6 +81,9 @@ impl RootRegistry {
         if !entry.metadata().state().is_readable() {
             return Err(BranchError::InvalidState);
         }
+        if kind == RootPinKind::Transaction && !entry.metadata().state().is_writable() {
+            return Err(BranchError::InvalidState);
+        }
         let reference = RootReference {
             kind,
             root: entry.metadata().head().root().clone(),
@@ -110,6 +113,13 @@ impl RootRegistry {
         cancel: &CancellationToken,
     ) -> Result<RootPin, BranchError> {
         self.pin(identity, RootPinKind::Reader, cancel)
+    }
+    pub fn pin_transaction(
+        &self,
+        identity: &BranchIdentity,
+        cancel: &CancellationToken,
+    ) -> Result<RootPin, BranchError> {
+        self.pin(identity, RootPinKind::Transaction, cancel)
     }
     pub fn active_pin_count(&self) -> Result<usize, BranchError> {
         Ok(self.lock()?.pins.len())
