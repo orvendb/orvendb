@@ -14,6 +14,7 @@ use crate::{
 
 #[derive(Clone, Copy, Debug)]
 pub struct PoolConfig {
+    pub database_limits: ScopeLimits,
     pub branch_limits: ScopeLimits,
     pub workers: usize,
     pub queue_capacity: usize,
@@ -22,12 +23,17 @@ pub struct PoolConfig {
 }
 impl Default for PoolConfig {
     fn default() -> Self {
+        let workers = thread::available_parallelism().map_or(1, |count| count.get().min(32));
         Self {
+            database_limits: ScopeLimits {
+                maximum_queued: 256,
+                maximum_running: workers.div_ceil(2),
+            },
             branch_limits: ScopeLimits {
                 maximum_queued: 64,
                 maximum_running: 2,
             },
-            workers: thread::available_parallelism().map_or(1, |count| count.get().min(32)),
+            workers,
             queue_capacity: 1024,
             maximum_memory_bytes: 67_108_864,
             maximum_execution_units: 1_000_000_000,
@@ -63,6 +69,7 @@ pub struct CpuPool {
 impl CpuPool {
     pub fn new(config: PoolConfig) -> Result<Self, ExecutionError> {
         config.branch_limits.validate()?;
+        config.database_limits.validate()?;
         if config.workers == 0
             || config.workers > 256
             || config.maximum_memory_bytes == 0
@@ -144,7 +151,8 @@ impl CpuExecutor {
         let (completion, handle) = Completion::pair();
         let key = BranchWorkKey::new(&descriptor)?;
         let limits = state.config.branch_limits;
-        state.governor.admit(&key, limits)?;
+        let database_limits = state.config.database_limits;
+        state.governor.admit(&key, limits, database_limits)?;
         let job = Job {
             key,
             descriptor,
@@ -175,10 +183,13 @@ fn worker_loop(shared: Arc<Shared>) {
             }
         };
         let job = loop {
-            let position = state
-                .queue
-                .iter()
-                .position(|job| state.governor.can_run(&job.key, state.config.branch_limits));
+            let position = state.queue.iter().position(|job| {
+                state.governor.can_run(
+                    &job.key,
+                    state.config.branch_limits,
+                    state.config.database_limits,
+                )
+            });
             if let Some(position) = position
                 && let Some(job) = state.queue.remove(position)
             {

@@ -29,6 +29,13 @@ pub(crate) struct BranchWorkKey {
     branch: [u8; 16],
 }
 impl BranchWorkKey {
+    fn database_key(&self) -> DatabaseWorkKey {
+        DatabaseWorkKey {
+            store: self.store.clone(),
+            namespace: self.namespace.clone(),
+            database: self.database.clone(),
+        }
+    }
     pub(crate) fn new(descriptor: &WorkDescriptor) -> Result<Self, ExecutionError> {
         let branch = descriptor.branch();
         Ok(Self {
@@ -39,6 +46,12 @@ impl BranchWorkKey {
         })
     }
 }
+#[derive(Clone, Eq, Hash, PartialEq)]
+struct DatabaseWorkKey {
+    store: StoreId,
+    namespace: NamespaceId,
+    database: DatabaseId,
+}
 #[derive(Default)]
 struct Counts {
     queued: usize,
@@ -47,12 +60,14 @@ struct Counts {
 #[derive(Default)]
 pub(crate) struct Governor {
     branches: HashMap<BranchWorkKey, Counts>,
+    databases: HashMap<DatabaseWorkKey, Counts>,
 }
 impl Governor {
     pub(crate) fn admit(
         &mut self,
         key: &BranchWorkKey,
         limits: ScopeLimits,
+        database_limits: ScopeLimits,
     ) -> Result<(), ExecutionError> {
         if self
             .branches
@@ -61,19 +76,49 @@ impl Governor {
         {
             return Err(ExecutionError::Backpressure(Backpressure::BranchQueue));
         }
+        let database = key.database_key();
+        if self
+            .databases
+            .get(&database)
+            .is_some_and(|counts| counts.queued >= database_limits.maximum_queued)
+        {
+            return Err(ExecutionError::Backpressure(Backpressure::DatabaseQueue));
+        }
         self.branches.try_reserve(1).map_err(|error| {
             orven_core::Error::with_source(orven_core::ErrorKind::ResourceExhausted, error)
         })?;
+        self.databases.try_reserve(1).map_err(|error| {
+            orven_core::Error::with_source(orven_core::ErrorKind::ResourceExhausted, error)
+        })?;
         self.branches.entry(key.clone()).or_default().queued += 1;
+        self.databases.entry(database).or_default().queued += 1;
         Ok(())
     }
-    pub(crate) fn can_run(&self, key: &BranchWorkKey, limits: ScopeLimits) -> bool {
+    pub(crate) fn can_run(
+        &self,
+        key: &BranchWorkKey,
+        limits: ScopeLimits,
+        database_limits: ScopeLimits,
+    ) -> bool {
         self.branches
             .get(key)
             .is_some_and(|counts| counts.running < limits.maximum_running)
+            && self
+                .databases
+                .get(&key.database_key())
+                .is_some_and(|counts| counts.running < database_limits.maximum_running)
     }
     pub(crate) fn start(&mut self, key: &BranchWorkKey) -> Result<(), ExecutionError> {
         let counts = self.branches.get_mut(key).ok_or(ExecutionError::Poisoned)?;
+        counts.queued = counts
+            .queued
+            .checked_sub(1)
+            .ok_or(ExecutionError::Poisoned)?;
+        counts.running += 1;
+        let counts = self
+            .databases
+            .get_mut(&key.database_key())
+            .ok_or(ExecutionError::Poisoned)?;
         counts.queued = counts
             .queued
             .checked_sub(1)
@@ -95,6 +140,20 @@ impl Governor {
         *count = count.checked_sub(1).ok_or(ExecutionError::Poisoned)?;
         if counts.queued == 0 && counts.running == 0 {
             self.branches.remove(key);
+        }
+        let database = key.database_key();
+        let counts = self
+            .databases
+            .get_mut(&database)
+            .ok_or(ExecutionError::Poisoned)?;
+        let count = if running {
+            &mut counts.running
+        } else {
+            &mut counts.queued
+        };
+        *count = count.checked_sub(1).ok_or(ExecutionError::Poisoned)?;
+        if counts.queued == 0 && counts.running == 0 {
+            self.databases.remove(&database);
         }
         Ok(())
     }
