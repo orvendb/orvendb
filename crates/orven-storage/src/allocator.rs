@@ -65,7 +65,11 @@ impl<'a> AppendAllocator<'a> {
             crate::checked_page_range(index, self.layout.page_size(), self.layout.segment_bytes())
                 .map_err(|error| crate::PageDecodeError::new(id, error.into()))?;
         crate::file_io::seek_to(&mut file, range.start)?;
-        page.write_to(&mut file).map_err(SegmentError::Write)?;
+        page.write_to(&mut crate::io_counters::MeasuredIo::new(
+            &mut file,
+            self.storage.counters(),
+        ))
+        .map_err(SegmentError::Write)?;
         self.storage.verify()?;
         Ok(())
     }

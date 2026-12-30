@@ -14,6 +14,7 @@ pub struct ReadOnlyDataDirectory {
 pub struct ReadOnlyFile<'a> {
     directory: &'a ReadOnlyDataDirectory,
     file: PrivateFile,
+    counters: Option<std::sync::Arc<crate::io_counters::StorageIoCounters>>,
 }
 
 impl ReadOnlyDataDirectory {
@@ -46,6 +47,7 @@ impl ReadOnlyDataDirectory {
         Ok(ReadOnlyFile {
             directory: self,
             file,
+            counters: None,
         })
     }
 }
@@ -53,7 +55,21 @@ impl ReadOnlyDataDirectory {
 impl Read for ReadOnlyFile<'_> {
     fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
         self.directory.verify().map_err(io::Error::other)?;
-        self.file.read(buffer)
+        let result = self.file.read(buffer);
+        if let Some(counters) = &self.counters {
+            counters.observe_read(&result);
+        }
+        result
+    }
+}
+
+impl ReadOnlyFile<'_> {
+    pub(crate) fn with_counters(
+        mut self,
+        counters: std::sync::Arc<crate::io_counters::StorageIoCounters>,
+    ) -> Self {
+        self.counters = Some(counters);
+        self
     }
 }
 

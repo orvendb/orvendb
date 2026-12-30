@@ -43,7 +43,7 @@ impl WritableStorage {
                 {
                     return Err(SegmentError::InvalidLength);
                 }
-                file.sync_all().map_err(DirectoryError::Filesystem)?;
+                self.counters().sync_file(&file)?;
                 Ok(())
             })();
             if let Err(source) = result

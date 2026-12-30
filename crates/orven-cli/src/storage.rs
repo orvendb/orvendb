@@ -44,6 +44,7 @@ pub fn inspect(arguments: InspectionArguments) -> Result<Value, CliError> {
     let report = storage
         .inspect_integrity(layout, options)
         .map_err(orven_core::Error::from)?;
+    let io = storage.io_stats();
     storage.close().map_err(orven_core::Error::from)?;
     Ok(json!({
         "scope":"ownership_manifest_allocator_segments_page_frames",
@@ -58,5 +59,11 @@ pub fn inspect(arguments: InspectionArguments) -> Result<Value, CliError> {
         "issue_count":report.issue_count,
         "issues_truncated":report.issue_count>report.issues.len() as u64,
         "issues":report.issues.iter().map(|issue|json!({"segment":issue.segment.map(|segment|segment.0),"page_slot":issue.page_slot,"code":issue.code})).collect::<Vec<_>>()
+        ,"io":{
+            "scope":"explicit_data_io_and_sync",
+            "data_read_operations":io.data_read_operations,"data_bytes_read":io.data_bytes_read,"data_read_failures":io.data_read_failures,"data_read_interruptions":io.data_read_interruptions,
+            "data_write_operations":io.data_write_operations,"data_bytes_written":io.data_bytes_written,"data_write_failures":io.data_write_failures,"data_write_interruptions":io.data_write_interruptions,
+            "explicit_file_sync_attempts":io.explicit_file_sync_attempts,"explicit_file_sync_failures":io.explicit_file_sync_failures,"explicit_directory_sync_attempts":io.explicit_directory_sync_attempts,"explicit_directory_sync_failures":io.explicit_directory_sync_failures
+        }
     }))
 }

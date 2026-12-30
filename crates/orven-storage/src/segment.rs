@@ -114,7 +114,7 @@ pub struct SegmentFile<'a> {
 impl SegmentFile<'_> {
     pub fn sync_all(&self) -> Result<(), SegmentError> {
         self.owner.verify()?;
-        self.file.sync_all().map_err(DirectoryError::Filesystem)?;
+        self.owner.counters().sync_file(&self.file)?;
         self.owner.verify()?;
         Ok(())
     }
@@ -142,7 +142,11 @@ impl WritableStorage {
         let range = crate::checked_page_range(index, layout.page_size, layout.segment_bytes())
             .map_err(|error| crate::PageDecodeError::new(id, error.into()))?;
         crate::file_io::seek_to(&mut file, range.start)?;
-        let page = crate::PageReadBuffer::read(&mut file, layout.page_size, id)?;
+        let page = crate::PageReadBuffer::read(
+            &mut crate::io_counters::MeasuredIo::new(&mut file, self.counters()),
+            layout.page_size,
+            id,
+        )?;
         self.verify()?;
         Ok(page)
     }
@@ -225,7 +229,7 @@ impl WritableStorage {
             .map_err(DirectoryError::Filesystem)?;
         file.set_len(layout.segment_bytes())
             .map_err(DirectoryError::Filesystem)?;
-        file.sync_all().map_err(DirectoryError::Filesystem)?;
+        self.counters().sync_file(&file)?;
         self.sync_directory()?;
         self.verify()?;
         Ok(file)
@@ -251,7 +255,11 @@ impl ReadOnlyStorage {
         let range = crate::checked_page_range(index, layout.page_size, layout.segment_bytes())
             .map_err(|error| crate::PageDecodeError::new(id, error.into()))?;
         crate::file_io::seek_to(&mut file, range.start)?;
-        let page = crate::PageReadBuffer::read(&mut file, layout.page_size, id)?;
+        let page = crate::PageReadBuffer::read(
+            &mut crate::io_counters::MeasuredIo::new(&mut file, self.counters()),
+            layout.page_size,
+            id,
+        )?;
         self.verify()?;
         Ok(page)
     }

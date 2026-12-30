@@ -4,7 +4,7 @@ use orven_core::identifier::TransactionId;
 use orven_core::page::PageId;
 use orven_core::scope::BranchScope;
 
-use crate::{AppendAllocator, DirectoryError, SegmentError};
+use crate::{AppendAllocator, SegmentError};
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct AllocationOwner {
@@ -59,8 +59,10 @@ impl PrivateAllocation<'_, '_> {
             .storage
             .open_segment_file(self.allocator.layout, segment, true)
             .and_then(|file| {
-                file.sync_all()
-                    .map_err(DirectoryError::Filesystem)
+                self.allocator
+                    .storage
+                    .counters()
+                    .sync_file(&file)
                     .map_err(SegmentError::from)
             });
         if result.is_err() {

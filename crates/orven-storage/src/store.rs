@@ -1,6 +1,7 @@
 use std::fmt;
 use std::io::{self, Read, Write};
 use std::path::Path;
+use std::sync::Arc;
 
 use orven_core::identifier::StoreId;
 use private_fs::{Durability, FileAccess, OpenOptions, PrivateDir, PrivateFile, Publication};
@@ -14,6 +15,7 @@ use crate::{
 pub struct ReadOnlyStorage {
     directory: ReadOnlyDataDirectory,
     manifest: Manifest,
+    counters: Arc<crate::io_counters::StorageIoCounters>,
 }
 
 #[must_use = "call close to report storage flush and writer-release failures"]
@@ -21,9 +23,19 @@ pub struct WritableStorage {
     manifest_file: PrivateFile,
     writer: WriterGuard,
     manifest: Manifest,
+    counters: Arc<crate::io_counters::StorageIoCounters>,
 }
 
 impl ReadOnlyStorage {
+    pub fn io_monitor(&self) -> crate::StorageIoMonitor {
+        crate::StorageIoMonitor::new(self.counters.clone())
+    }
+    pub(crate) fn counters(&self) -> &Arc<crate::io_counters::StorageIoCounters> {
+        &self.counters
+    }
+    pub fn io_stats(&self) -> crate::StorageIoStats {
+        self.counters.snapshot()
+    }
     pub(crate) fn root(&self) -> &PrivateDir {
         self.directory.root()
     }
@@ -43,6 +55,7 @@ impl ReadOnlyStorage {
         Ok(Self {
             directory,
             manifest,
+            counters: Arc::default(),
         })
     }
 
@@ -64,7 +77,9 @@ impl ReadOnlyStorage {
     }
 
     pub fn open_file(&self, name: impl AsRef<Path>) -> Result<ReadOnlyFile<'_>, DirectoryError> {
-        self.directory.open_file(name)
+        self.directory
+            .open_file(name)
+            .map(|file| file.with_counters(self.counters.clone()))
     }
 
     pub fn close(self) -> Result<(), DirectoryError> {
@@ -73,6 +88,15 @@ impl ReadOnlyStorage {
 }
 
 impl WritableStorage {
+    pub fn io_monitor(&self) -> crate::StorageIoMonitor {
+        crate::StorageIoMonitor::new(self.counters.clone())
+    }
+    pub(crate) fn counters(&self) -> &Arc<crate::io_counters::StorageIoCounters> {
+        &self.counters
+    }
+    pub fn io_stats(&self) -> crate::StorageIoStats {
+        self.counters.snapshot()
+    }
     pub(crate) fn verify_writer(&self) -> Result<(), DirectoryError> {
         self.writer.verify()
     }
@@ -136,11 +160,7 @@ impl WritableStorage {
     pub fn close(self) -> Result<(), CloseError> {
         let verification = self.verify().err();
         let segment_flush = self.flush_segments().err();
-        let manifest_flush = self
-            .manifest_file
-            .sync_all()
-            .map_err(DirectoryError::Filesystem)
-            .err();
+        let manifest_flush = self.counters.sync_file(&self.manifest_file).err();
         let directory_flush = self.sync_directory().err();
         let Self {
             manifest_file,
@@ -178,6 +198,7 @@ impl WritableStorage {
             manifest_file,
             writer,
             manifest,
+            counters: Arc::default(),
         })
     }
 }
