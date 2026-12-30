@@ -14,6 +14,8 @@ pub enum PageError {
     InvalidPayloadRange,
     InvalidPageLength,
     ChecksumMismatch,
+    OffsetOverflow,
+    OutsideFile,
 }
 
 impl PageError {
@@ -34,6 +36,8 @@ impl fmt::Display for PageError {
             Self::InvalidPayloadRange => "page payload length or offset is invalid",
             Self::InvalidPageLength => "page byte length is invalid",
             Self::ChecksumMismatch => "page checksum does not match",
+            Self::OffsetOverflow => "page byte offset exceeds the supported address range",
+            Self::OutsideFile => "page byte range is outside the file",
         })
     }
 }
