@@ -20,6 +20,9 @@ impl ValidatedRecovery {
         if allocator.snapshot().map_err(Error::from)? != self.watermark {
             return Err(TransactionError::StaleHead);
         }
+        if allocator.reusable_pages().map_err(Error::from)? != self.reusable {
+            return Err(TransactionError::StaleHead);
+        }
         if let Some(floor) = self.plan.allocator_floor
             && (floor.next_slot() > self.watermark.next_slot()
                 || floor.last_generation() > self.watermark.last_generation())
@@ -51,7 +54,7 @@ impl RecoveredState {
         self.validated
             .watermark
             .next_slot()
-            .saturating_sub(self.validated.pages.len() as u64)
+            .saturating_sub((self.validated.pages.len() + self.validated.reusable.len()) as u64)
     }
     pub fn last_commit_sequence(&self) -> Option<CommitSequence> {
         self.validated.plan.last_commit_sequence()
@@ -64,6 +67,9 @@ impl RecoveredState {
             return Err(TransactionError::ScopeMismatch);
         }
         if allocator.snapshot().map_err(Error::from)? != self.validated.watermark {
+            return Err(TransactionError::StaleHead);
+        }
+        if allocator.reusable_pages().map_err(Error::from)? != self.validated.reusable {
             return Err(TransactionError::StaleHead);
         }
         Ok(self.validated.registry.clone())

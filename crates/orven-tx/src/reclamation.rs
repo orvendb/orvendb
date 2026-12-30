@@ -199,6 +199,14 @@ impl<I: JournalIo> Journal<I> {
             }
         }
         let marked = census(allocator, epoch.root(), &catalogs, &data, limits, cancel)?;
+        let reusable = allocator.reusable_pages().map_err(Error::from)?;
+        if marked.pages.iter().any(|page| {
+            reusable
+                .binary_search_by_key(&page.slot, |id| id.slot)
+                .is_ok()
+        }) {
+            return Err(JournalError::Corruption.into());
+        }
         let mark = ReachabilityMark {
             allocation_barrier,
             epoch,

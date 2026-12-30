@@ -88,7 +88,7 @@ impl AllocationBarrier<'_, '_> {
         if observed.is_some_and(|id| id != page) {
             return Ok(false);
         }
-        let state = self
+        let mut state = self
             .allocator
             .state
             .lock()
@@ -112,12 +112,19 @@ impl AllocationBarrier<'_, '_> {
             .free_slots
             .lock()
             .map_err(|_| SegmentError::AllocatorPoisoned)?;
-        if free.iter().any(|id| id.slot == page.slot) {
-            return Ok(false);
+        let position = match free.binary_search_by_key(&page.slot, |id| id.slot) {
+            Ok(_) => return Ok(false),
+            Err(position) => position,
+        };
+        if free.len() >= crate::free_list::MAX_FREE_PAGES {
+            return Err(SegmentError::Capacity.into());
         }
         free.try_reserve(1)
             .map_err(|error| io::Error::new(io::ErrorKind::OutOfMemory, error))?;
-        free.push(page);
+        free.insert(position, page);
+        state.poisoned = true;
+        crate::free_list::save(self.allocator.storage, self.allocator.layout, *state, &free)?;
+        state.poisoned = false;
         protected.remove(&page);
         Ok(true)
     }
@@ -131,7 +138,7 @@ impl AllocationBarrier<'_, '_> {
             slot,
             generation: self.watermark.last_generation(),
         });
-        let state = self
+        let mut state = self
             .allocator
             .state
             .lock()
@@ -152,12 +159,19 @@ impl AllocationBarrier<'_, '_> {
             .free_slots
             .lock()
             .map_err(|_| SegmentError::AllocatorPoisoned)?;
-        if free.iter().any(|id| id.slot == slot) {
-            return Ok(false);
+        let position = match free.binary_search_by_key(&slot, |id| id.slot) {
+            Ok(_) => return Ok(false),
+            Err(position) => position,
+        };
+        if free.len() >= crate::free_list::MAX_FREE_PAGES {
+            return Err(SegmentError::Capacity.into());
         }
         free.try_reserve(1)
             .map_err(|error| io::Error::new(io::ErrorKind::OutOfMemory, error))?;
-        free.push(page);
+        free.insert(position, page);
+        state.poisoned = true;
+        crate::free_list::save(self.allocator.storage, self.allocator.layout, *state, &free)?;
+        state.poisoned = false;
         Ok(true)
     }
 }

@@ -150,11 +150,12 @@ impl<'a> AppendAllocator<'a> {
                 remaining -= length as u64;
             }
         }
+        let free_slots = crate::free_list::load(storage, layout, state)?;
         Ok(Self {
             storage,
             layout,
             state: Mutex::new(state),
-            free_slots: Mutex::new(Vec::new()),
+            free_slots: Mutex::new(free_slots),
             protected: Mutex::new(HashMap::new()),
             limits,
         })
@@ -218,10 +219,11 @@ impl<'a> AppendAllocator<'a> {
             }
             Err(error) => return Err(error),
         };
+        state.poisoned = true;
         if recycled.is_some() {
             free_slots.pop();
+            crate::free_list::save(self.storage, self.layout, *state, &free_slots)?;
         }
-        state.poisoned = true;
         let file = match existing {
             Some(file) => file,
             None => self.storage.create_segment_file(self.layout, segment)?,
@@ -247,7 +249,7 @@ impl<'a> AppendAllocator<'a> {
     }
 
     pub(crate) fn recycle_allocation(&self, page: PageId) -> Result<(), SegmentError> {
-        let state = self
+        let mut state = self
             .state
             .lock()
             .map_err(|_| SegmentError::AllocatorPoisoned)?;
@@ -268,12 +270,19 @@ impl<'a> AppendAllocator<'a> {
             .free_slots
             .lock()
             .map_err(|_| SegmentError::AllocatorPoisoned)?;
-        if free.iter().any(|id| id.slot == page.slot) {
-            return Err(SegmentError::InvalidAllocatorState);
+        let position = match free.binary_search_by_key(&page.slot, |id| id.slot) {
+            Ok(_) => return Err(SegmentError::InvalidAllocatorState),
+            Err(position) => position,
+        };
+        if free.len() >= crate::free_list::MAX_FREE_PAGES {
+            return Err(SegmentError::Capacity);
         }
         free.try_reserve(1)
             .map_err(|error| io::Error::new(io::ErrorKind::OutOfMemory, error))?;
-        free.push(page);
+        free.insert(position, page);
+        state.poisoned = true;
+        crate::free_list::save(self.storage, self.layout, *state, &free)?;
+        state.poisoned = false;
         protected.remove(&page);
         Ok(())
     }

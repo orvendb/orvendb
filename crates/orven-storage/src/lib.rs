@@ -65,3 +65,4 @@ pub use allocator::{ALLOCATION_STATE_FILE, AppendAllocator};
 pub use allocator_snapshot::AllocatorSnapshot;
 mod reclamation;
 pub use reclamation::AllocationBarrier;
+mod free_list;

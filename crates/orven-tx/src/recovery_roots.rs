@@ -56,6 +56,7 @@ pub struct ValidatedRecovery {
     pub(crate) pages: Vec<PageId>,
     pub(crate) reads: u64,
     pub(crate) watermark: AllocatorSnapshot,
+    pub(crate) reusable: Vec<PageId>,
 }
 impl ValidatedRecovery {
     pub fn registry_root(&self) -> Result<TreeRoot, TransactionError> {
@@ -295,7 +296,16 @@ impl ReplayPlan {
         if allocator.snapshot().map_err(Error::from)? != watermark {
             return Err(TransactionError::StaleHead);
         }
+        let reusable = allocator.reusable_pages().map_err(Error::from)?;
+        if marked.pages.iter().any(|page| {
+            reusable
+                .binary_search_by_key(&page.slot, |id| id.slot)
+                .is_ok()
+        }) {
+            return Err(crate::journal::JournalError::Corruption.into());
+        }
         Ok(ValidatedRecovery {
+            reusable,
             plan: self,
             registry,
             pages: marked.pages,
