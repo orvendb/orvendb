@@ -74,6 +74,38 @@ impl<'reader, 'source, R: PageReader + ?Sized> DocumentSnapshot<'reader, 'source
     pub fn root(&self) -> &TreeRoot {
         self.pin.root()
     }
+    pub fn schema_version(
+        &self,
+        collection: &CollectionId,
+        version: u64,
+        cancel: &CancellationToken,
+    ) -> Result<Option<CollectionSchema>, TransactionError> {
+        if !(1..=1024).contains(&version) {
+            return Err(TransactionError::Limit);
+        }
+        CatalogView::new(self.reader, self.pin.root())
+            .collection(CollectionSelector::Id(collection), cancel)?
+            .ok_or(CatalogError::Missing)?;
+        let Some(bytes) = snapshot_bytes(
+            self.reader,
+            self.pin.root(),
+            &schema_root_key()?,
+            &schema_version_key(collection, version),
+            131072,
+            cancel,
+        )?
+        else {
+            return Ok(None);
+        };
+        let schema = CollectionSchema::decode(&bytes)?;
+        if schema.scope() != self.pin.root().database()
+            || schema.collection() != collection
+            || schema.identity().version().get() != version
+        {
+            return Err(CatalogError::Encoding.into());
+        }
+        Ok(Some(schema))
+    }
     pub(crate) fn record(
         &self,
         collection: &CollectionId,
@@ -104,20 +136,10 @@ impl<'reader, 'source, R: PageReader + ?Sized> DocumentSnapshot<'reader, 'source
             return Err(TransactionError::ScopeMismatch);
         }
         if let Some(identity) = record.schema() {
-            let bytes = snapshot_bytes(
-                self.reader,
-                self.pin.root(),
-                &schema_root_key()?,
-                &schema_version_key(collection, identity.version().get()),
-                131072,
-                cancel,
-            )?
-            .ok_or(CatalogError::Encoding)?;
-            let schema = CollectionSchema::decode(&bytes)?;
-            if schema.scope() != self.pin.root().database()
-                || schema.collection() != collection
-                || schema.identity() != identity
-            {
+            let schema = self
+                .schema_version(collection, identity.version().get(), cancel)?
+                .ok_or(CatalogError::Encoding)?;
+            if schema.identity() != identity {
                 return Err(CatalogError::Encoding.into());
             }
             if let Some(body) = record.body() {

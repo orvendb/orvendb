@@ -9,12 +9,17 @@ use orven_core::{
 use orven_document::{SchemaDefinition, SchemaIdentity};
 
 impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
-    pub(crate) fn schema_version(
+    pub fn schema_version(
         &mut self,
         collection: &CollectionId,
         version: u64,
         cancel: &CancellationToken,
     ) -> Result<Option<CollectionSchema>, TransactionError> {
+        if !(1..=1024).contains(&version) {
+            return Err(TransactionError::Limit);
+        }
+        self.collection(CollectionSelector::Id(collection), cancel)?
+            .ok_or(CatalogError::Missing)?;
         let Some(bytes) = self.read_bytes(
             &schema_root_key()?,
             &schema_version_key(collection, version),
@@ -76,6 +81,14 @@ impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
         activate: bool,
         cancel: &CancellationToken,
     ) -> Result<(), TransactionError> {
+        if let Some(previous) = self.schema_version(
+            schema.collection(),
+            schema.identity().version().get(),
+            cancel,
+        )? && previous != *schema
+        {
+            return Err(CatalogError::Duplicate.into());
+        }
         self.stage(
             &schema_root_key()?,
             &schema_version_key(schema.collection(), schema.identity().version().get()),
