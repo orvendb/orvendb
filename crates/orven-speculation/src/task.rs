@@ -3,9 +3,11 @@ use std::{
     sync::Arc,
 };
 
+use crate::telemetry::TaskStatus;
 use crate::{ExecutionError, WorkContext, completion::Completion};
 
 pub(crate) trait Task: Send {
+    fn status(&self) -> TaskStatus;
     fn execute(&mut self, context: &mut WorkContext);
     fn complete(self: Box<Self>);
     fn reject(self: Box<Self>, error: ExecutionError);
@@ -20,6 +22,14 @@ where
     F: FnOnce(&mut WorkContext) -> Result<T, ExecutionError> + Send,
     T: Send,
 {
+    fn status(&self) -> TaskStatus {
+        match self.outcome.as_ref() {
+            Some(Ok(_)) => TaskStatus::Succeeded,
+            Some(Err(ExecutionError::Cancelled)) => TaskStatus::Cancelled,
+            Some(Err(ExecutionError::Panicked)) | None => TaskStatus::Panicked,
+            _ => TaskStatus::Failed,
+        }
+    }
     fn execute(&mut self, context: &mut WorkContext) {
         self.outcome = Some(match self.work.take() {
             Some(work) => catch_unwind(AssertUnwindSafe(|| {

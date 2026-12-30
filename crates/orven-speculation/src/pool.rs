@@ -3,6 +3,7 @@ use std::{
     panic::{AssertUnwindSafe, catch_unwind},
     sync::{Arc, Condvar, Mutex, Weak},
     thread::{self, JoinHandle},
+    time::{Duration, Instant},
 };
 
 use crate::{
@@ -11,6 +12,7 @@ use crate::{
     completion::Completion,
     governor::{BranchWorkKey, Governor},
     task::{Task, TypedTask},
+    telemetry::{QueueTelemetry, SchedulerSnapshot, ScopeLoad, TaskStatus},
 };
 
 #[derive(Clone, Copy, Debug)]
@@ -46,12 +48,14 @@ impl Default for PoolConfig {
     }
 }
 struct Job {
+    enqueued: Instant,
     id: u64,
     key: BranchWorkKey,
     descriptor: WorkDescriptor,
     task: Box<dyn Task>,
 }
 struct State {
+    totals: QueueTelemetry,
     next_id: u64,
     running: HashMap<u64, orven_core::cancellation::CancellationToken>,
     production_streak: usize,
@@ -101,14 +105,20 @@ impl WorkCancellation {
                 .reserved_units
                 .checked_sub(job.descriptor.estimate().execution_units())
                 .ok_or(ExecutionError::Poisoned)?;
+            state.totals.waited(job.enqueued.elapsed());
+            state.totals.finished(TaskStatus::Cancelled, Duration::ZERO);
             drop(state);
             job.descriptor.cancellation().cancel();
             drop(job.descriptor);
             shared.changed.notify_all();
-            catch_unwind(AssertUnwindSafe(|| {
+            if catch_unwind(AssertUnwindSafe(|| {
                 job.task.reject(ExecutionError::Cancelled)
             }))
-            .map_err(|_| ExecutionError::Panicked)?;
+            .is_err()
+            {
+                record_wake_failure(&shared);
+                return Err(ExecutionError::Panicked);
+            }
             Ok(true)
         } else if let Some(token) = state.running.get(&self.id) {
             token.cancel();
@@ -149,6 +159,7 @@ impl CpuPool {
         })?;
         let shared = Arc::new(Shared {
             state: Mutex::new(State {
+                totals: QueueTelemetry::default(),
                 next_id: 0,
                 running,
                 production_streak: 0,
@@ -186,7 +197,71 @@ impl CpuPool {
     }
 }
 impl CpuExecutor {
+    pub fn snapshot(&self) -> Result<SchedulerSnapshot, ExecutionError> {
+        let state = self
+            .shared
+            .state
+            .lock()
+            .map_err(|_| ExecutionError::Poisoned)?;
+        let (tracked_branches, tracked_databases) = state.governor.tracked();
+        Ok(SchedulerSnapshot {
+            queued: state.queue.len(),
+            running: state.active,
+            reserved_memory_bytes: state.reserved_memory,
+            reserved_execution_units: state.reserved_units,
+            tracked_branches,
+            tracked_databases,
+            accepting: !state.closing,
+            totals: state.totals,
+        })
+    }
+    pub fn branch_load(
+        &self,
+        branch: &orven_branch::BranchIdentity,
+    ) -> Result<ScopeLoad, ExecutionError> {
+        let key = BranchWorkKey::for_branch(branch)?;
+        Ok(self
+            .shared
+            .state
+            .lock()
+            .map_err(|_| ExecutionError::Poisoned)?
+            .governor
+            .branch_load(&key))
+    }
+    pub fn database_load(
+        &self,
+        store: &orven_core::identifier::StoreId,
+        database: &orven_core::scope::DatabaseScope,
+    ) -> Result<ScopeLoad, ExecutionError> {
+        Ok(self
+            .shared
+            .state
+            .lock()
+            .map_err(|_| ExecutionError::Poisoned)?
+            .governor
+            .database_load(store, database))
+    }
     pub fn submit<F, T>(
+        &self,
+        descriptor: WorkDescriptor,
+        work: F,
+    ) -> Result<WorkHandle<T>, ExecutionError>
+    where
+        F: FnOnce(&mut WorkContext) -> Result<T, ExecutionError> + Send + 'static,
+        T: Send + 'static,
+    {
+        let result = self.submit_inner(descriptor, work);
+        if result.is_err() {
+            let mut state = self
+                .shared
+                .state
+                .lock()
+                .map_err(|_| ExecutionError::Poisoned)?;
+            state.totals.rejected = state.totals.rejected.saturating_add(1);
+        }
+        result
+    }
+    fn submit_inner<F, T>(
         &self,
         descriptor: WorkDescriptor,
         work: F,
@@ -241,6 +316,7 @@ impl CpuExecutor {
         state.governor.admit(&key, limits, database_limits)?;
         let completion = Completion::new();
         let job = Job {
+            enqueued: Instant::now(),
             id,
             key,
             descriptor,
@@ -257,6 +333,7 @@ impl CpuExecutor {
         state.reserved_memory = memory;
         state.reserved_units = units;
         state.next_id = id;
+        state.totals.accepted = state.totals.accepted.saturating_add(1);
         drop(state);
         self.shared.changed.notify_one();
         Ok(WorkHandle::new(
@@ -323,6 +400,8 @@ fn worker_loop(shared: Arc<Shared>) {
                     return;
                 }
                 state.active += 1;
+                state.totals.started = state.totals.started.saturating_add(1);
+                state.totals.waited(job.enqueued.elapsed());
                 state
                     .running
                     .insert(job.id, job.descriptor.cancellation().clone());
@@ -352,10 +431,12 @@ fn worker_loop(shared: Arc<Shared>) {
         let estimate = job.descriptor.estimate();
         let mut context = WorkContext::new(job.descriptor);
         let mut task = job.task;
+        let started = Instant::now();
         task.execute(&mut context);
         drop(context);
         match shared.state.lock() {
             Ok(mut state) => {
+                state.totals.finished(task.status(), started.elapsed());
                 state.running.remove(&job.id);
                 if state.governor.release(&job.key, true).is_err() {
                     state.closing = true;
@@ -374,7 +455,9 @@ fn worker_loop(shared: Arc<Shared>) {
             }
         }
         shared.changed.notify_all();
-        let _ = catch_unwind(AssertUnwindSafe(|| task.complete()));
+        if catch_unwind(AssertUnwindSafe(|| task.complete())).is_err() {
+            record_wake_failure(&shared);
+        }
     }
 }
 fn fail_pending(shared: &Shared) {
@@ -387,6 +470,8 @@ fn fail_pending(shared: &Shared) {
             state.closing = true;
             let job = state.queue.try_pop();
             if let Some(job) = &job {
+                state.totals.waited(job.enqueued.elapsed());
+                state.totals.finished(TaskStatus::Failed, Duration::ZERO);
                 if state.governor.release(&job.key, false).is_err() {
                     state.closing = true;
                 }
@@ -402,14 +487,25 @@ fn fail_pending(shared: &Shared) {
         match job {
             Some(job) => {
                 drop(job.descriptor);
-                let _ = catch_unwind(AssertUnwindSafe(|| {
+                if catch_unwind(AssertUnwindSafe(|| {
                     job.task.reject(ExecutionError::Poisoned)
-                }));
+                }))
+                .is_err()
+                {
+                    record_wake_failure(shared);
+                }
             }
             None => break,
         }
     }
     shared.changed.notify_all();
+}
+fn record_wake_failure(shared: &Shared) {
+    let mut state = match shared.state.lock() {
+        Ok(state) => state,
+        Err(poisoned) => poisoned.into_inner(),
+    };
+    state.totals.wake_failures = state.totals.wake_failures.saturating_add(1);
 }
 impl Drop for CpuPool {
     fn drop(&mut self) {

@@ -2,7 +2,7 @@ use std::collections::HashMap;
 
 use orven_core::identifier::{DatabaseId, NamespaceId, StoreId};
 
-use crate::{Backpressure, ExecutionError, WorkDescriptor};
+use crate::{Backpressure, ExecutionError, ScopeLoad, WorkDescriptor};
 
 #[derive(Clone, Copy, Debug)]
 pub struct ScopeLimits {
@@ -29,6 +29,16 @@ pub(crate) struct BranchWorkKey {
     branch: [u8; 16],
 }
 impl BranchWorkKey {
+    pub(crate) fn for_branch(
+        branch: &orven_branch::BranchIdentity,
+    ) -> Result<Self, ExecutionError> {
+        Ok(Self {
+            store: branch.store_id().clone(),
+            namespace: branch.database().namespace.clone(),
+            database: branch.database().database.clone(),
+            branch: branch.bytes()?,
+        })
+    }
     fn database_key(&self) -> DatabaseWorkKey {
         DatabaseWorkKey {
             store: self.store.clone(),
@@ -63,6 +73,34 @@ pub(crate) struct Governor {
     databases: HashMap<DatabaseWorkKey, Counts>,
 }
 impl Governor {
+    pub(crate) fn tracked(&self) -> (usize, usize) {
+        (self.branches.len(), self.databases.len())
+    }
+    pub(crate) fn branch_load(&self, key: &BranchWorkKey) -> ScopeLoad {
+        self.branches
+            .get(key)
+            .map_or(ScopeLoad::default(), |counts| ScopeLoad {
+                queued: counts.queued,
+                running: counts.running,
+            })
+    }
+    pub(crate) fn database_load(
+        &self,
+        store: &StoreId,
+        database: &orven_core::scope::DatabaseScope,
+    ) -> ScopeLoad {
+        let key = DatabaseWorkKey {
+            store: store.clone(),
+            namespace: database.namespace.clone(),
+            database: database.database.clone(),
+        };
+        self.databases
+            .get(&key)
+            .map_or(ScopeLoad::default(), |counts| ScopeLoad {
+                queued: counts.queued,
+                running: counts.running,
+            })
+    }
     pub(crate) fn admit(
         &mut self,
         key: &BranchWorkKey,
