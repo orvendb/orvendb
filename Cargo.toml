@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/orven-core", "crates/orven-storage", "crates/orven-cli", "crates/orven-branch", "crates/orven-catalog", "crates/orven-tx"]
+members = ["crates/orven-core", "crates/orven-storage", "crates/orven-cli", "crates/orven-branch", "crates/orven-catalog", "crates/orven-tx", "crates/orven-speculation"]
 default-members = ["crates/orven-cli"]
 resolver = "3"
 
@@ -17,6 +17,7 @@ orven-storage = { path = "crates/orven-storage", version = "=0.1.0-dev.0" }
 orven-branch = { path = "crates/orven-branch", version = "=0.1.0-dev.0" }
 orven-catalog = { path = "crates/orven-catalog", version = "=0.1.0-dev.0" }
 orven-tx = { path = "crates/orven-tx", version = "=0.1.0-dev.0" }
+orven-speculation = { path = "crates/orven-speculation", version = "=0.1.0-dev.0" }
 private-fs = "=0.2.2"
 getrandom = "=0.4.4"
 crc32fast = "=1.5.0"
