@@ -34,7 +34,7 @@ fn snapshot_key(reference: &SnapshotReference) -> Result<Vec<u8>, BranchError> {
     key.extend_from_slice(reference.snapshot.as_str().as_bytes());
     Ok(key)
 }
-fn order_key(order: u64) -> [u8; 9] {
+pub(crate) fn order_key(order: u64) -> [u8; 9] {
     let mut key = [0; 9];
     if let Some(first) = key.first_mut() {
         *first = b'O';
