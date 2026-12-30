@@ -21,7 +21,7 @@ impl OwnedLeafValue {
             Self::Overflow(descriptor) => LeafValue::Overflow(*descriptor),
         }
     }
-    fn copy(value: LeafValue<'_>) -> Result<Self, TreeError> {
+    pub(crate) fn copy(value: LeafValue<'_>) -> Result<Self, TreeError> {
         match value {
             LeafValue::Inline(bytes) => Ok(Self::Inline(copy_bytes(bytes)?)),
             LeafValue::Overflow(descriptor) => Ok(Self::Overflow(descriptor)),

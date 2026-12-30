@@ -33,6 +33,29 @@ pub(crate) struct Fence {
 }
 
 impl Fence {
+    pub(crate) fn internal_child(
+        &self,
+        node: &InternalNode<'_>,
+        index: usize,
+    ) -> Result<Self, TreeError> {
+        if index > node.separator_count() {
+            return Err(TreeError::EntryIndex);
+        }
+        let lower = if index == 0 {
+            self.lower.as_deref()
+        } else {
+            Some(node.separator(index - 1)?.key)
+        };
+        let upper = if index == node.separator_count() {
+            self.upper.as_deref()
+        } else {
+            Some(node.separator(index)?.key)
+        };
+        Ok(Self {
+            lower: lower.map(copy_bytes).transpose()?,
+            upper: upper.map(copy_bytes).transpose()?,
+        })
+    }
     pub(crate) fn check(&self, first: &[u8], last: &[u8]) -> Result<(), TreeError> {
         if self
             .lower

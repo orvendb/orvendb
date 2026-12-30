@@ -1,0 +1,199 @@
+use std::{collections::HashSet, fmt, iter::FusedIterator};
+
+use orven_core::{
+    cancellation::CancellationToken,
+    page::{PageId, PageReader},
+};
+
+use super::{
+    InternalNode, LeafNode, MAX_TREE_HEIGHT, OwnedLeafValue, TraversalLimits, TreeError,
+    TreeReader, TreeRoot, private_leaf::copy_bytes, walk::Fence,
+};
+use crate::PageReadBuffer;
+
+pub struct RangeEntry {
+    pub key: Vec<u8>,
+    pub value: OwnedLeafValue,
+}
+impl fmt::Debug for RangeEntry {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("RangeEntry")
+            .field("key_bytes", &self.key.len())
+            .field("value", &self.value)
+            .finish_non_exhaustive()
+    }
+}
+
+struct Pending {
+    page: PageId,
+    height: u8,
+    fence: Fence,
+}
+struct Frame {
+    buffer: PageReadBuffer,
+    height: u8,
+    fence: Fence,
+    position: usize,
+}
+enum Step {
+    Descend(Pending),
+    Yield(RangeEntry),
+    Pop,
+}
+
+pub struct RangeIter<'reader, 'source, R: PageReader + ?Sized> {
+    reader: &'reader TreeReader<'source, R>,
+    root: TreeRoot,
+    cancel: CancellationToken,
+    limits: TraversalLimits,
+    stack: Vec<Frame>,
+    seen: HashSet<u64>,
+    pending: Option<Pending>,
+    reads: u64,
+    done: bool,
+}
+
+impl<'source, R: PageReader + ?Sized> TreeReader<'source, R> {
+    pub fn range<'reader>(
+        &'reader self,
+        root: &TreeRoot,
+        limits: TraversalLimits,
+        cancel: CancellationToken,
+    ) -> Result<RangeIter<'reader, 'source, R>, TreeError> {
+        cancel.check()?;
+        self.check_root(root)?;
+        Ok(RangeIter {
+            reader: self,
+            root: root.clone(),
+            cancel,
+            limits,
+            stack: Vec::new(),
+            seen: HashSet::new(),
+            pending: root.local().page_id().map(|page| Pending {
+                page,
+                height: root.local().height(),
+                fence: Fence::default(),
+            }),
+            reads: 0,
+            done: false,
+        })
+    }
+}
+
+impl<R: PageReader + ?Sized> RangeIter<'_, '_, R> {
+    fn finish(&mut self) {
+        self.stack.clear();
+        self.seen.clear();
+        self.pending = None;
+        self.done = true;
+    }
+    pub fn root(&self) -> &TreeRoot {
+        &self.root
+    }
+    pub fn page_reads(&self) -> u64 {
+        self.reads
+    }
+
+    fn advance(&mut self) -> Result<Option<RangeEntry>, TreeError> {
+        loop {
+            self.cancel.check()?;
+            if let Some(Pending {
+                page,
+                height,
+                fence,
+            }) = self.pending.take()
+            {
+                if self.reads >= self.limits.maximum_pages {
+                    return Err(TreeError::TraversalLimit);
+                }
+                self.reads += 1;
+                self.seen.try_reserve(1)?;
+                if !self.seen.insert(page.slot) {
+                    return Err(TreeError::AtPage {
+                        page,
+                        source: Box::new(TreeError::Cycle),
+                    });
+                }
+                if self.stack.len() >= MAX_TREE_HEIGHT as usize {
+                    return Err(TreeError::DepthLimit);
+                }
+                let buffer = self.reader.read_node(page, height, &fence, &self.cancel)?;
+                self.stack.try_reserve(1)?;
+                self.stack.push(Frame {
+                    buffer,
+                    height,
+                    fence,
+                    position: 0,
+                });
+            }
+            let Some(frame) = self.stack.last_mut() else {
+                return Ok(None);
+            };
+            let step = if frame.height == 1 {
+                let leaf = LeafNode::decode(frame.buffer.payload())?;
+                if frame.position >= leaf.entry_count() {
+                    Step::Pop
+                } else {
+                    let entry = leaf.entry(frame.position)?;
+                    let entry = RangeEntry {
+                        key: copy_bytes(entry.key)?,
+                        value: OwnedLeafValue::copy(entry.value)?,
+                    };
+                    frame.position += 1;
+                    Step::Yield(entry)
+                }
+            } else {
+                let node = InternalNode::decode(frame.buffer.payload())?;
+                if frame.position > node.separator_count() {
+                    Step::Pop
+                } else {
+                    let index = frame.position;
+                    let page = if index == 0 {
+                        node.first_child()
+                    } else {
+                        node.separator(index - 1)?.right_child
+                    };
+                    let fence = frame.fence.internal_child(&node, index)?;
+                    frame.position += 1;
+                    Step::Descend(Pending {
+                        page,
+                        height: frame.height - 1,
+                        fence,
+                    })
+                }
+            };
+            match step {
+                Step::Descend(child) => self.pending = Some(child),
+                Step::Yield(entry) => {
+                    self.cancel.check()?;
+                    return Ok(Some(entry));
+                }
+                Step::Pop => {
+                    self.stack.pop();
+                }
+            }
+        }
+    }
+}
+
+impl<R: PageReader + ?Sized> Iterator for RangeIter<'_, '_, R> {
+    type Item = Result<RangeEntry, TreeError>;
+    fn next(&mut self) -> Option<Self::Item> {
+        if self.done {
+            return None;
+        }
+        match self.advance() {
+            Ok(Some(entry)) => Some(Ok(entry)),
+            Ok(None) => {
+                self.finish();
+                None
+            }
+            Err(error) => {
+                self.finish();
+                Some(Err(error))
+            }
+        }
+    }
+}
+impl<R: PageReader + ?Sized> FusedIterator for RangeIter<'_, '_, R> {}
