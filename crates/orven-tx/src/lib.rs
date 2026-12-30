@@ -1,4 +1,6 @@
+mod allocator_recovery;
 mod checkpoint;
+pub use allocator_recovery::RecoveredState;
 mod checkpoint_store;
 pub use checkpoint_store::{CheckpointSelection, CheckpointStore};
 mod commit;

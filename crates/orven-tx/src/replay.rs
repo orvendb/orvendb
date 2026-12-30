@@ -16,6 +16,7 @@ pub struct ReplayPlan {
     pub(crate) records: u64,
     pub(crate) bytes: u64,
     pub(crate) checkpoint: Option<std::num::NonZeroU64>,
+    pub(crate) allocator_floor: Option<orven_storage::AllocatorSnapshot>,
 }
 impl ReplayPlan {
     pub fn catalog_root(&self) -> &TreeRoot {
@@ -125,6 +126,7 @@ impl<I: JournalIo> Journal<I> {
             records: self.records,
             bytes: self.offset,
             checkpoint: checkpoint.map(Checkpoint::generation),
+            allocator_floor: checkpoint.map(Checkpoint::allocator),
         })
     }
 }
