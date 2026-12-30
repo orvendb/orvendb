@@ -7,6 +7,7 @@ use orven_storage::{
 use super::{BranchError, BranchHead, BranchIdentity, BranchState, ResolvedBranch};
 
 pub struct BranchWrite<'reader, 'source, R: PageReader + ?Sized> {
+    reader: &'reader TreeReader<'source, R>,
     pub(crate) pin: Option<super::RootPin>,
     tree: TreeEdit<'reader, 'source, R>,
     selected: ResolvedBranch,
@@ -57,6 +58,7 @@ impl ResolvedBranch {
             return Err(BranchError::Expired);
         }
         Ok(BranchWrite {
+            reader,
             pin: None,
             tree: reader.edit(self.head().root(), owner, limits, cancel)?,
             selected: self.clone(),
@@ -64,6 +66,37 @@ impl ResolvedBranch {
     }
 }
 impl<R: PageReader + ?Sized> BranchWrite<'_, '_, R> {
+    pub fn freeze_catalog(
+        self,
+        roots: &super::CatalogRoots,
+        allocator: &AppendAllocator<'_>,
+        revision: Revision,
+        cancel: &CancellationToken,
+    ) -> Result<PreparedBranchWrite, BranchError> {
+        self.check_expiration()?;
+        if self.tree.dirty_page_count() != 0 {
+            return Err(BranchError::InvalidState);
+        }
+        let tree = roots.freeze(
+            self.reader,
+            self.selected.head().root(),
+            self.tree.owner().clone(),
+            allocator,
+            cancel,
+        )?;
+        if tree.root() != self.selected.head().root() && revision == self.selected.head().revision()
+        {
+            return Err(BranchError::InvalidMetadata);
+        }
+        Ok(PreparedBranchWrite {
+            expected_sequence: self.selected.sequence,
+            pin: self.pin,
+            identity: self.selected.identity().clone(),
+            expected: self.selected.head().clone(),
+            tree,
+            revision,
+        })
+    }
     pub fn abort(mut self) -> Result<(), BranchError> {
         if let Some(pin) = self.pin.take() {
             pin.release()?;
