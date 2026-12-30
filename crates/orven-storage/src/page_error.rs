@@ -23,6 +23,26 @@ pub enum PageError {
 }
 
 impl PageError {
+    pub fn code(self) -> &'static str {
+        match self {
+            Self::InvalidIdentifierLength => "page_id_length",
+            Self::SlotOutOfRange => "page_slot_range",
+            Self::ZeroGeneration => "page_generation_zero",
+            Self::InvalidHeader => "page_header",
+            Self::InvalidMagic => "page_magic",
+            Self::UnsupportedVersion => "page_version",
+            Self::InvalidPayloadRange => "page_payload_range",
+            Self::InvalidPageLength => "page_length",
+            Self::ChecksumMismatch => "page_checksum",
+            Self::OffsetOverflow => "page_offset_overflow",
+            Self::OutsideFile => "page_outside_file",
+            Self::TruncatedPage => "page_truncated",
+            Self::IdentityMismatch => "page_identity",
+            Self::InvalidPadding => "page_padding",
+            Self::PayloadBounds => "page_payload_bounds",
+        }
+    }
+
     pub fn kind(self) -> ErrorKind {
         match self {
             Self::UnsupportedVersion => ErrorKind::Unsupported,

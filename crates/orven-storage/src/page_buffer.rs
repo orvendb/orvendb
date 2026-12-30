@@ -7,8 +7,8 @@ use orven_core::page::PageId;
 use orven_core::{Error, ErrorKind};
 
 use crate::{
-    PAGE_HEADER_BYTES, PageError, PageHeader, PageSizeCandidate, PageType, seal_page,
-    verify_page_checksum,
+    PAGE_HEADER_BYTES, PageDecodeError, PageError, PageHeader, PageSizeCandidate, PageType,
+    seal_page, verify_page_checksum,
 };
 
 pub struct PageReadBuffer {
@@ -90,6 +90,15 @@ impl PageReadBuffer {
         reader: &mut impl Read,
         page_size: PageSizeCandidate,
         expected: PageId,
+    ) -> Result<Self, PageDecodeError> {
+        Self::read_inner(reader, page_size, expected)
+            .map_err(|source| PageDecodeError::new(expected, source))
+    }
+
+    fn read_inner(
+        reader: &mut impl Read,
+        page_size: PageSizeCandidate,
+        expected: PageId,
     ) -> Result<Self, PageBufferError> {
         let length = page_size.bytes() as usize;
         let mut bytes = Vec::new();
@@ -104,10 +113,19 @@ impl PageReadBuffer {
                 PageBufferError::Io(error)
             }
         })?;
-        Self::decode(bytes, page_size, expected)
+        Self::decode_inner(bytes, page_size, expected)
     }
 
     pub fn decode(
+        bytes: Vec<u8>,
+        page_size: PageSizeCandidate,
+        expected: PageId,
+    ) -> Result<Self, PageDecodeError> {
+        Self::decode_inner(bytes, page_size, expected)
+            .map_err(|source| PageDecodeError::new(expected, source))
+    }
+
+    fn decode_inner(
         bytes: Vec<u8>,
         page_size: PageSizeCandidate,
         expected: PageId,
