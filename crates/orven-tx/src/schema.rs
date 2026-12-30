@@ -9,6 +9,33 @@ use orven_core::{
 use orven_document::{SchemaDefinition, SchemaIdentity};
 
 impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
+    pub fn update_schema(
+        mut self,
+        collection: &CollectionId,
+        expected: SchemaIdentity,
+        definition: SchemaDefinition,
+        cancel: &CancellationToken,
+    ) -> Result<(Self, CollectionSchema), TransactionError> {
+        let metadata = self.document_metadata(collection, cancel)?;
+        let current = self
+            .active_schema(collection, cancel)?
+            .ok_or(CatalogError::Missing)?;
+        if current.identity() != expected {
+            return Err(TransactionError::RevisionConflict {
+                expected: Some(expected.revision()),
+                observed: Some(current.identity().revision()),
+            });
+        }
+        if !definition
+            .compatibility_from(current.definition())
+            .is_compatible()
+        {
+            return Err(orven_document::DocumentError::IncompatibleSchema.into());
+        }
+        let schema = CollectionSchema::new(&metadata, definition, catalog_revision()?)?;
+        self.stage_schema(&schema, true, cancel)?;
+        Ok((self, schema))
+    }
     pub fn schema_version(
         &mut self,
         collection: &CollectionId,

@@ -7,7 +7,9 @@ pub use binary::{BINARY_JSON_REPRESENTATION, binary_hex, decode_binary_hex};
 pub use datetime::{
     TIMESTAMP_TEXT_FORMAT, format_utc_timestamp, parse_utc_timestamp, timestamp_order_key,
 };
+mod compatibility;
 mod computed;
+pub use compatibility::{CompatibilityIssue, CompatibilityIssueKind, SchemaCompatibility};
 mod reference;
 pub use reference::ReferenceTarget;
 mod identity;
