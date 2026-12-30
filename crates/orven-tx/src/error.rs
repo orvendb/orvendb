@@ -3,6 +3,10 @@ use std::{collections::TryReserveError, error::Error as StdError, fmt};
 use orven_core::{Error, ErrorKind};
 
 pub enum TransactionError {
+    AbortCleanup {
+        pin: Option<orven_branch::BranchError>,
+        admission_failed: bool,
+    },
     ReadOnly,
     InvalidKey,
     Limit,
@@ -18,6 +22,7 @@ pub enum TransactionError {
 impl TransactionError {
     pub fn kind(&self) -> ErrorKind {
         match self {
+            Self::AbortCleanup { .. } => ErrorKind::Conflict,
             Self::ReadOnly => ErrorKind::PermissionDenied,
             Self::InvalidKey => ErrorKind::InvalidInput,
             Self::Limit | Self::Allocation(_) => ErrorKind::ResourceExhausted,
@@ -31,6 +36,7 @@ impl TransactionError {
 
     pub fn code(&self) -> &'static str {
         match self {
+            Self::AbortCleanup { .. } => "transaction_abort_cleanup",
             Self::ReadOnly => "transaction_read_only",
             Self::InvalidKey => "transaction_key",
             Self::Limit => "transaction_limit",
@@ -62,6 +68,9 @@ impl fmt::Display for TransactionError {
 impl StdError for TransactionError {
     fn source(&self) -> Option<&(dyn StdError + 'static)> {
         match self {
+            Self::AbortCleanup { pin, .. } => {
+                pin.as_ref().map(|error| error as &(dyn StdError + 'static))
+            }
             Self::Branch(error) => Some(error),
             Self::Catalog(error) => Some(error),
             Self::Tree(error) => Some(error),

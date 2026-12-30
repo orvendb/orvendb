@@ -64,6 +64,29 @@ pub struct Transaction<'reader, 'source, R: PageReader + ?Sized> {
 }
 
 impl<'reader, 'source, R: PageReader + ?Sized> Transaction<'reader, 'source, R> {
+    pub fn abort(self) -> Result<(), TransactionError> {
+        let Self {
+            pin,
+            admission,
+            writes,
+            reads,
+            roots,
+            ..
+        } = self;
+        drop(writes);
+        drop(reads);
+        drop(roots);
+        let pin = pin.release().err();
+        let admission_failed = admission.release().is_err();
+        if pin.is_some() || admission_failed {
+            return Err(TransactionError::AbortCleanup {
+                pin,
+                admission_failed,
+            });
+        }
+        Ok(())
+    }
+
     pub fn identity(&self) -> &TransactionIdentity {
         &self.admission.identity
     }

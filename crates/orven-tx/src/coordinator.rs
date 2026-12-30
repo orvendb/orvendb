@@ -30,10 +30,25 @@ struct AdmissionState {
 pub(crate) struct Admission {
     state: Arc<Mutex<AdmissionState>>,
     pub(crate) identity: TransactionIdentity,
+    released: bool,
+}
+
+impl Admission {
+    pub(crate) fn release(mut self) -> Result<(), TransactionError> {
+        let mut state = self.state.lock().map_err(|_| TransactionError::Poisoned)?;
+        if !state.active.remove(self.identity.id()) {
+            return Err(TransactionError::Poisoned);
+        }
+        self.released = true;
+        Ok(())
+    }
 }
 
 impl Drop for Admission {
     fn drop(&mut self) {
+        if self.released {
+            return;
+        }
         if let Ok(mut state) = self.state.lock() {
             state.active.remove(self.identity.id());
         }
@@ -78,6 +93,7 @@ impl TransactionCoordinator {
                 return Ok(Admission {
                     state: self.admission.clone(),
                     identity,
+                    released: false,
                 });
             }
         }
