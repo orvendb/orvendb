@@ -3,6 +3,9 @@ use std::{collections::TryReserveError, error::Error as StdError, fmt};
 use orven_core::{Error, ErrorKind};
 
 pub enum TransactionError {
+    IsolationRequired,
+    IsolationConflict(crate::ConflictCategory),
+    Index(orven_index::IndexError),
     Document(orven_document::DocumentError),
     Cancelled {
         identity: Box<crate::TransactionIdentity>,
@@ -48,8 +51,40 @@ pub enum TransactionError {
 }
 
 impl TransactionError {
+    pub fn conflict_category(&self) -> Option<crate::ConflictCategory> {
+        match self {
+            Self::IsolationConflict(category) => Some(*category),
+            Self::StaleHead => Some(crate::ConflictCategory::BranchHead),
+            Self::RevisionConflict { .. } => Some(crate::ConflictCategory::PointRead),
+            Self::Index(orven_index::IndexError::Unique) => {
+                Some(crate::ConflictCategory::UniqueReservation)
+            }
+            _ => None,
+        }
+    }
+    pub fn retry_guidance(&self) -> &'static str {
+        match self {
+            Self::CommitIndeterminate { .. } | Self::GroupCommitIndeterminate { .. } => {
+                "Reconcile the durable transaction outcome before retrying."
+            }
+            Self::Index(orven_index::IndexError::Unique) => {
+                "Resolve the competing visible key; do not blindly retry the same claim."
+            }
+            Self::Index(orven_index::IndexError::Mismatch | orven_index::IndexError::Encoding) => {
+                "Validate source documents and rebuild the affected index before retrying."
+            }
+            Self::IsolationConflict(_) | Self::StaleHead | Self::RevisionConflict { .. } => {
+                "Begin a new transaction and repeat all reads and business validation before retrying."
+            }
+            Self::Limit => "Reduce the transaction or explicitly select a supported larger budget.",
+            _ => "Resolve the reported error before retrying the operation.",
+        }
+    }
     pub fn kind(&self) -> ErrorKind {
         match self {
+            Self::IsolationRequired => ErrorKind::InvalidInput,
+            Self::IsolationConflict(_) => ErrorKind::Conflict,
+            Self::Index(error) => error.kind(),
             Self::Document(error) => error.kind(),
             Self::Cancelled { .. } | Self::GroupCancelled { .. } => ErrorKind::Cancelled,
             Self::GroupCommitIndeterminate { .. } => ErrorKind::Io,
@@ -75,6 +110,18 @@ impl TransactionError {
 
     pub fn code(&self) -> &'static str {
         match self {
+            Self::IsolationRequired => "transaction_validated_mode_required",
+            Self::IsolationConflict(category) => match category {
+                crate::ConflictCategory::PointRead => "transaction_point_read_conflict",
+                crate::ConflictCategory::ExactKey => "transaction_exact_predicate_conflict",
+                crate::ConflictCategory::Range => "transaction_range_predicate_conflict",
+                crate::ConflictCategory::Count => "transaction_count_predicate_conflict",
+                crate::ConflictCategory::UniqueReservation => {
+                    "transaction_unique_reservation_conflict"
+                }
+                crate::ConflictCategory::BranchHead => "transaction_stale_head",
+            },
+            Self::Index(error) => error.code(),
             Self::Document(_) => "transaction_document",
             Self::Cancelled { .. } => "transaction_cancelled",
             Self::GroupCancelled { .. } => "transaction_group_cancelled",
@@ -119,6 +166,7 @@ impl fmt::Display for TransactionError {
 impl StdError for TransactionError {
     fn source(&self) -> Option<&(dyn StdError + 'static)> {
         match self {
+            Self::Index(error) => Some(error),
             Self::Document(error) => Some(error),
             Self::Cancelled { cleanup, .. } | Self::GroupCancelled { cleanup, .. } => cleanup
                 .as_deref()
@@ -151,6 +199,7 @@ macro_rules! convert {
 }
 
 convert!(orven_branch::BranchError, Branch);
+convert!(orven_index::IndexError, Index);
 convert!(orven_document::DocumentError, Document);
 convert!(orven_catalog::CatalogError, Catalog);
 convert!(orven_storage::tree::TreeError, Tree);

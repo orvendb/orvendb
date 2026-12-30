@@ -49,6 +49,8 @@ impl Default for TransactionLimits {
 }
 
 pub struct Transaction<'reader, 'source, R: PageReader + ?Sized> {
+    pub(crate) isolation: crate::IsolationMode,
+    pub(crate) predicates: Vec<crate::PredicateObservation>,
     pub(crate) root_removals: Vec<orven_catalog::RootKey>,
     pub(crate) writes: Vec<crate::WriteEntry>,
     pub(crate) write_bytes: usize,

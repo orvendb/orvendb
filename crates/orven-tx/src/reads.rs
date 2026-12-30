@@ -152,7 +152,7 @@ impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
             .any(|entry| entry.root_key() == root && entry.key() == key);
         let charge = std::mem::size_of::<ReadObservation>() + root.name().len() + key.len();
         if !previous
-            && (self.reads.len() >= self.limits.maximum_keys
+            && (self.reads.len().saturating_add(self.predicates.len()) >= self.limits.maximum_keys
                 || self
                     .read_bytes
                     .checked_add(self.write_bytes)

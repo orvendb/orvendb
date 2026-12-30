@@ -42,6 +42,42 @@ macro_rules! source_error {
     };
 }
 source_error!(orven_core::Error, "local storage operation failed");
+impl From<orven_index::IndexError> for LocalError {
+    fn from(error: orven_index::IndexError) -> Self {
+        Self::new(
+            error.kind(),
+            match error {
+                orven_index::IndexError::Unique => {
+                    "index_unique_conflict: duplicate visible value; change the write or index definition"
+                }
+                orven_index::IndexError::Mismatch => {
+                    "index_document_mismatch: verify the source documents and rebuild the affected index"
+                }
+                orven_index::IndexError::Encoding => {
+                    "index_encoding: index metadata or entries are invalid; validate source documents before rebuilding"
+                }
+                orven_index::IndexError::StaleGeneration => {
+                    "index_stale_generation: resolve the current definition and retry the operation"
+                }
+                orven_index::IndexError::StaleCursor => {
+                    "index_stale_cursor: resume only with the original pinned snapshot and query"
+                }
+                orven_index::IndexError::Type => {
+                    "index_field_type: a non-null indexed field has a different declared type"
+                }
+                orven_index::IndexError::Missing => {
+                    "index_missing: select an existing index in this collection and branch"
+                }
+                orven_index::IndexError::Limit => {
+                    "index_limit: index fields, keys, or work exceed the supported bounds"
+                }
+                _ => {
+                    "index operation failed; check the definition, scope, and stored index integrity"
+                }
+            },
+        )
+    }
+}
 source_error!(
     orven_catalog::CatalogError,
     "catalog operation failed; check the selected scope and name"
@@ -64,6 +100,9 @@ source_error!(
 );
 impl From<orven_tx::TransactionError> for LocalError {
     fn from(error: orven_tx::TransactionError) -> Self {
+        if let orven_tx::TransactionError::Index(error) = error {
+            return error.into();
+        }
         let message = match error {
             orven_tx::TransactionError::CommitIndeterminate { .. }
             | orven_tx::TransactionError::GroupCommitIndeterminate { .. } => {

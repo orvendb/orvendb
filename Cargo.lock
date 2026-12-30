@@ -179,6 +179,7 @@ dependencies = [
  "orven-catalog",
  "orven-core",
  "orven-document",
+ "orven-index",
  "orven-storage",
  "orven-tx",
  "private-fs",
@@ -197,6 +198,18 @@ version = "0.1.0-dev.0"
 dependencies = [
  "getrandom",
  "orven-core",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "orven-index"
+version = "0.1.0-dev.0"
+dependencies = [
+ "orven-catalog",
+ "orven-core",
+ "orven-document",
+ "orven-storage",
  "serde",
  "serde_json",
 ]
@@ -233,6 +246,7 @@ dependencies = [
  "orven-catalog",
  "orven-core",
  "orven-document",
+ "orven-index",
  "orven-storage",
 ]
 

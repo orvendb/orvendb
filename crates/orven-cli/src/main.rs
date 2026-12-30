@@ -70,6 +70,12 @@ fn run(cli: Cli) -> Result<Value, CliError> {
                 "database_operations_available": true,
                 "database_operation_scope": "offline_local",
                 "local_embedded_operations_available": true,
+                "local_index_operations_available": true,
+                "index_build_mode": "bounded_atomic_transaction",
+                "isolation_contracts": {
+                    "snapshot": orven_tx::IsolationMode::Snapshot.contract(),
+                    "validated": orven_tx::IsolationMode::Validated.contract()
+                },
                 "core": capabilities.iter().map(|capability| json!({ "name": capability.name, "status": capability.status.as_str() })).collect::<Vec<_>>(),
                 "tools": ["version", "config_check", "license_inventory", "storage_requirements","storage_inspect","local_embedded"]
             }))

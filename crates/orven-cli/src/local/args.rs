@@ -24,6 +24,11 @@ impl LocalArgs {
 }
 #[derive(Subcommand)]
 pub enum LocalCommand {
+    #[command(about = "Build, inspect, scan, and verify branch-local transactional indexes")]
+    Index {
+        #[command(subcommand)]
+        command: IndexCommand,
+    },
     #[command(about = "Create a new store and the dev namespace; refuses an existing store")]
     Init,
     #[command(about = "Inspect the selected store identity, geometry, and allocation watermark")]
@@ -56,6 +61,84 @@ pub enum LocalCommand {
     Document {
         #[command(subcommand)]
         command: DocumentCommand,
+    },
+}
+#[derive(Subcommand)]
+pub enum IndexCommand {
+    #[command(
+        about = "Atomically build a bounded index; missing sorts before null before typed values in ascending order; sparse omits absent fields and includes null"
+    )]
+    Create {
+        path: String,
+        name: String,
+        #[arg(
+            long = "field",
+            required = true,
+            help = "Repeat path:type:asc or path:type:desc; nested object paths use dots"
+        )]
+        fields: Vec<String>,
+        #[arg(long)]
+        unique: bool,
+        #[arg(long)]
+        sparse: bool,
+    },
+    List {
+        path: String,
+    },
+    Drop {
+        path: String,
+        name: String,
+        #[arg(long)]
+        if_generation: Option<String>,
+    },
+    Rebuild {
+        path: String,
+        name: String,
+        #[arg(long)]
+        if_generation: Option<String>,
+    },
+    #[command(
+        about = "Scan a pinned index; JSON arrays select leading fields, bounds select the following field; use the Rust cursor API for pagination"
+    )]
+    Scan {
+        path: String,
+        name: String,
+        #[arg(long, conflicts_with_all = ["prefix_json", "lower_json", "upper_json"])]
+        equals_json: Option<String>,
+        #[arg(long)]
+        prefix_json: Option<String>,
+        #[arg(long)]
+        lower_json: Option<String>,
+        #[arg(long)]
+        upper_json: Option<String>,
+        #[arg(long, requires = "lower_json")]
+        exclude_lower: bool,
+        #[arg(long, requires = "upper_json")]
+        exclude_upper: bool,
+        #[arg(long, default_value_t = 128)]
+        limit: usize,
+        #[arg(long)]
+        if_generation: Option<String>,
+    },
+    #[command(
+        about = "Compare index entries and typed documents in both directions at a pinned branch root"
+    )]
+    Verify {
+        path: String,
+        name: Option<String>,
+        #[arg(long, default_value_t = 100000)]
+        maximum_records: u64,
+    },
+    Stats {
+        path: String,
+        name: String,
+        #[arg(long, default_value_t = 100000)]
+        maximum_entries: u64,
+        #[arg(
+            long,
+            help = "Compare physical page sharing against this branch in the same database"
+        )]
+        reference_branch: Option<String>,
     },
 }
 #[derive(Subcommand)]
