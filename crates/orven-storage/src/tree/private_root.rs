@@ -1,8 +1,8 @@
 use orven_core::{cancellation::CancellationToken, identifier::StoreId, page::PageId};
 
 use super::{
-    InternalNode, InternalSeparator, InternalSplit, LeafSplit, LocalTreeRoot, MAX_TREE_HEIGHT,
-    PrivateInternal, PrivateLeaf, TreeError,
+    InternalNode, InternalSeparator, InternalSplit, LeafNode, LeafSplit, LocalTreeRoot,
+    MAX_TREE_HEIGHT, PrivateInternal, PrivateLeaf, TreeError,
 };
 use crate::{
     AllocationOwner, AppendAllocator, PageSizeCandidate, PageType, PageWriteBuffer,
@@ -107,6 +107,93 @@ fn finish(
 }
 
 impl PrivateRoot {
+    pub fn install_after_delete(
+        &mut self,
+        expected: LocalTreeRoot,
+        node: PrivateNode<'_>,
+        allocator: &AppendAllocator<'_>,
+        cancel: &CancellationToken,
+    ) -> Result<LocalTreeRoot, TreeError> {
+        self.check(expected, allocator, cancel)?;
+        if node.page_size() != allocator.layout.page_size() {
+            return Err(TreeError::GeometryMismatch);
+        }
+        if expected.is_empty() {
+            return match node {
+                PrivateNode::Leaf(leaf) if leaf.entry_count() == 0 => Ok(expected),
+                _ => Err(TreeError::HeightMismatch),
+            };
+        }
+        if node.height() != expected.height() {
+            return Err(TreeError::HeightMismatch);
+        }
+        let mut allocations = Vec::new();
+        let result = (|| {
+            let root = match node {
+                PrivateNode::Leaf(leaf) if leaf.entry_count() == 0 => LocalTreeRoot::empty(),
+                PrivateNode::Internal(internal) if internal.separator_count() == 0 => {
+                    self.surviving_child(internal.first_child(), internal.height() - 1, allocator)?
+                }
+                _ => {
+                    let payload = node.encode()?;
+                    let page = write_node(
+                        allocator,
+                        &self.owner,
+                        &mut allocations,
+                        node.page_type(),
+                        &payload,
+                        cancel,
+                    )?;
+                    LocalTreeRoot::node(page, node.height())?
+                }
+            };
+            allocator.sync_all().map_err(segment_error)?;
+            cancel.check()?;
+            Ok(root)
+        })();
+        let root = finish(allocations, result)?;
+        self.current = root;
+        Ok(root)
+    }
+
+    fn surviving_child(
+        &self,
+        page: PageId,
+        height: u8,
+        allocator: &AppendAllocator<'_>,
+    ) -> Result<LocalTreeRoot, TreeError> {
+        let buffer = allocator
+            .storage
+            .read_page(allocator.layout, page)
+            .map_err(|source| TreeError::Read {
+                page,
+                source: source.into(),
+            })?;
+        let result = (|| {
+            if height == 1 {
+                if buffer.header().page_type()? != PageType::Leaf {
+                    return Err(TreeError::NodeType);
+                }
+                let leaf = LeafNode::decode(buffer.payload())?;
+                if leaf.entry_count() == 0 {
+                    return Ok(LocalTreeRoot::empty());
+                }
+            } else {
+                if buffer.header().page_type()? != PageType::Internal {
+                    return Err(TreeError::NodeType);
+                }
+                if InternalNode::decode(buffer.payload())?.height() != height {
+                    return Err(TreeError::HeightMismatch);
+                }
+            }
+            LocalTreeRoot::node(page, height)
+        })();
+        result.map_err(|source| TreeError::AtPage {
+            page,
+            source: Box::new(source),
+        })
+    }
+
     pub fn new(store: StoreId, owner: AllocationOwner, current: LocalTreeRoot) -> Self {
         Self {
             store,
