@@ -1,8 +1,10 @@
+mod aggregate;
 mod batch;
 mod completion;
 mod descriptor;
 mod error;
 mod filter;
+pub use aggregate::{CountAccumulator, DirectResult, direct_count};
 mod governor;
 mod numeric;
 mod pool;
