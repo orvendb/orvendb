@@ -19,6 +19,14 @@ pub enum BranchState {
     DeletionPending,
     Deleted,
 }
+impl BranchState {
+    pub fn is_readable(self) -> bool {
+        !matches!(self, Self::DeletionPending | Self::Deleted)
+    }
+    pub fn is_writable(self) -> bool {
+        self == Self::Active
+    }
+}
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct BranchHead {
@@ -85,6 +93,21 @@ pub struct BranchMetadata {
     state: BranchState,
 }
 impl BranchMetadata {
+    pub(crate) fn updated(
+        &self,
+        head: BranchHead,
+        state: BranchState,
+    ) -> Result<Self, BranchError> {
+        Self::new(
+            self.identity.clone(),
+            self.kind,
+            self.lineage.clone(),
+            head,
+            self.creation_order,
+            self.created_at,
+            state,
+        )
+    }
     pub fn new(
         identity: BranchIdentity,
         kind: BranchKind,

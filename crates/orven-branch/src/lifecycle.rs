@@ -1,0 +1,74 @@
+use std::num::NonZeroU64;
+
+use orven_core::{cancellation::CancellationToken, page::PageReader};
+use orven_storage::tree::LeafValue;
+
+use super::{
+    BranchCatalogEntry, BranchError, BranchHead, BranchIdentity, BranchKind, BranchState,
+    CatalogEdit, catalog::branch_key,
+};
+
+impl<R: PageReader + ?Sized> CatalogEdit<'_, '_, R> {
+    pub(crate) fn replace_descriptor(
+        &mut self,
+        entry: &BranchCatalogEntry,
+        cancel: &CancellationToken,
+    ) -> Result<(), BranchError> {
+        let bytes = entry.encode()?;
+        self.tree.replace(
+            &branch_key(entry.metadata().identity())?,
+            LeafValue::Inline(&bytes),
+            cancel,
+        )?;
+        Ok(())
+    }
+    pub(crate) fn change_state(
+        &mut self,
+        identity: &BranchIdentity,
+        expected: NonZeroU64,
+        allowed: &[BranchState],
+        state: BranchState,
+        cancel: &CancellationToken,
+    ) -> Result<BranchCatalogEntry, BranchError> {
+        let entry = self
+            .read_entry(identity, cancel)?
+            .ok_or(BranchError::BranchMissing)?;
+        if entry.metadata().kind() == BranchKind::Main {
+            return Err(BranchError::ProtectedMain);
+        }
+        if entry.metadata().head().generation() != expected {
+            return Err(BranchError::StaleCatalog);
+        }
+        if !allowed.contains(&entry.metadata().state()) {
+            return Err(BranchError::InvalidState);
+        }
+        let generation = expected
+            .get()
+            .checked_add(1)
+            .and_then(NonZeroU64::new)
+            .ok_or(BranchError::SequenceExhausted)?;
+        let head = BranchHead::new(
+            entry.metadata().head().root().clone(),
+            entry.metadata().head().revision(),
+            generation,
+        );
+        let metadata = entry.metadata().updated(head, state)?;
+        let replacement = BranchCatalogEntry::new(metadata, entry.name())?;
+        self.replace_descriptor(&replacement, cancel)?;
+        Ok(replacement)
+    }
+    pub fn seal(
+        &mut self,
+        identity: &BranchIdentity,
+        expected: NonZeroU64,
+        cancel: &CancellationToken,
+    ) -> Result<BranchCatalogEntry, BranchError> {
+        self.change_state(
+            identity,
+            expected,
+            &[BranchState::Active],
+            BranchState::Sealed,
+            cancel,
+        )
+    }
+}

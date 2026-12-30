@@ -6,6 +6,7 @@ mod entry;
 mod error;
 mod fork;
 mod identity;
+mod lifecycle;
 mod listing;
 mod lookup;
 mod main_branch;
