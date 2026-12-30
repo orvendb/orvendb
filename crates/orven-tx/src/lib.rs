@@ -6,6 +6,8 @@ mod checkpoint;
 mod collection_catalog;
 mod database_catalog;
 mod document;
+mod document_expectations;
+pub use document_expectations::{DocumentExpectation, DocumentRevisionToken};
 mod document_snapshot;
 pub use document_snapshot::DocumentSnapshot;
 mod schema;
