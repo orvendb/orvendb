@@ -169,6 +169,30 @@ impl PrivateLeaf {
         entries.extend(self.entries.iter().map(OwnedEntry::as_entry));
         LeafNode::encode(&entries, self.page_size)
     }
+
+    pub fn replace(
+        &mut self,
+        key: &[u8],
+        value: LeafValue<'_>,
+    ) -> Result<OwnedLeafValue, TreeError> {
+        let index = match self.search(key)? {
+            LeafSearch::Found(index) => index,
+            LeafSearch::InsertAt(_) => return Err(TreeError::KeyNotFound),
+        };
+        entry_weight(key, value, self.page_size)?;
+        let old = self.entries.get(index).ok_or(TreeError::EntryIndex)?;
+        let payload_bytes = self
+            .payload_bytes
+            .checked_sub(value_length(old.value.as_value()))
+            .and_then(|size| size.checked_add(value_length(value)))
+            .filter(|size| *size <= self.page_size.bytes() as usize - PAGE_HEADER_BYTES)
+            .ok_or(TreeError::PageFull)?;
+        let replacement = OwnedLeafValue::copy(value)?;
+        let entry = self.entries.get_mut(index).ok_or(TreeError::EntryIndex)?;
+        let previous = std::mem::replace(&mut entry.value, replacement);
+        self.payload_bytes = payload_bytes;
+        Ok(previous)
+    }
 }
 
 impl fmt::Debug for PrivateLeaf {
