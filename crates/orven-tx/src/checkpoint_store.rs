@@ -13,7 +13,92 @@ pub struct CheckpointStore<'store> {
     pub(crate) controls: ControlStore<'store>,
     pub(crate) anchor: JournalId,
 }
+pub struct CheckpointSelection {
+    selected: Option<Checkpoint>,
+    rejected: Vec<(u8, &'static str)>,
+}
+impl CheckpointSelection {
+    pub fn selected(&self) -> Option<&Checkpoint> {
+        self.selected.as_ref()
+    }
+    pub fn rejected_slots(&self) -> &[(u8, &'static str)] {
+        &self.rejected
+    }
+}
 impl<'store> CheckpointStore<'store> {
+    pub fn load(&self) -> Result<CheckpointSelection, TransactionError> {
+        let mut selected: Option<Checkpoint> = None;
+        let mut rejected = Vec::new();
+        rejected.try_reserve_exact(2)?;
+        for slot in 0..2 {
+            let Some(bytes) = self.controls.read(
+                ControlFile::Checkpoint {
+                    anchor: self.anchor,
+                    slot,
+                },
+                4096,
+            )?
+            else {
+                continue;
+            };
+            let value = match Checkpoint::decode(&bytes) {
+                Ok(value) => value,
+                Err(error) => {
+                    rejected.push((slot, error.code()));
+                    continue;
+                }
+            };
+            if value.anchor() != self.anchor
+                || value.catalog_root().store_id() != self.controls.store_id()
+                || ((value.generation().get() - 1) % 2) as u8 != slot
+            {
+                rejected.push((slot, "checkpoint_scope"));
+                continue;
+            }
+            if selected
+                .as_ref()
+                .is_none_or(|previous| value.generation() > previous.generation())
+            {
+                selected = Some(value);
+            }
+        }
+        if selected.is_none() && !rejected.is_empty() {
+            return Err(JournalError::Corruption.into());
+        }
+        Ok(CheckpointSelection { selected, rejected })
+    }
+    pub fn rotate<I: JournalIo>(
+        &self,
+        journal: &mut Journal<I>,
+        registry: &RootRegistry,
+        allocator: &AppendAllocator<'_>,
+        cancel: &CancellationToken,
+    ) -> Result<Checkpoint, TransactionError> {
+        let selection = self.load()?;
+        let Some(previous) = selection.selected() else {
+            return self.create(journal, registry, allocator, cancel);
+        };
+        let generation = previous
+            .generation()
+            .get()
+            .checked_add(1)
+            .and_then(NonZeroU64::new)
+            .ok_or(JournalError::Sequence)?;
+        let (checkpoint, _barrier) =
+            self.capture(journal, registry, allocator, generation, cancel)?;
+        if self.load()?.selected().map(Checkpoint::generation) != Some(previous.generation()) {
+            return Err(TransactionError::OutcomeAlreadyRecorded);
+        }
+        let slot = ((generation.get() - 1) % 2) as u8;
+        self.controls.replace(
+            ControlFile::Checkpoint {
+                anchor: self.anchor,
+                slot,
+            },
+            &checkpoint.encode()?,
+        )?;
+        Ok(checkpoint)
+    }
     pub fn new(allocator: &AppendAllocator<'store>, anchor: JournalId) -> Self {
         Self {
             controls: allocator.control_store(),
@@ -47,6 +132,9 @@ impl<'store> CheckpointStore<'store> {
         }
         let (checkpoint, _barrier) =
             self.capture(journal, registry, allocator, NonZeroU64::MIN, cancel)?;
+        if self.load()?.selected().is_some() {
+            return Err(TransactionError::OutcomeAlreadyRecorded);
+        }
         self.controls.write_new(
             ControlFile::Checkpoint {
                 anchor: self.anchor,
