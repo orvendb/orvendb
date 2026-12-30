@@ -4,6 +4,7 @@ use std::{collections::BTreeMap, num::NonZeroU64};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ValueType {
+    Reference,
     Any,
     Boolean,
     Integer,
@@ -20,6 +21,7 @@ pub enum ValueType {
 impl ValueType {
     pub fn label(self) -> &'static str {
         match self {
+            Self::Reference => "reference",
             Self::Any => "any",
             Self::Boolean => "boolean",
             Self::Integer => "integer",
@@ -36,6 +38,7 @@ impl ValueType {
     }
     pub fn parse(label: &str) -> Result<Self, DocumentError> {
         Ok(match label {
+            "reference" => Self::Reference,
             "any" => Self::Any,
             "boolean" => Self::Boolean,
             "integer" => Self::Integer,
@@ -54,6 +57,7 @@ impl ValueType {
 }
 #[derive(Clone, Debug, PartialEq)]
 pub struct FieldRule {
+    pub reference_target: Option<crate::ReferenceTarget>,
     pub computed: Option<crate::PureExpression>,
     pub default: Option<DocumentValue>,
     pub required: bool,
@@ -63,6 +67,7 @@ pub struct FieldRule {
 impl FieldRule {
     pub fn new(kind: ValueType) -> Self {
         Self {
+            reference_target: None,
             computed: None,
             default: None,
             required: false,
@@ -73,6 +78,8 @@ impl FieldRule {
     pub fn accepts(&self, value: &DocumentValue) -> bool {
         if matches!(value, DocumentValue::Null) {
             self.nullable
+        } else if self.kind == ValueType::Reference {
+            matches!(value,DocumentValue::Reference(reference) if self.reference_target.as_ref().is_none_or(|target|target.accepts(reference)))
         } else {
             self.kind == ValueType::Any || self.kind.label() == value.kind()
         }
@@ -92,6 +99,9 @@ impl FieldRule {
         if let Some(expression) = &self.computed {
             fields.insert("computed".into(), expression.to_value());
         }
+        if let Some(target) = &self.reference_target {
+            fields.insert("reference_target".into(), target.to_value());
+        }
         DocumentValue::Object(fields)
     }
     fn from_value(value: &DocumentValue) -> Result<Self, DocumentError> {
@@ -99,11 +109,11 @@ impl FieldRule {
             return Err(DocumentError::Encoding);
         };
         if fields.len() < 2
-            || fields.len() > 5
+            || fields.len() > 6
             || fields.keys().any(|key| {
                 !matches!(
                     key.as_str(),
-                    "type" | "nullable" | "required" | "default" | "computed"
+                    "type" | "nullable" | "required" | "default" | "computed" | "reference_target"
                 )
             })
         {
@@ -116,6 +126,10 @@ impl FieldRule {
             return Err(DocumentError::Encoding);
         };
         Ok(Self {
+            reference_target: fields
+                .get("reference_target")
+                .map(crate::ReferenceTarget::from_value)
+                .transpose()?,
             computed: fields
                 .get("computed")
                 .map(crate::PureExpression::from_value)
@@ -317,6 +331,9 @@ impl SchemaDefinition {
         }
         for (name, rule) in &fields {
             check_field_name(name)?;
+            if rule.reference_target.is_some() && rule.kind != ValueType::Reference {
+                return Err(DocumentError::TypeMismatch);
+            }
             if rule.computed.is_some() && rule.default.is_some() {
                 return Err(DocumentError::TypeMismatch);
             }

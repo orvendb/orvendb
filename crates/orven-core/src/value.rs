@@ -72,6 +72,7 @@ pub enum DocumentValue {
     Binary(Vec<u8>),
     Timestamp(Timestamp),
     Uuid(crate::Uuid),
+    Reference(Box<crate::RecordReference>),
     Array(Vec<DocumentValue>),
     Object(BTreeMap<String, DocumentValue>),
 }
@@ -89,6 +90,7 @@ impl DocumentValue {
             Self::Binary(_) => "binary",
             Self::Timestamp(_) => "timestamp",
             Self::Uuid(_) => "uuid",
+            Self::Reference(_) => "reference",
             Self::Array(_) => "array",
             Self::Object(_) => "object",
         }

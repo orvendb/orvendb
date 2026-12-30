@@ -8,6 +8,8 @@ pub use datetime::{
     TIMESTAMP_TEXT_FORMAT, format_utc_timestamp, parse_utc_timestamp, timestamp_order_key,
 };
 mod computed;
+mod reference;
+pub use reference::ReferenceTarget;
 mod identity;
 mod limits;
 mod patch;

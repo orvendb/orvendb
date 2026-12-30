@@ -108,6 +108,18 @@ fn measure_node(
             }
             budget.add(4 + value.len())
         }
+        DocumentValue::Reference(value) => {
+            for part in [
+                value.store().as_str(),
+                value.database().namespace.as_str(),
+                value.database().database.as_str(),
+                value.collection().as_str(),
+                value.record().as_str(),
+            ] {
+                budget.add(2 + part.len())?;
+            }
+            Ok(())
+        }
     }
 }
 pub fn measure_value(
@@ -189,6 +201,19 @@ fn encode_node(value: &DocumentValue, out: &mut Vec<u8>) -> Result<(), DocumentE
             out.push(11);
             out.extend_from_slice(&(value.len() as u32).to_le_bytes());
             out.extend_from_slice(value)
+        }
+        DocumentValue::Reference(value) => {
+            out.push(12);
+            for part in [
+                value.store().as_str(),
+                value.database().namespace.as_str(),
+                value.database().database.as_str(),
+                value.collection().as_str(),
+                value.record().as_str(),
+            ] {
+                out.extend_from_slice(&(part.len() as u16).to_le_bytes());
+                out.extend_from_slice(part.as_bytes());
+            }
         }
     }
     Ok(())
@@ -358,6 +383,28 @@ impl<'a> Input<'a> {
                     bytes.try_reserve_exact(raw.len())?;
                     bytes.extend_from_slice(raw);
                     Some(DocumentValue::Binary(bytes))
+                } else {
+                    None
+                }
+            }
+            [12] => {
+                let mut parts = [""; 5];
+                for part in &mut parts {
+                    let length = u16::from_le_bytes(self.array()?) as usize;
+                    if length == 0 || length > 128 {
+                        return Err(DocumentError::Encoding);
+                    }
+                    self.budget.add(2 + length)?;
+                    *part = std::str::from_utf8(self.raw(length)?)
+                        .map_err(|_| DocumentError::Encoding)?;
+                }
+                let [store, namespace, database, collection, record] = parts;
+                let reference = orven_core::RecordReference::parse_parts(
+                    store, namespace, database, collection, record,
+                )
+                .map_err(|_| DocumentError::Encoding)?;
+                if build {
+                    Some(DocumentValue::Reference(Box::new(reference)))
                 } else {
                     None
                 }
