@@ -5,6 +5,14 @@ use std::fmt;
 use orven_core::{Error, ErrorKind};
 
 pub enum TreeError {
+    GeometryMismatch,
+    StoreMismatch,
+    StaleRoot,
+    Preparation {
+        source: Box<TreeError>,
+        cleanup: Option<Box<TreeError>>,
+        cleanup_failures: u32,
+    },
     ChildNotFound,
     SplitNotRequired,
     RebalanceImpossible,
@@ -50,6 +58,10 @@ pub enum TreeError {
 impl TreeError {
     pub fn kind(&self) -> ErrorKind {
         match self {
+            Self::GeometryMismatch => ErrorKind::InvalidInput,
+            Self::StoreMismatch => ErrorKind::PermissionDenied,
+            Self::StaleRoot => ErrorKind::Conflict,
+            Self::Preparation { source, .. } => source.kind(),
             Self::ChildNotFound => ErrorKind::NotFound,
             Self::SplitNotRequired => ErrorKind::InvalidInput,
             Self::RebalanceImpossible => ErrorKind::ResourceExhausted,
@@ -88,6 +100,10 @@ impl TreeError {
 
     pub fn code(&self) -> &'static str {
         match self {
+            Self::GeometryMismatch => "tree_page_geometry",
+            Self::StoreMismatch => "tree_store_mismatch",
+            Self::StaleRoot => "tree_stale_root",
+            Self::Preparation { .. } => "tree_preparation_cleanup",
             Self::ChildNotFound => "tree_child_not_found",
             Self::SplitNotRequired => "tree_split_not_required",
             Self::RebalanceImpossible => "tree_rebalance_capacity",
@@ -152,6 +168,7 @@ impl StdError for TreeError {
     fn source(&self) -> Option<&(dyn StdError + 'static)> {
         match self {
             Self::Output(error) => Some(error),
+            Self::Preparation { source, .. } => Some(source.as_ref()),
             Self::Read { source, .. } | Self::Source(source) => Some(source),
             Self::AtPage { source, .. } => Some(source.as_ref()),
             Self::Decode(error) => Some(error),
