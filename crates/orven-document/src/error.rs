@@ -2,6 +2,7 @@ use orven_core::ErrorKind;
 use std::{collections::TryReserveError, error::Error as StdError, fmt};
 
 pub enum DocumentError {
+    InterchangeIo,
     Json { line: usize, column: usize },
     IncompatibleSchema,
     Validation(crate::SchemaViolation),
@@ -19,6 +20,7 @@ pub enum DocumentError {
 impl DocumentError {
     pub fn kind(&self) -> ErrorKind {
         match self {
+            Self::InterchangeIo => ErrorKind::Io,
             Self::Json { .. } => ErrorKind::InvalidInput,
             Self::Validation(_) => ErrorKind::InvalidInput,
             Self::InvalidId | Self::TypeMismatch | Self::IncompatibleSchema => {

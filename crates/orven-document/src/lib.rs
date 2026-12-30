@@ -14,6 +14,10 @@ mod reference;
 pub use reference::ReferenceTarget;
 mod identity;
 mod json;
+mod jsonl;
+pub use jsonl::{
+    JsonlBatch, JsonlBatchReport, JsonlErrorPolicy, JsonlLimits, JsonlLineError, JsonlStream,
+};
 mod limits;
 mod raw_json;
 pub use json::{

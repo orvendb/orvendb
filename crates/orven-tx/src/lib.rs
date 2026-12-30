@@ -10,7 +10,7 @@ mod document_batch;
 mod document_bulk;
 mod document_import;
 pub use document_bulk::{BulkDelete, BulkPatch};
-pub use document_import::ImportTarget;
+pub use document_import::{ImportTarget, PendingJsonlImport};
 mod document_expectations;
 mod document_upsert;
 pub use document_batch::{
