@@ -188,7 +188,9 @@ version = "0.1.0-dev.0"
 name = "orven-speculation"
 version = "0.1.0-dev.0"
 dependencies = [
+ "orven-branch",
  "orven-core",
+ "orven-storage",
 ]
 
 [[package]]

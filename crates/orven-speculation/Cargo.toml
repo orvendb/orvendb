@@ -10,6 +10,8 @@ publish.workspace = true
 
 [dependencies]
 orven-core.workspace = true
+orven-storage.workspace = true
+orven-branch.workspace = true
 
 [lints]
 workspace = true

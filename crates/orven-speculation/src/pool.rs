@@ -5,7 +5,7 @@ use std::{
 };
 
 use crate::{
-    Backpressure, BoundedQueue, ExecutionError, WorkHandle,
+    Backpressure, BoundedQueue, ExecutionError, WorkContext, WorkDescriptor, WorkHandle,
     completion::Completion,
     task::{Task, TypedTask},
 };
@@ -14,19 +14,27 @@ use crate::{
 pub struct PoolConfig {
     pub workers: usize,
     pub queue_capacity: usize,
+    pub maximum_memory_bytes: u64,
+    pub maximum_execution_units: u64,
 }
 impl Default for PoolConfig {
     fn default() -> Self {
         Self {
             workers: thread::available_parallelism().map_or(1, |count| count.get().min(32)),
             queue_capacity: 1024,
+            maximum_memory_bytes: 67_108_864,
+            maximum_execution_units: 1_000_000_000,
         }
     }
 }
 struct Job {
+    descriptor: WorkDescriptor,
     task: Box<dyn Task>,
 }
 struct State {
+    reserved_memory: u64,
+    reserved_units: u64,
+    config: PoolConfig,
     queue: BoundedQueue<Job>,
     active: usize,
     closing: bool,
@@ -45,11 +53,19 @@ pub struct CpuPool {
 }
 impl CpuPool {
     pub fn new(config: PoolConfig) -> Result<Self, ExecutionError> {
-        if config.workers == 0 || config.workers > 256 {
+        if config.workers == 0
+            || config.workers > 256
+            || config.maximum_memory_bytes == 0
+            || config.maximum_memory_bytes > 1_073_741_824
+            || config.maximum_execution_units == 0
+        {
             return Err(ExecutionError::InvalidLimits);
         }
         let shared = Arc::new(Shared {
             state: Mutex::new(State {
+                reserved_memory: 0,
+                reserved_units: 0,
+                config,
                 queue: BoundedQueue::new(config.queue_capacity)?,
                 active: 0,
                 closing: false,
@@ -80,9 +96,13 @@ impl CpuPool {
     }
 }
 impl CpuExecutor {
-    pub fn submit<F, T>(&self, work: F) -> Result<WorkHandle<T>, ExecutionError>
+    pub fn submit<F, T>(
+        &self,
+        descriptor: WorkDescriptor,
+        work: F,
+    ) -> Result<WorkHandle<T>, ExecutionError>
     where
-        F: FnOnce() -> Result<T, ExecutionError> + Send + 'static,
+        F: FnOnce(&mut WorkContext) -> Result<T, ExecutionError> + Send + 'static,
         T: Send + 'static,
     {
         let mut state = self
@@ -93,11 +113,26 @@ impl CpuExecutor {
         if state.closing {
             return Err(ExecutionError::Closed);
         }
+        if descriptor.cancellation().is_cancelled() {
+            return Err(ExecutionError::Cancelled);
+        }
+        let estimate = descriptor.estimate();
+        let memory = state
+            .reserved_memory
+            .checked_add(estimate.memory_bytes())
+            .filter(|used| *used <= state.config.maximum_memory_bytes)
+            .ok_or(ExecutionError::Backpressure(Backpressure::Memory))?;
+        let units = state
+            .reserved_units
+            .checked_add(estimate.execution_units())
+            .filter(|used| *used <= state.config.maximum_execution_units)
+            .ok_or(ExecutionError::Backpressure(Backpressure::Execution))?;
         if state.queue.len() >= state.queue.capacity() {
             return Err(ExecutionError::Backpressure(Backpressure::GlobalQueue));
         }
         let (completion, handle) = Completion::pair();
         let job = Job {
+            descriptor,
             task: Box::new(TypedTask {
                 work: Some(work),
                 outcome: None,
@@ -108,6 +143,8 @@ impl CpuExecutor {
             .queue
             .try_push(job)
             .map_err(|_| ExecutionError::Backpressure(Backpressure::GlobalQueue))?;
+        state.reserved_memory = memory;
+        state.reserved_units = units;
         drop(state);
         self.shared.changed.notify_one();
         Ok(handle)
@@ -139,11 +176,20 @@ fn worker_loop(shared: Arc<Shared>) {
             };
         };
         drop(state);
+        let estimate = job.descriptor.estimate();
+        let mut context = WorkContext::new(job.descriptor);
         let mut task = job.task;
-        task.execute();
+        task.execute(&mut context);
+        drop(context);
         match shared.state.lock() {
             Ok(mut state) => {
                 state.active = state.active.saturating_sub(1);
+                state.reserved_memory = state
+                    .reserved_memory
+                    .saturating_sub(estimate.memory_bytes());
+                state.reserved_units = state
+                    .reserved_units
+                    .saturating_sub(estimate.execution_units());
             }
             Err(_) => fail_pending(&shared),
         }
