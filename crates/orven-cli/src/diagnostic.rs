@@ -8,6 +8,7 @@ use crate::license::InventoryError;
 
 #[derive(Debug)]
 pub enum CliError {
+    Local(crate::local::LocalError),
     Storage(orven_core::Error),
     Configuration(ConfigError),
     LicenseInventory(InventoryError),
@@ -15,8 +16,9 @@ pub enum CliError {
 }
 
 impl CliError {
-    pub const fn kind(&self) -> ErrorKind {
+    pub fn kind(&self) -> ErrorKind {
         match self {
+            Self::Local(error) => error.kind(),
             Self::Storage(error) => error.kind(),
             Self::Output => ErrorKind::Io,
             Self::Configuration(error) => error.kind(),
@@ -28,6 +30,7 @@ impl CliError {
 impl fmt::Display for CliError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            Self::Local(error) => error.fmt(formatter),
             Self::Storage(_) => formatter.write_str("storage inspection failed"),
             Self::Configuration(error) => error.fmt(formatter),
             Self::LicenseInventory(error) => error.fmt(formatter),
@@ -39,6 +42,7 @@ impl fmt::Display for CliError {
 impl StdError for CliError {
     fn source(&self) -> Option<&(dyn StdError + 'static)> {
         match self {
+            Self::Local(error) => Some(error),
             Self::Storage(error) => Some(error),
             Self::Configuration(error) => Some(error),
             Self::LicenseInventory(error) => Some(error),

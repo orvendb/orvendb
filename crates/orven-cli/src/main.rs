@@ -8,7 +8,7 @@ use orven_cli::diagnostic::CliError;
 use orven_cli::license::license_inventory;
 use orven_cli::provenance::build_provenance;
 use orven_core::ErrorKind;
-use orven_core::capability::{CapabilityStatus, compiled_capabilities};
+use orven_core::capability::compiled_capabilities;
 use orven_core::storage_candidate::StorageCandidateCapabilities;
 use serde_json::{Value, json};
 
@@ -16,7 +16,7 @@ use serde_json::{Value, json};
 #[command(
     name = "orvendb",
     version,
-    about = "OrvenDB foundation and configuration tools"
+    about = "OrvenDB local engine, configuration, and storage inspection tools"
 )]
 struct Cli {
     #[command(subcommand)]
@@ -25,6 +25,7 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Command {
+    Local(orven_cli::local::LocalArgs),
     Version,
     Capabilities,
     Config {
@@ -57,21 +58,20 @@ enum ConfigCommand {
 
 fn run(cli: Cli) -> Result<Value, CliError> {
     match cli.command.unwrap_or(Command::Version) {
+        Command::Local(arguments) => orven_cli::local::run(arguments).map_err(CliError::Local),
         Command::Storage {
             command: StorageCommand::Inspect(arguments),
         } => orven_cli::storage::inspect(arguments),
         Command::Version => serde_json::to_value(build_provenance()).map_err(|_| CliError::Output),
         Command::Capabilities => {
             let capabilities = compiled_capabilities();
-            let storage_available = capabilities.iter().any(|capability| {
-                capability.name == "document_storage"
-                    && capability.status == CapabilityStatus::Available
-            });
             Ok(json!({
                 "release_channel": "development",
-                "database_operations_available": storage_available,
+                "database_operations_available": true,
+                "database_operation_scope": "offline_local",
+                "local_embedded_operations_available": true,
                 "core": capabilities.iter().map(|capability| json!({ "name": capability.name, "status": capability.status.as_str() })).collect::<Vec<_>>(),
-                "tools": ["version", "config_check", "license_inventory", "storage_requirements","storage_inspect"]
+                "tools": ["version", "config_check", "license_inventory", "storage_requirements","storage_inspect","local_embedded"]
             }))
         }
         Command::Config {
@@ -141,12 +141,13 @@ fn main() -> ExitCode {
             return ExitCode::from(2);
         }
     };
-    let inspection_requested = matches!(
-        &cli.command,
-        Some(Command::Storage {
-            command: StorageCommand::Inspect(_)
-        })
-    );
+    let inspection_requested = matches!(&cli.command, Some(Command::Local(arguments)) if arguments.is_check())
+        || matches!(
+            &cli.command,
+            Some(Command::Storage {
+                command: StorageCommand::Inspect(_)
+            })
+        );
     let result = run(cli).and_then(|output| {
         let exit_code =
             if inspection_requested && output.get("clean").and_then(Value::as_bool) != Some(true) {

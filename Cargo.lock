@@ -174,8 +174,14 @@ name = "orven-cli"
 version = "0.1.0-dev.0"
 dependencies = [
  "clap",
+ "getrandom",
+ "orven-branch",
+ "orven-catalog",
  "orven-core",
+ "orven-document",
  "orven-storage",
+ "orven-tx",
+ "private-fs",
  "serde",
  "serde_json",
  "toml",
