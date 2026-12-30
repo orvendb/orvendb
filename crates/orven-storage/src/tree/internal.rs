@@ -20,6 +20,12 @@ pub struct InternalSeparator<'a> {
     pub right_child: PageId,
 }
 
+pub struct InternalRoute<'a> {
+    pub child: PageId,
+    pub lower_inclusive: Option<&'a [u8]>,
+    pub upper_exclusive: Option<&'a [u8]>,
+}
+
 pub struct InternalNode<'a> {
     payload: &'a [u8],
     count: usize,
@@ -28,6 +34,35 @@ pub struct InternalNode<'a> {
 }
 
 impl<'a> InternalNode<'a> {
+    pub fn route(&self, key: &[u8]) -> Result<InternalRoute<'a>, TreeError> {
+        validate_key(key)?;
+        let mut lower = 0;
+        let mut upper = self.count;
+        while lower < upper {
+            let middle = lower + (upper - lower) / 2;
+            if self.separator(middle)?.key <= key {
+                lower = middle + 1;
+            } else {
+                upper = middle;
+            }
+        }
+        let left = if lower == 0 {
+            None
+        } else {
+            Some(self.separator(lower - 1)?)
+        };
+        let right = if lower == self.count {
+            None
+        } else {
+            Some(self.separator(lower)?)
+        };
+        Ok(InternalRoute {
+            child: left.map_or(self.first_child, |separator| separator.right_child),
+            lower_inclusive: left.map(|separator| separator.key),
+            upper_exclusive: right.map(|separator| separator.key),
+        })
+    }
+
     pub fn encode(
         height: u8,
         first_child: PageId,
