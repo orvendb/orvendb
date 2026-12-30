@@ -6,8 +6,12 @@ mod checkpoint;
 mod collection_catalog;
 mod database_catalog;
 mod document;
+mod document_batch;
 mod document_expectations;
 mod document_upsert;
+pub use document_batch::{
+    DocumentBatchLimits, DocumentInput, MutationAtomicity, PendingDocumentBatch,
+};
 pub use document_expectations::{DocumentExpectation, DocumentRevisionToken};
 pub use document_upsert::{PendingUpsert, UpsertAction};
 mod document_snapshot;
