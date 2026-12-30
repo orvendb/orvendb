@@ -20,6 +20,7 @@ mod registry;
 mod rename;
 mod resolution;
 mod retention;
+mod scoped;
 mod snapshot;
 mod write;
 
@@ -38,5 +39,6 @@ pub use parent::ParentInspection;
 pub use pins::{RootPin, RootPinKind, RootReference};
 pub use registry::{PreparedCatalog, RootRegistry};
 pub use resolution::ResolvedBranch;
+pub use scoped::{PinnedRange, ScopedRoot};
 pub use snapshot::CatalogSnapshot;
 pub use write::{BranchWrite, PreparedBranchWrite};

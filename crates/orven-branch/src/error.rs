@@ -3,6 +3,7 @@ use std::{collections::TryReserveError, error::Error as StdError, fmt};
 use orven_core::{Error, ErrorKind};
 
 pub enum BranchError {
+    Catalog(orven_catalog::CatalogError),
     RegistryLimit,
     RegistryPoisoned,
     BranchMissing,
@@ -35,6 +36,7 @@ pub enum BranchError {
 impl BranchError {
     pub fn kind(&self) -> ErrorKind {
         match self {
+            Self::Catalog(error) => error.kind(),
             Self::RegistryLimit => ErrorKind::ResourceExhausted,
             Self::RegistryPoisoned => ErrorKind::Conflict,
             Self::BranchMissing => ErrorKind::NotFound,
@@ -64,6 +66,7 @@ impl BranchError {
     }
     pub fn code(&self) -> &'static str {
         match self {
+            Self::Catalog(_) => "branch_catalog_roots",
             Self::RegistryLimit => "branch_registry_limit",
             Self::RegistryPoisoned => "branch_registry_poisoned",
             Self::BranchMissing => "branch_missing",
@@ -111,12 +114,18 @@ impl fmt::Display for BranchError {
 impl StdError for BranchError {
     fn source(&self) -> Option<&(dyn StdError + 'static)> {
         match self {
+            Self::Catalog(error) => Some(error),
             Self::Tree(error) => Some(error),
             Self::Source(error) => Some(error),
             Self::Entropy(error) => Some(error),
             Self::Allocation(error) => Some(error),
             _ => None,
         }
+    }
+}
+impl From<orven_catalog::CatalogError> for BranchError {
+    fn from(error: orven_catalog::CatalogError) -> Self {
+        Self::Catalog(error)
     }
 }
 impl From<orven_storage::tree::TreeError> for BranchError {
