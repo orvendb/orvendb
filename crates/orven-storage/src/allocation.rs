@@ -45,6 +45,10 @@ impl<'store> AppendAllocator<'store> {
 }
 
 impl PrivateAllocation<'_, '_> {
+    pub fn abort(self) -> Result<(), SegmentError> {
+        self.allocator.recycle_allocation(self.page)
+    }
+
     pub fn page_id(&self) -> PageId {
         self.page
     }

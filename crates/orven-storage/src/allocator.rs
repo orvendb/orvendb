@@ -19,6 +19,7 @@ pub struct AppendAllocator<'a> {
     pub(crate) storage: &'a WritableStorage,
     pub(crate) layout: SegmentLayout,
     state: Mutex<AllocatorState>,
+    free_slots: Mutex<Vec<u64>>,
 }
 
 #[derive(Clone, Copy)]
@@ -76,6 +77,7 @@ impl<'a> AppendAllocator<'a> {
             storage,
             layout,
             state: Mutex::new(state),
+            free_slots: Mutex::new(Vec::new()),
         })
     }
 
@@ -89,7 +91,11 @@ impl<'a> AppendAllocator<'a> {
         }
         let maximum =
             u64::from(self.layout.pages_per_segment()) * u64::from(self.layout.maximum_segments());
-        if state.next_slot >= maximum {
+        let mut free_slots = self
+            .free_slots
+            .lock()
+            .map_err(|_| SegmentError::AllocatorPoisoned)?;
+        if free_slots.is_empty() && state.next_slot >= maximum {
             return Err(SegmentError::Capacity);
         }
         let generation = state
@@ -98,8 +104,9 @@ impl<'a> AppendAllocator<'a> {
             .checked_add(1)
             .and_then(NonZeroU64::new)
             .ok_or(SegmentError::GenerationExhausted)?;
+        let recycled = free_slots.pop();
         let id = PageId {
-            slot: state.next_slot,
+            slot: recycled.unwrap_or(state.next_slot),
             generation,
         };
         let segment = SegmentId(
@@ -117,16 +124,44 @@ impl<'a> AppendAllocator<'a> {
             Err(error) => return Err(error),
         }
         let next = AllocatorState {
-            next_slot: state
-                .next_slot
-                .checked_add(1)
-                .ok_or(SegmentError::Capacity)?,
+            next_slot: if recycled.is_some() {
+                state.next_slot
+            } else {
+                state
+                    .next_slot
+                    .checked_add(1)
+                    .ok_or(SegmentError::Capacity)?
+            },
             last_generation: generation,
             poisoned: false,
         };
         save_state(self.storage, self.layout, next, Publication::Replace)?;
         *state = next;
         Ok(id)
+    }
+
+    pub(crate) fn recycle_allocation(&self, page: PageId) -> Result<(), SegmentError> {
+        let state = self
+            .state
+            .lock()
+            .map_err(|_| SegmentError::AllocatorPoisoned)?;
+        if state.poisoned {
+            return Err(SegmentError::AllocatorPoisoned);
+        }
+        if page.slot >= state.next_slot || page.generation > state.last_generation {
+            return Err(SegmentError::InvalidAllocatorState);
+        }
+        let mut free = self
+            .free_slots
+            .lock()
+            .map_err(|_| SegmentError::AllocatorPoisoned)?;
+        if free.contains(&page.slot) {
+            return Err(SegmentError::InvalidAllocatorState);
+        }
+        free.try_reserve(1)
+            .map_err(|error| io::Error::new(io::ErrorKind::OutOfMemory, error))?;
+        free.push(page.slot);
+        Ok(())
     }
 }
 
