@@ -8,7 +8,8 @@ use super::{
 };
 use crate::{PAGE_HEADER_BYTES, PageSizeCandidate};
 
-pub(crate) enum EditOperation<'a> {
+#[derive(Clone, Copy)]
+pub enum EditOperation<'a> {
     Insert(&'a [u8], LeafValue<'a>),
     Replace(&'a [u8], LeafValue<'a>),
     Remove(&'a [u8]),
@@ -93,6 +94,33 @@ impl BranchDraft {
 }
 
 impl<R: PageReader + ?Sized> TreeEdit<'_, '_, R> {
+    pub fn apply_batch(
+        &mut self,
+        operations: &[EditOperation<'_>],
+        cancel: &CancellationToken,
+    ) -> Result<(), TreeError> {
+        cancel.check()?;
+        let mut checkpoint = self.checkpoint();
+        for (operation, edit) in operations.iter().enumerate() {
+            if let Err(source) = self.edit_one(*edit, &mut checkpoint, cancel) {
+                self.rollback(checkpoint);
+                return Err(TreeError::Batch {
+                    operation,
+                    source: Box::new(source),
+                });
+            }
+        }
+        Ok(())
+    }
+
+    pub fn discard_edits(&mut self) {
+        self.nodes.clear();
+        self.root = self.base.local().page_id().map(|page| Link::Shared {
+            page,
+            height: self.base.local().height(),
+        });
+    }
+
     pub fn insert(
         &mut self,
         key: &[u8],

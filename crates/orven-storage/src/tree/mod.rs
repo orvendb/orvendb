@@ -20,6 +20,7 @@ pub use error::TreeError;
 pub use freeze::{AllocatorTreePages, FrozenTree};
 pub use internal::{InternalNode, InternalRoute, InternalSeparator, MAX_TREE_HEIGHT};
 pub use leaf::{LeafEntry, LeafNode, LeafSearch, LeafValue, MAX_KEY_BYTES};
+pub use mutation::EditOperation as Mutation;
 pub use ordered_key::{FixedKey, KeyType, OrderedKey};
 pub use overflow::{
     MAX_OVERFLOW_BYTES, MAX_OVERFLOW_PAGES, OVERFLOW_DESCRIPTOR_BYTES, OVERFLOW_HEADER_BYTES,

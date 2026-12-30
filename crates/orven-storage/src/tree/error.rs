@@ -5,6 +5,10 @@ use std::fmt;
 use orven_core::{Error, ErrorKind};
 
 pub enum TreeError {
+    Batch {
+        operation: usize,
+        source: Box<TreeError>,
+    },
     EditLimit,
     GeometryMismatch,
     StoreMismatch,
@@ -59,6 +63,7 @@ pub enum TreeError {
 impl TreeError {
     pub fn kind(&self) -> ErrorKind {
         match self {
+            Self::Batch { source, .. } => source.kind(),
             Self::EditLimit => ErrorKind::ResourceExhausted,
             Self::GeometryMismatch => ErrorKind::InvalidInput,
             Self::StoreMismatch => ErrorKind::PermissionDenied,
@@ -102,6 +107,7 @@ impl TreeError {
 
     pub fn code(&self) -> &'static str {
         match self {
+            Self::Batch { .. } => "tree_mutation_batch",
             Self::EditLimit => "tree_edit_limit",
             Self::GeometryMismatch => "tree_page_geometry",
             Self::StoreMismatch => "tree_store_mismatch",
@@ -146,6 +152,7 @@ impl TreeError {
 
     pub fn page_id(&self) -> Option<orven_core::page::PageId> {
         match self {
+            Self::Batch { source, .. } => source.page_id(),
             Self::Read { page, .. } | Self::AtPage { page, .. } => Some(*page),
             Self::Decode(error) => Some(error.page_id()),
             _ => None,
@@ -170,6 +177,7 @@ impl fmt::Display for TreeError {
 impl StdError for TreeError {
     fn source(&self) -> Option<&(dyn StdError + 'static)> {
         match self {
+            Self::Batch { source, .. } => Some(source.as_ref()),
             Self::Output(error) => Some(error),
             Self::Preparation { source, .. } => Some(source.as_ref()),
             Self::Read { source, .. } | Self::Source(source) => Some(source),
