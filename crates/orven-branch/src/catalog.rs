@@ -9,7 +9,6 @@ use orven_storage::{
 use super::{
     BranchCatalogEntry, BranchError, BranchIdentity, BranchKind, CatalogSnapshot,
     encoding::{Decoder, Encoder},
-    validate_ancestry,
 };
 
 pub(crate) const STATE_KEY: &[u8] = b"Q";
@@ -352,16 +351,7 @@ impl<R: PageReader + ?Sized> CatalogEdit<'_, '_, R> {
             }
             _ => (),
         }
-        validate_ancestry(
-            metadata,
-            maximum_ancestor_reads,
-            |parent| {
-                Ok(self
-                    .read_entry(parent, cancel)?
-                    .map(|entry| entry.metadata().clone()))
-            },
-            cancel,
-        )?;
+        let depth = self.insertion_depth(metadata, maximum_ancestor_reads, cancel)?;
         if let Some(reference) = metadata.lineage().base() {
             let bytes = inline(self.tree.lookup(&snapshot_key(reference)?, cancel)?)?
                 .ok_or(BranchError::MissingSnapshot)?;
@@ -378,8 +368,11 @@ impl<R: PageReader + ?Sized> CatalogEdit<'_, '_, R> {
         let branch_key = branch_key(metadata.identity())?;
         let name_key = name_key(entry.name())?;
         let order_key = order_key(metadata.creation_order().get());
+        let depth_key = super::depth::depth_key(metadata.identity())?;
+        let depth = depth.to_le_bytes();
         self.tree.apply_batch(
             &[
+                Mutation::Insert(&depth_key, LeafValue::Inline(&depth)),
                 Mutation::Insert(&branch_key, LeafValue::Inline(&descriptor)),
                 Mutation::Insert(&name_key, LeafValue::Inline(&id)),
                 Mutation::Insert(&order_key, LeafValue::Inline(&id)),

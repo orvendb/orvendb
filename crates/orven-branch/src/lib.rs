@@ -2,6 +2,7 @@ mod ancestry;
 mod bulk;
 mod catalog;
 mod create_snapshot;
+mod depth;
 mod encoding;
 mod entry;
 mod error;

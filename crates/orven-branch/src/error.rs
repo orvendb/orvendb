@@ -3,6 +3,8 @@ use std::{collections::TryReserveError, error::Error as StdError, fmt};
 use orven_core::{Error, ErrorKind};
 
 pub enum BranchError {
+    DepthUnavailable,
+    DepthExceeded,
     ReservationRequired,
     QuotaExceeded,
     Catalog(orven_catalog::CatalogError),
@@ -38,6 +40,8 @@ pub enum BranchError {
 impl BranchError {
     pub fn kind(&self) -> ErrorKind {
         match self {
+            Self::DepthUnavailable => ErrorKind::Conflict,
+            Self::DepthExceeded => ErrorKind::ResourceExhausted,
             Self::ReservationRequired => ErrorKind::Conflict,
             Self::QuotaExceeded => ErrorKind::ResourceExhausted,
             Self::Catalog(error) => error.kind(),
@@ -70,6 +74,8 @@ impl BranchError {
     }
     pub fn code(&self) -> &'static str {
         match self {
+            Self::DepthUnavailable => "branch_depth_index_required",
+            Self::DepthExceeded => "branch_depth_limit",
             Self::ReservationRequired => "branch_capacity_reservation_required",
             Self::QuotaExceeded => "branch_quota",
             Self::Catalog(_) => "branch_catalog_roots",
