@@ -2,7 +2,12 @@ use std::{collections::TryReserveError, error::Error as StdError, fmt};
 
 use orven_core::ErrorKind;
 use orven_storage::tree::TreeRoot;
+mod codec;
+mod metadata;
 mod serialization;
+mod view;
+pub use metadata::{CatalogName, NamespaceMetadata, directory_root_key, directory_scope};
+pub use view::{CatalogCursor, CatalogPage, CatalogView};
 
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub enum RootKind {
@@ -93,6 +98,11 @@ impl CatalogRoots {
     }
 }
 pub enum CatalogError {
+    Missing,
+    Duplicate,
+    StaleCursor,
+    ReservedName,
+    Source(orven_core::Error),
     Key,
     Scope,
     Encoding,
@@ -104,6 +114,10 @@ pub enum CatalogError {
 impl CatalogError {
     pub fn kind(&self) -> ErrorKind {
         match self {
+            Self::Missing => ErrorKind::NotFound,
+            Self::Duplicate | Self::StaleCursor => ErrorKind::Conflict,
+            Self::ReservedName => ErrorKind::InvalidInput,
+            Self::Source(error) => error.kind(),
             Self::Key => ErrorKind::InvalidInput,
             Self::Scope => ErrorKind::PermissionDenied,
             Self::Encoding => ErrorKind::Corruption,
@@ -128,6 +142,7 @@ impl fmt::Display for CatalogError {
 impl StdError for CatalogError {
     fn source(&self) -> Option<&(dyn StdError + 'static)> {
         match self {
+            Self::Source(error) => Some(error),
             Self::Allocation(error) => Some(error),
             Self::Tree(error) => Some(error),
             _ => None,
