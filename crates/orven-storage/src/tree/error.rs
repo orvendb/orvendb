@@ -5,6 +5,10 @@ use std::fmt;
 use orven_core::{Error, ErrorKind};
 
 pub enum TreeError {
+    InvalidOverflowChunk,
+    OverflowLimit,
+    OverflowLengthMismatch,
+    Output(std::io::Error),
     InvalidOverflowDescriptor,
     MalformedOverflow,
     InvalidLimits,
@@ -41,6 +45,16 @@ pub enum TreeError {
 impl TreeError {
     pub fn kind(&self) -> ErrorKind {
         match self {
+            Self::InvalidOverflowChunk => ErrorKind::InvalidInput,
+            Self::OverflowLimit => ErrorKind::ResourceExhausted,
+            Self::OverflowLengthMismatch => ErrorKind::Corruption,
+            Self::Output(error) => match error.kind() {
+                std::io::ErrorKind::PermissionDenied => ErrorKind::PermissionDenied,
+                std::io::ErrorKind::StorageFull | std::io::ErrorKind::OutOfMemory => {
+                    ErrorKind::ResourceExhausted
+                }
+                _ => ErrorKind::Io,
+            },
             Self::InvalidOverflowDescriptor => ErrorKind::InvalidInput,
             Self::MalformedOverflow => ErrorKind::Corruption,
             Self::InvalidLimits => ErrorKind::InvalidInput,
@@ -64,6 +78,10 @@ impl TreeError {
 
     pub fn code(&self) -> &'static str {
         match self {
+            Self::InvalidOverflowChunk => "tree_overflow_chunk",
+            Self::OverflowLimit => "tree_overflow_limit",
+            Self::OverflowLengthMismatch => "tree_overflow_length",
+            Self::Output(_) => "tree_overflow_output",
             Self::InvalidOverflowDescriptor => "tree_overflow_descriptor",
             Self::MalformedOverflow => "tree_overflow_layout",
             Self::InvalidLimits => "tree_read_limits",
@@ -118,6 +136,7 @@ impl fmt::Display for TreeError {
 impl StdError for TreeError {
     fn source(&self) -> Option<&(dyn StdError + 'static)> {
         match self {
+            Self::Output(error) => Some(error),
             Self::Read { source, .. } | Self::Source(source) => Some(source),
             Self::AtPage { source, .. } => Some(source.as_ref()),
             Self::Decode(error) => Some(error),

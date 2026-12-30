@@ -12,7 +12,7 @@ pub use leaf::{LeafEntry, LeafNode, LeafSearch, LeafValue, MAX_KEY_BYTES};
 pub use ordered_key::{FixedKey, KeyType, OrderedKey};
 pub use overflow::{
     MAX_OVERFLOW_BYTES, MAX_OVERFLOW_PAGES, OVERFLOW_DESCRIPTOR_BYTES, OVERFLOW_HEADER_BYTES,
-    OverflowDescriptor,
+    OverflowDescriptor, OverflowPage, OverflowReadLimits,
 };
 pub use reader::{LookupLimits, LookupValue, TreeReader, VerifiedTreePages};
 pub use root::{LOCAL_ROOT_BYTES, LocalTreeRoot};

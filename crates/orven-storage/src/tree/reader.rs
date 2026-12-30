@@ -152,6 +152,10 @@ fn copy_bytes(bytes: &[u8]) -> Result<Vec<u8>, TreeError> {
 }
 
 impl<'a, R: PageReader + ?Sized> TreeReader<'a, R> {
+    pub(crate) fn page_size(&self) -> PageSizeCandidate {
+        self.page_size
+    }
+
     pub fn new(
         source: &'a R,
         store: StoreId,
