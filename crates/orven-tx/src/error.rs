@@ -3,6 +3,14 @@ use std::{collections::TryReserveError, error::Error as StdError, fmt};
 use orven_core::{Error, ErrorKind};
 
 pub enum TransactionError {
+    Cancelled {
+        identity: Box<crate::TransactionIdentity>,
+        cleanup: Option<Box<TransactionError>>,
+    },
+    GroupCancelled {
+        identities: Vec<crate::TransactionIdentity>,
+        cleanup: Option<Box<TransactionError>>,
+    },
     GroupCommitIndeterminate {
         identities: Vec<crate::TransactionIdentity>,
         source: Box<TransactionError>,
@@ -41,6 +49,7 @@ pub enum TransactionError {
 impl TransactionError {
     pub fn kind(&self) -> ErrorKind {
         match self {
+            Self::Cancelled { .. } | Self::GroupCancelled { .. } => ErrorKind::Cancelled,
             Self::GroupCommitIndeterminate { .. } => ErrorKind::Io,
             Self::UnsupportedDurability(_) => ErrorKind::Unsupported,
             Self::OutcomeAlreadyRecorded => ErrorKind::Conflict,
@@ -64,6 +73,8 @@ impl TransactionError {
 
     pub fn code(&self) -> &'static str {
         match self {
+            Self::Cancelled { .. } => "transaction_cancelled",
+            Self::GroupCancelled { .. } => "transaction_group_cancelled",
             Self::GroupCommitIndeterminate { .. } => "transaction_group_commit_indeterminate",
             Self::UnsupportedDurability(_) => "transaction_durability_unsupported",
             Self::OutcomeAlreadyRecorded => "transaction_outcome_recorded",
@@ -105,6 +116,9 @@ impl fmt::Display for TransactionError {
 impl StdError for TransactionError {
     fn source(&self) -> Option<&(dyn StdError + 'static)> {
         match self {
+            Self::Cancelled { cleanup, .. } | Self::GroupCancelled { cleanup, .. } => cleanup
+                .as_deref()
+                .map(|source| source as &(dyn StdError + 'static)),
             Self::GroupCommitIndeterminate { source, .. } => Some(source.as_ref()),
             Self::Journal(error) => Some(error),
             Self::CommitIndeterminate { source, .. } => Some(source.as_ref()),

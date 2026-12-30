@@ -1,4 +1,5 @@
 mod allocator_recovery;
+mod cancellation_cleanup;
 mod checkpoint;
 pub use allocator_recovery::RecoveredState;
 mod checkpoint_store;

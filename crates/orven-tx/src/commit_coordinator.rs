@@ -50,8 +50,9 @@ impl<I: JournalIo> CommitCoordinator<I> {
             .journal
             .lock()
             .map_err(|_| TransactionError::Poisoned)?;
-        cancel.check()?;
-        journal.record_commit(ordered, cancel)?.publish()
+        journal
+            .record_commit(ordered, cancel)?
+            .publish_with_cancellation(cancel)
     }
     pub fn last_commit_sequence(&self) -> Result<Option<CommitSequence>, TransactionError> {
         let mut journal = self

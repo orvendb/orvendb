@@ -99,7 +99,6 @@ impl<I: JournalIo> Journal<I> {
         ];
         let encoded = self.preflight(&records)?;
         self.append_encoded(begin, encoded.first().ok_or(JournalError::Corruption)?)?;
-        cancel.check()?;
         let position =
             self.append_encoded(abort, encoded.get(1).ok_or(JournalError::Corruption)?)?;
         self.sync()?;

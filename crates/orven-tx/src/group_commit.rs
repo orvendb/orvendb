@@ -97,9 +97,31 @@ impl<I: JournalIo> Journal<I> {
         limits: GroupCommitLimits,
         cancel: &CancellationToken,
     ) -> Result<GroupCommitReceipt, TransactionError> {
-        cancel.check()?;
         if prepared.is_empty() || prepared.len() > limits.transactions {
             return Err(TransactionError::Limit);
+        }
+        for transaction in &prepared {
+            if allocator.store_id() != transaction.catalog_root().store_id() {
+                return Err(TransactionError::ScopeMismatch);
+            }
+            allocator
+                .seal_pages(transaction.allocated_pages())
+                .map_err(orven_core::Error::from)?;
+        }
+        if cancel.is_cancelled() {
+            let mut identities = Vec::new();
+            identities.try_reserve_exact(prepared.len())?;
+            let mut cleanup = None;
+            for transaction in prepared {
+                identities.push(transaction.identity().clone());
+                if let Err(error) = transaction.abort() {
+                    cleanup = Some(Box::new(error));
+                }
+            }
+            return Err(TransactionError::GroupCancelled {
+                identities,
+                cleanup,
+            });
         }
         let history = self.history()?;
         let first = prepared.first().ok_or(TransactionError::Limit)?;
@@ -268,10 +290,32 @@ impl<I: JournalIo> Journal<I> {
         )?;
         allocator.persist_prepared_pages(&root, &allocations, cancel)?;
         let mut committing = false;
-        for (record, bytes) in records.iter().zip(&encoded) {
+        for (index, (record, bytes)) in records.iter().zip(&encoded).enumerate() {
+            if !committing && cancel.is_cancelled() {
+                let cleanup = self
+                    .abort_prefix(records.get(..index).ok_or(JournalError::Corruption)?)
+                    .err()
+                    .map(Box::new);
+                return Err(TransactionError::GroupCancelled {
+                    identities,
+                    cleanup,
+                });
+            }
             if matches!(record.body, JournalBody::Commit { .. }) {
                 if !committing {
-                    guard.begin_commit(cancel)?;
+                    if let Err(error) = guard.begin_commit(cancel) {
+                        if cancel.is_cancelled() {
+                            let cleanup = self
+                                .abort_prefix(records.get(..index).ok_or(JournalError::Corruption)?)
+                                .err()
+                                .map(Box::new);
+                            return Err(TransactionError::GroupCancelled {
+                                identities,
+                                cleanup,
+                            });
+                        }
+                        return Err(error.into());
+                    }
                     committing = true;
                 }
                 match self.append_encoded(record.sequence, bytes) {
@@ -284,7 +328,6 @@ impl<I: JournalIo> Journal<I> {
                     }
                 }
             } else {
-                cancel.check()?;
                 self.append_encoded(record.sequence, bytes)?;
             }
         }
@@ -299,7 +342,7 @@ impl<I: JournalIo> Journal<I> {
             guard
                 .publish()
                 .map_err(|error| TransactionError::GroupCommitIndeterminate {
-                    identities,
+                    identities: identities.clone(),
                     source: Box::new(error.into()),
                 })?;
         let acknowledgement = CommitEvidence {
@@ -319,6 +362,12 @@ impl<I: JournalIo> Journal<I> {
                 sequence,
                 acknowledgement,
                 cleanup,
+            });
+        }
+        if cancel.is_cancelled() {
+            return Err(TransactionError::GroupCommitIndeterminate {
+                identities,
+                source: Box::new(orven_core::Error::new(orven_core::ErrorKind::Cancelled).into()),
             });
         }
         Ok(GroupCommitReceipt {

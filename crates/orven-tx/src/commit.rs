@@ -163,14 +163,18 @@ impl<I: JournalIo> Journal<I> {
     ) -> Result<CommitReceipt, TransactionError> {
         crate::durability::require_supported(mode)?;
         self.record_commit(prepared.persist_pages(allocator, cancel)?, cancel)?
-            .publish()
+            .publish_with_cancellation(cancel)
     }
     pub fn record_commit(
         &mut self,
         ordered: crate::OrderedTransaction,
         cancel: &CancellationToken,
     ) -> Result<DurableCommit, TransactionError> {
-        cancel.check()?;
+        if cancel.is_cancelled() {
+            let identity = Box::new(ordered.transaction().identity().clone());
+            let cleanup = ordered.abort().err().map(Box::new);
+            return Err(TransactionError::Cancelled { identity, cleanup });
+        }
         let history = self.history()?;
         let prepared = ordered.prepared;
         if !history
@@ -225,9 +229,31 @@ impl<I: JournalIo> Journal<I> {
         })?;
         let encoded = self.preflight(&records)?;
         let mut marker = None;
-        for (record, bytes) in records.iter().zip(&encoded) {
+        for (index, (record, bytes)) in records.iter().zip(&encoded).enumerate() {
+            if cancel.is_cancelled() {
+                let cleanup = self
+                    .abort_prefix(records.get(..index).ok_or(JournalError::Corruption)?)
+                    .err()
+                    .map(Box::new);
+                return Err(TransactionError::Cancelled {
+                    identity: Box::new(reserved.identity.clone()),
+                    cleanup,
+                });
+            }
             if matches!(record.body, JournalBody::Commit { .. }) {
-                reserved.guard.begin_commit(cancel)?;
+                if let Err(error) = reserved.guard.begin_commit(cancel) {
+                    if cancel.is_cancelled() {
+                        let cleanup = self
+                            .abort_prefix(records.get(..index).ok_or(JournalError::Corruption)?)
+                            .err()
+                            .map(Box::new);
+                        return Err(TransactionError::Cancelled {
+                            identity: Box::new(reserved.identity.clone()),
+                            cleanup,
+                        });
+                    }
+                    return Err(error.into());
+                }
                 let result = self
                     .append_encoded(record.sequence, bytes)
                     .and_then(|position| self.sync().map(|_| position));
@@ -241,18 +267,25 @@ impl<I: JournalIo> Journal<I> {
                     }
                 }
             } else {
-                cancel.check()?;
                 self.append_encoded(record.sequence, bytes)?;
             }
         }
         let position = marker.ok_or(JournalError::Corruption)?;
-        Ok(DurableCommit {
+        let durable = DurableCommit {
             guard: reserved.guard,
             resources: reserved.resources,
             identity: reserved.identity,
             head: reserved.head,
             position,
             sequence,
-        })
+        };
+        if cancel.is_cancelled() {
+            let receipt = durable.publish()?;
+            return Err(TransactionError::CommitIndeterminate {
+                identity: Box::new(receipt.identity().clone()),
+                source: Box::new(orven_core::Error::new(orven_core::ErrorKind::Cancelled).into()),
+            });
+        }
+        Ok(durable)
     }
 }
