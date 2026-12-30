@@ -58,6 +58,24 @@ pub struct RangeIter<'reader, 'source, R: PageReader + ?Sized> {
 }
 
 impl<'source, R: PageReader + ?Sized> TreeReader<'source, R> {
+    pub fn range_prefix<'reader>(
+        &'reader self,
+        root: &TreeRoot,
+        prefix: &[u8],
+        limits: TraversalLimits,
+        cancel: CancellationToken,
+    ) -> Result<RangeIter<'reader, 'source, R>, TreeError> {
+        self.range_bounded(root, KeyRange::prefix(prefix)?, limits, cancel)
+    }
+    pub fn range_prefix_reverse<'reader>(
+        &'reader self,
+        root: &TreeRoot,
+        prefix: &[u8],
+        limits: TraversalLimits,
+        cancel: CancellationToken,
+    ) -> Result<RangeIter<'reader, 'source, R>, TreeError> {
+        self.range_bounded_reverse(root, KeyRange::prefix(prefix)?, limits, cancel)
+    }
     pub fn range<'reader>(
         &'reader self,
         root: &TreeRoot,

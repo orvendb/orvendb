@@ -8,6 +8,24 @@ pub struct KeyRange {
 }
 
 impl KeyRange {
+    pub fn prefix(prefix: &[u8]) -> Result<Self, TreeError> {
+        if prefix.is_empty() {
+            return Ok(Self::all());
+        }
+        let lower = Self::copy_key(prefix)?;
+        let mut upper = Self::copy_key(prefix)?;
+        let upper = if let Some(index) = upper.iter().rposition(|byte| *byte < u8::MAX) {
+            *upper.get_mut(index).ok_or(TreeError::EntryIndex)? += 1;
+            upper.truncate(index + 1);
+            Bound::Excluded(upper)
+        } else {
+            Bound::Unbounded
+        };
+        Ok(Self {
+            lower: Bound::Included(lower),
+            upper,
+        })
+    }
     pub fn new(lower: Bound<&[u8]>, upper: Bound<&[u8]>) -> Result<Self, TreeError> {
         fn copy(bound: Bound<&[u8]>) -> Result<Bound<Vec<u8>>, TreeError> {
             match bound {
