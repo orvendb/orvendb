@@ -2,6 +2,7 @@ mod coordinator;
 mod error;
 mod expectations;
 mod identity;
+pub mod journal;
 mod preparation;
 mod reads;
 mod transaction;
