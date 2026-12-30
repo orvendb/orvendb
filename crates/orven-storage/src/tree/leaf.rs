@@ -1,7 +1,7 @@
 use std::fmt;
 use std::ops::Range;
 
-use super::TreeError;
+use super::{OVERFLOW_DESCRIPTOR_BYTES, OverflowDescriptor, TreeError};
 use crate::{PAGE_HEADER_BYTES, PagePayloadDecoder, PagePayloadEncoder, PageSizeCandidate};
 
 pub const MAX_KEY_BYTES: usize = 1024;
@@ -12,12 +12,14 @@ const MAGIC: &[u8; 4] = b"ORVL";
 #[derive(Clone, Copy)]
 pub enum LeafValue<'a> {
     Inline(&'a [u8]),
+    Overflow(OverflowDescriptor),
 }
 
 impl LeafValue<'_> {
     fn encoded_length(self) -> usize {
         match self {
             Self::Inline(bytes) => bytes.len(),
+            Self::Overflow(_) => OVERFLOW_DESCRIPTOR_BYTES,
         }
     }
 }
@@ -29,6 +31,13 @@ pub struct LeafEntry<'a> {
 }
 
 impl<'a> LeafEntry<'a> {
+    pub fn overflow(key: &'a [u8], value: OverflowDescriptor) -> Self {
+        Self {
+            key,
+            value: LeafValue::Overflow(value),
+        }
+    }
+
     pub fn inline(key: &'a [u8], value: &'a [u8]) -> Self {
         Self {
             key,
@@ -96,6 +105,9 @@ impl<'a> LeafNode<'a> {
         let mut previous: Option<&[u8]> = None;
         for entry in entries {
             validate_key(entry.key)?;
+            if let LeafValue::Overflow(descriptor) = entry.value {
+                descriptor.check_page_size(page_size)?;
+            }
             if previous.is_some_and(|key| key >= entry.key) {
                 return Err(TreeError::KeyOrder);
             }
@@ -126,13 +138,18 @@ impl<'a> LeafNode<'a> {
             cursor += entry.key.len();
             encoder.write_u16(cursor as u16)?;
             encoder.write_u16(entry.value.encoded_length() as u16)?;
-            encoder.write_bytes(&[0; 8])?;
+            encoder.write_bytes(&[match entry.value {
+                LeafValue::Inline(_) => 0,
+                LeafValue::Overflow(_) => 1,
+            }])?;
+            encoder.write_bytes(&[0; 7])?;
             cursor += entry.value.encoded_length();
         }
         for entry in entries {
             encoder.write_bytes(entry.key)?;
             match entry.value {
                 LeafValue::Inline(value) => encoder.write_bytes(value)?,
+                LeafValue::Overflow(descriptor) => encoder.write_bytes(&descriptor.encode()?)?,
             }
         }
         Ok(payload)
@@ -190,16 +207,18 @@ impl<'a> LeafNode<'a> {
 
     pub fn entry(&self, index: usize) -> Result<LeafEntry<'a>, TreeError> {
         let slot = self.slot(index)?;
-        if slot.kind != 0 {
-            return Err(TreeError::UnsupportedValueKind);
-        }
+        let bytes = self
+            .payload
+            .get(slot.value)
+            .ok_or(TreeError::MalformedLeaf)?;
+        let value = match slot.kind {
+            0 => LeafValue::Inline(bytes),
+            1 => LeafValue::Overflow(OverflowDescriptor::decode(bytes)?),
+            _ => return Err(TreeError::UnsupportedValueKind),
+        };
         Ok(LeafEntry {
             key: self.payload.get(slot.key).ok_or(TreeError::MalformedLeaf)?,
-            value: LeafValue::Inline(
-                self.payload
-                    .get(slot.value)
-                    .ok_or(TreeError::MalformedLeaf)?,
-            ),
+            value,
         })
     }
 

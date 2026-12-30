@@ -2,6 +2,7 @@ mod error;
 mod internal;
 mod leaf;
 mod ordered_key;
+mod overflow;
 mod reader;
 mod root;
 
@@ -9,5 +10,9 @@ pub use error::TreeError;
 pub use internal::{InternalNode, InternalRoute, InternalSeparator, MAX_TREE_HEIGHT};
 pub use leaf::{LeafEntry, LeafNode, LeafSearch, LeafValue, MAX_KEY_BYTES};
 pub use ordered_key::{FixedKey, KeyType, OrderedKey};
+pub use overflow::{
+    MAX_OVERFLOW_BYTES, MAX_OVERFLOW_PAGES, OVERFLOW_DESCRIPTOR_BYTES, OVERFLOW_HEADER_BYTES,
+    OverflowDescriptor,
+};
 pub use reader::{LookupLimits, LookupValue, TreeReader, VerifiedTreePages};
 pub use root::{LOCAL_ROOT_BYTES, LocalTreeRoot};

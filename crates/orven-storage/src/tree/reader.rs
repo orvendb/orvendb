@@ -88,11 +88,16 @@ impl Default for LookupLimits {
 
 pub enum LookupValue {
     Inline(Box<[u8]>),
+    Overflow(super::OverflowDescriptor),
 }
 
 impl fmt::Debug for LookupValue {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            Self::Overflow(descriptor) => formatter
+                .debug_tuple("OverflowTreeValue")
+                .field(descriptor)
+                .finish(),
             Self::Inline(bytes) => formatter
                 .debug_struct("InlineTreeValue")
                 .field("length", &bytes.len())
@@ -216,6 +221,10 @@ impl<'a, R: PageReader + ?Sized> TreeReader<'a, R> {
                     return match leaf.search(key)? {
                         LeafSearch::InsertAt(_) => Ok(LookupStep::Value(None)),
                         LeafSearch::Found(index) => match leaf.entry(index)?.value {
+                            LeafValue::Overflow(descriptor) => {
+                                descriptor.check_page_size(self.page_size)?;
+                                Ok(LookupStep::Value(Some(LookupValue::Overflow(descriptor))))
+                            }
                             LeafValue::Inline(bytes) => Ok(LookupStep::Value(Some(
                                 LookupValue::Inline(copy_bytes(bytes)?.into_boxed_slice()),
                             ))),

@@ -5,6 +5,8 @@ use std::fmt;
 use orven_core::{Error, ErrorKind};
 
 pub enum TreeError {
+    InvalidOverflowDescriptor,
+    MalformedOverflow,
     InvalidLimits,
     Cycle,
     KeyRange,
@@ -39,6 +41,8 @@ pub enum TreeError {
 impl TreeError {
     pub fn kind(&self) -> ErrorKind {
         match self {
+            Self::InvalidOverflowDescriptor => ErrorKind::InvalidInput,
+            Self::MalformedOverflow => ErrorKind::Corruption,
             Self::InvalidLimits => ErrorKind::InvalidInput,
             Self::Cycle => ErrorKind::Corruption,
             Self::KeyRange | Self::NodeType | Self::HeightMismatch => ErrorKind::Corruption,
@@ -60,6 +64,8 @@ impl TreeError {
 
     pub fn code(&self) -> &'static str {
         match self {
+            Self::InvalidOverflowDescriptor => "tree_overflow_descriptor",
+            Self::MalformedOverflow => "tree_overflow_layout",
             Self::InvalidLimits => "tree_read_limits",
             Self::Cycle => "tree_cycle",
             Self::KeyRange => "tree_key_range",
