@@ -12,6 +12,7 @@ pub struct BranchWrite<'reader, 'source, R: PageReader + ?Sized> {
     selected: ResolvedBranch,
 }
 pub struct PreparedBranchWrite {
+    pub(crate) expected_sequence: u64,
     pub(crate) pin: Option<super::RootPin>,
     pub(crate) identity: BranchIdentity,
     pub(crate) expected: BranchHead,
@@ -116,6 +117,7 @@ impl<R: PageReader + ?Sized> BranchWrite<'_, '_, R> {
             return Err(BranchError::InvalidMetadata);
         }
         Ok(PreparedBranchWrite {
+            expected_sequence: self.selected.sequence,
             pin: self.pin,
             identity: self.selected.identity().clone(),
             expected: self.selected.head().clone(),

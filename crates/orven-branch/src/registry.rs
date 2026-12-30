@@ -40,6 +40,7 @@ pub(crate) fn entries<R: PageReader + ?Sized>(
     Ok(entries)
 }
 pub struct PreparedCatalog {
+    pub(crate) sequences: HashMap<[u8; 16], u64>,
     pub(crate) expirations: HashMap<[u8; 16], super::BranchExpiration>,
     pub(crate) quota: Option<super::BranchQuota>,
     pub(crate) guards: Vec<super::RootPin>,
@@ -54,6 +55,7 @@ impl PreparedCatalog {
     }
 }
 pub(crate) struct RegistryState {
+    pub(crate) sequences: HashMap<[u8; 16], u64>,
     pub(crate) expirations: HashMap<[u8; 16], super::BranchExpiration>,
     pub(crate) reservations: HashMap<u64, u64>,
     pub(crate) next_reservation: u64,
@@ -81,6 +83,7 @@ impl RootRegistry {
                 next_pin: 0,
                 fail_closed: false,
                 root: catalog.root().clone(),
+                sequences: super::sequence::sequences(catalog, cancel)?,
                 expirations: super::ttl::expirations(catalog, cancel)?,
                 reservations: HashMap::new(),
                 next_reservation: 0,
@@ -168,6 +171,23 @@ impl RootRegistry {
             return Err(BranchError::ProtectedMain);
         }
         let now = super::ttl::wall_now()?;
+        for (id, previous) in &state.entries {
+            let next = prepared
+                .entries
+                .get(id)
+                .ok_or(BranchError::InvalidMetadata)?;
+            let old_sequence = state.sequences.get(id).copied().unwrap_or(0);
+            let new_sequence = prepared.sequences.get(id).copied().unwrap_or(0);
+            if new_sequence < old_sequence
+                || (previous != next && new_sequence <= old_sequence)
+                || next.metadata().head().generation() < previous.metadata().head().generation()
+                || (previous.metadata().head() != next.metadata().head()
+                    && next.metadata().head().generation()
+                        <= previous.metadata().head().generation())
+            {
+                return Err(BranchError::StaleHead);
+            }
+        }
         for (id, next) in &prepared.entries {
             if let Some(previous) = state.entries.get(id) {
                 let data_changed = previous.metadata().head().root()
@@ -238,6 +258,7 @@ impl RootRegistry {
         state.durable = prepared.durable;
         state.quota = prepared.quota;
         state.expirations = prepared.expirations;
+        state.sequences = prepared.sequences;
         state.entries = prepared.entries;
         state.epoch = epoch;
         let root = state.root.clone();
@@ -265,8 +286,10 @@ impl<R: PageReader + ?Sized> CatalogEdit<'_, '_, R> {
         if !entry.metadata().state().is_writable() {
             return Err(BranchError::InvalidState);
         }
-        if entry.metadata().head() != &prepared.expected {
-            return Err(BranchError::StaleCatalog);
+        if entry.metadata().head() != &prepared.expected
+            || self.change_sequence(&prepared.identity, cancel)? != prepared.expected_sequence
+        {
+            return Err(BranchError::StaleHead);
         }
         if prepared.tree.root().database() != prepared.identity.database()
             || prepared.tree.root().store_id() != prepared.identity.store_id()
@@ -315,6 +338,7 @@ impl<R: PageReader + ?Sized> CatalogEdit<'_, '_, R> {
         let durable = super::retention::snapshot_references(&catalog, cancel)?;
         let quota = catalog.quota(cancel)?;
         let expirations = super::ttl::expirations(&catalog, cancel)?;
+        let sequences = super::sequence::sequences(&catalog, cancel)?;
         Ok(PreparedCatalog {
             guards,
             base,
@@ -323,6 +347,7 @@ impl<R: PageReader + ?Sized> CatalogEdit<'_, '_, R> {
             durable,
             quota,
             expirations,
+            sequences,
         })
     }
 }

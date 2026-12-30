@@ -8,6 +8,7 @@ use super::{
 
 #[derive(Clone, Debug)]
 pub struct ResolvedBranch {
+    pub(crate) sequence: u64,
     pub(crate) expiration: Option<super::BranchExpiration>,
     pub(crate) entry: BranchCatalogEntry,
     pub(crate) catalog: TreeRoot,
@@ -56,6 +57,7 @@ impl<R: PageReader + ?Sized> BranchCatalog<'_, '_, R> {
             return Err(BranchError::Expired);
         }
         Ok(ResolvedBranch {
+            sequence: self.change_sequence(entry.metadata().identity(), cancel)?,
             expiration,
             entry,
             catalog: self.root.clone(),
