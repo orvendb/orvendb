@@ -228,6 +228,7 @@ impl<'reader, 'source, R: PageReader + ?Sized> BranchCatalog<'reader, 'source, R
     ) -> Result<CatalogEdit<'reader, 'source, R>, BranchError> {
         let reader: &'reader TreeReader<'source, R> = self.reader;
         Ok(CatalogEdit {
+            reader,
             tree: reader.edit(&self.root, owner, limits, cancel)?,
             state: self.state.clone(),
         })
@@ -235,6 +236,7 @@ impl<'reader, 'source, R: PageReader + ?Sized> BranchCatalog<'reader, 'source, R
 }
 
 pub struct CatalogEdit<'reader, 'source, R: PageReader + ?Sized> {
+    pub(crate) reader: &'reader TreeReader<'source, R>,
     pub(crate) tree: TreeEdit<'reader, 'source, R>,
     pub(crate) state: CatalogState,
 }

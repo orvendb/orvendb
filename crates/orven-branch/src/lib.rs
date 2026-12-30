@@ -1,5 +1,6 @@
 mod ancestry;
 mod catalog;
+mod create_snapshot;
 mod encoding;
 mod entry;
 mod error;
