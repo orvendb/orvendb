@@ -89,12 +89,23 @@ impl<'reader, 'source, R: PageReader + ?Sized> TypedScan<'reader, 'source, R> {
         collection: &RootKey,
         limits: ScanLimits,
     ) -> Result<Self, ReferenceError> {
+        limits.validate()?;
+        if limits.maximum_working_bytes
+            < (descriptor.root().page_size().bytes() as usize) * 4 + 8192
+        {
+            return Err(ReferenceError::Limit);
+        }
         if collection.kind() != RootKind::Collection {
             return Err(ReferenceError::Scope);
         }
-        let roots = CatalogRoots::load(reader, descriptor.root(), descriptor.cancellation())?;
-        let root = roots.get(collection).ok_or(ReferenceError::Scope)?;
-        Self::new(reader, root, limits, descriptor.cancellation().clone())
+        let root = CatalogRoots::lookup(
+            reader,
+            descriptor.root(),
+            collection,
+            descriptor.cancellation(),
+        )?
+        .ok_or(ReferenceError::Scope)?;
+        Self::new(reader, &root, limits, descriptor.cancellation().clone())
     }
     pub fn progress(&self) -> ScanProgress {
         let mut progress = self.progress;

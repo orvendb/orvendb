@@ -62,6 +62,7 @@ impl ChangeWindow {
         }
         if before.root().page_size() != after.root().page_size()
             || before_sequence > after_sequence.get()
+            || (before != after && before_sequence == after_sequence.get())
             || before.generation() > after.generation()
             || ((before.generation() == after.generation()) != (before == after))
         {
@@ -116,7 +117,7 @@ pub struct ChangeCoverage<'a> {
 impl ChangeHistory {
     pub fn new(
         scope: &BranchIdentity,
-        limits: ChangeHistoryLimits,
+        mut limits: ChangeHistoryLimits,
     ) -> Result<Self, ReferenceError> {
         if limits.maximum_batches == 0
             || limits.maximum_batches > 65_536
@@ -126,13 +127,24 @@ impl ChangeHistory {
             return Err(ReferenceError::Limit);
         }
         let mut batches = VecDeque::new();
+        limits.maximum_batches = limits
+            .maximum_batches
+            .min((limits.maximum_bytes / 8192).max(1));
         batches.try_reserve_exact(limits.maximum_batches)?;
+        let fixed = size_of::<Self>()
+            + scope.store_id().as_str().len()
+            + scope.database().namespace.as_str().len()
+            + scope.database().database.as_str().len()
+            + batches.capacity() * size_of::<CommittedChanges>();
+        if fixed > limits.maximum_bytes {
+            return Err(ReferenceError::Limit);
+        }
         Ok(Self {
             store: scope.store_id().clone(),
             database: scope.database().clone(),
             limits,
             batches,
-            bytes: 0,
+            bytes: fixed,
             last_sequence: 0,
             discarded_through: 0,
         })
@@ -143,8 +155,20 @@ impl ChangeHistory {
             return Err(ReferenceError::Scope);
         }
         let sequence = changes.commit_sequence().get();
-        if sequence <= self.last_sequence {
+        if self
+            .batches
+            .iter()
+            .any(|batch| batch.commit_sequence().get() == sequence)
+        {
             return Err(ReferenceError::ChangeChain);
+        }
+        if sequence <= self.discarded_through {
+            return Ok(RetentionReport {
+                retained: false,
+                evicted_batches: 0,
+                retained_bytes: self.bytes,
+                discarded_through: self.discarded_through,
+            });
         }
         let bytes = changes.memory_bytes();
         let mut evicted = 0;
@@ -152,17 +176,33 @@ impl ChangeHistory {
             && (self.batches.len() >= self.limits.maximum_batches
                 || self.bytes.saturating_add(bytes) > self.limits.maximum_bytes)
         {
+            if self
+                .batches
+                .front()
+                .is_some_and(|batch| batch.commit_sequence().get() > sequence)
+            {
+                break;
+            }
             self.evict()?;
             evicted += 1;
         }
-        let retained = bytes <= self.limits.maximum_bytes;
+        let retained = self.batches.len() < self.limits.maximum_batches
+            && self
+                .bytes
+                .checked_add(bytes)
+                .is_some_and(|bytes| bytes <= self.limits.maximum_bytes);
         if retained {
             self.bytes += bytes;
-            self.batches.push_back(changes);
+            let position = self
+                .batches
+                .iter()
+                .position(|batch| batch.commit_sequence().get() > sequence)
+                .unwrap_or(self.batches.len());
+            self.batches.insert(position, changes);
         } else {
-            self.discarded_through = sequence;
+            self.discarded_through = self.discarded_through.max(sequence);
         }
-        self.last_sequence = sequence;
+        self.last_sequence = self.last_sequence.max(sequence);
         Ok(RetentionReport {
             retained,
             evicted_batches: evicted,
