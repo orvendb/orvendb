@@ -118,6 +118,23 @@ pub fn measure_value(
     measure_node(value, 1, &mut budget)?;
     Ok(budget.finish())
 }
+pub(crate) fn measure_object_fields(
+    fields: &std::collections::BTreeMap<String, DocumentValue>,
+    limits: ValueLimits,
+) -> Result<ValueFootprint, DocumentError> {
+    let mut budget = Budget::new(limits)?;
+    budget.node(1)?;
+    budget.add(4)?;
+    if fields.len() > limits.maximum_fields {
+        return Err(DocumentError::Limit);
+    }
+    for (name, value) in fields {
+        check_field_name(name)?;
+        budget.add(2 + name.len())?;
+        measure_node(value, 2, &mut budget)?;
+    }
+    Ok(budget.finish())
+}
 fn encode_node(value: &DocumentValue, out: &mut Vec<u8>) -> Result<(), DocumentError> {
     match value {
         DocumentValue::Null => out.push(0),

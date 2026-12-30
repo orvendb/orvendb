@@ -7,10 +7,12 @@ pub use binary::{BINARY_JSON_REPRESENTATION, binary_hex, decode_binary_hex};
 pub use datetime::{
     TIMESTAMP_TEXT_FORMAT, format_utc_timestamp, parse_utc_timestamp, timestamp_order_key,
 };
+mod computed;
 mod identity;
 mod limits;
 mod patch;
 mod predicate;
+pub use computed::{ExpressionOp, PureExpression};
 pub use predicate::{DocumentPredicate, PredicateOp};
 mod record;
 pub use patch::{FieldPath, PatchOperation, PathSegment, patch_body};

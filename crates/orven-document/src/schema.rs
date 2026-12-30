@@ -54,6 +54,7 @@ impl ValueType {
 }
 #[derive(Clone, Debug, PartialEq)]
 pub struct FieldRule {
+    pub computed: Option<crate::PureExpression>,
     pub default: Option<DocumentValue>,
     pub required: bool,
     pub kind: ValueType,
@@ -62,6 +63,7 @@ pub struct FieldRule {
 impl FieldRule {
     pub fn new(kind: ValueType) -> Self {
         Self {
+            computed: None,
             default: None,
             required: false,
             kind,
@@ -87,6 +89,9 @@ impl FieldRule {
         if let Some(value) = &self.default {
             fields.insert("default".into(), value.clone());
         }
+        if let Some(expression) = &self.computed {
+            fields.insert("computed".into(), expression.to_value());
+        }
         DocumentValue::Object(fields)
     }
     fn from_value(value: &DocumentValue) -> Result<Self, DocumentError> {
@@ -94,10 +99,13 @@ impl FieldRule {
             return Err(DocumentError::Encoding);
         };
         if fields.len() < 2
-            || fields.len() > 4
-            || fields
-                .keys()
-                .any(|key| !matches!(key.as_str(), "type" | "nullable" | "required" | "default"))
+            || fields.len() > 5
+            || fields.keys().any(|key| {
+                !matches!(
+                    key.as_str(),
+                    "type" | "nullable" | "required" | "default" | "computed"
+                )
+            })
         {
             return Err(DocumentError::Encoding);
         }
@@ -108,6 +116,10 @@ impl FieldRule {
             return Err(DocumentError::Encoding);
         };
         Ok(Self {
+            computed: fields
+                .get("computed")
+                .map(crate::PureExpression::from_value)
+                .transpose()?,
             default: fields.get("default").cloned(),
             required: match fields.get("required") {
                 None => false,
@@ -168,6 +180,41 @@ pub struct SchemaViolation {
     pub kind: SchemaViolationKind,
 }
 impl SchemaDefinition {
+    fn computed_order(&self) -> Result<Vec<&str>, DocumentError> {
+        let count = self
+            .fields
+            .values()
+            .filter(|rule| rule.computed.is_some())
+            .count();
+        let mut order = Vec::new();
+        order.try_reserve_exact(count)?;
+        while order.len() < count {
+            let before = order.len();
+            for (name, rule) in &self.fields {
+                if let Some(expression) = &rule.computed
+                    && !order.contains(&name.as_str())
+                {
+                    for dependency in expression.dependencies() {
+                        if !self.fields.contains_key(dependency) {
+                            return Err(DocumentError::TypeMismatch);
+                        }
+                    }
+                    if expression.dependencies().all(|dependency| {
+                        self.fields
+                            .get(dependency)
+                            .is_some_and(|rule| rule.computed.is_none())
+                            || order.contains(&dependency)
+                    }) {
+                        order.push(name.as_str());
+                    }
+                }
+            }
+            if order.len() == before {
+                return Err(DocumentError::TypeMismatch);
+            }
+        }
+        Ok(order)
+    }
     pub fn prepare(
         &self,
         value: DocumentValue,
@@ -209,6 +256,16 @@ impl SchemaDefinition {
             {
                 fields.insert(name.clone(), default.clone());
             }
+        }
+        for name in self.computed_order()? {
+            let expression = self
+                .fields
+                .get(name)
+                .and_then(|rule| rule.computed.as_ref())
+                .ok_or(DocumentError::TypeMismatch)?;
+            let value = expression.evaluate(&fields, limits)?;
+            fields.insert(name.to_owned(), value);
+            crate::value_codec::measure_object_fields(&fields, limits)?;
         }
         let value = DocumentValue::Object(fields);
         self.validate(&value, limits)?;
@@ -260,6 +317,9 @@ impl SchemaDefinition {
         }
         for (name, rule) in &fields {
             check_field_name(name)?;
+            if rule.computed.is_some() && rule.default.is_some() {
+                return Err(DocumentError::TypeMismatch);
+            }
             if let Some(default) = &rule.default
                 && !rule.accepts(default)
             {
@@ -275,6 +335,7 @@ impl SchemaDefinition {
             allow_unknown,
         };
         schema.encode()?;
+        schema.computed_order()?;
         Ok(schema)
     }
     pub fn version(&self) -> NonZeroU64 {
