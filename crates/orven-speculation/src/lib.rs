@@ -15,6 +15,8 @@ pub use baseline::{BaselineObservation, BaselineSnapshot};
 pub use query::{AggregateValue, EvaluationQuery};
 mod batch;
 mod comparison;
+mod ranking;
+pub use ranking::{NullOrder, RankedCandidates, RankingDirection};
 mod completion;
 pub use comparison::{ComparisonGroup, ResultComparison};
 mod descriptor;
