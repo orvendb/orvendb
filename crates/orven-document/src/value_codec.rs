@@ -102,7 +102,12 @@ fn measure_node(
         }
         DocumentValue::Timestamp(_) => budget.add(8),
         DocumentValue::Uuid(_) => budget.add(16),
-        _ => Err(DocumentError::Unsupported),
+        DocumentValue::Binary(value) => {
+            if value.len() > budget.limits.maximum_binary_bytes {
+                return Err(DocumentError::Limit);
+            }
+            budget.add(4 + value.len())
+        }
     }
 }
 pub fn measure_value(
@@ -163,7 +168,11 @@ fn encode_node(value: &DocumentValue, out: &mut Vec<u8>) -> Result<(), DocumentE
             out.push(10);
             out.extend_from_slice(&value.to_bytes())
         }
-        _ => return Err(DocumentError::Unsupported),
+        DocumentValue::Binary(value) => {
+            out.push(11);
+            out.extend_from_slice(&(value.len() as u32).to_le_bytes());
+            out.extend_from_slice(value)
+        }
     }
     Ok(())
 }
@@ -319,6 +328,22 @@ impl<'a> Input<'a> {
                 Some(DocumentValue::Uuid(orven_core::Uuid::from_bytes(
                     self.array()?,
                 )))
+            }
+            [11] => {
+                let length = u32::from_le_bytes(self.array()?) as usize;
+                if length > self.budget.limits.maximum_binary_bytes {
+                    return Err(DocumentError::Limit);
+                }
+                self.budget.add(4 + length)?;
+                let raw = self.raw(length)?;
+                if build {
+                    let mut bytes = Vec::new();
+                    bytes.try_reserve_exact(raw.len())?;
+                    bytes.extend_from_slice(raw);
+                    Some(DocumentValue::Binary(bytes))
+                } else {
+                    None
+                }
             }
             _ => return Err(DocumentError::Encoding),
         };
