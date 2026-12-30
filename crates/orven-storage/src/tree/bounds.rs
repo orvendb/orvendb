@@ -8,6 +8,25 @@ pub struct KeyRange {
 }
 
 impl KeyRange {
+    pub fn new(lower: Bound<&[u8]>, upper: Bound<&[u8]>) -> Result<Self, TreeError> {
+        fn copy(bound: Bound<&[u8]>) -> Result<Bound<Vec<u8>>, TreeError> {
+            match bound {
+                Bound::Included(key) => Ok(Bound::Included(KeyRange::copy_key(key)?)),
+                Bound::Excluded(key) => Ok(Bound::Excluded(KeyRange::copy_key(key)?)),
+                Bound::Unbounded => Ok(Bound::Unbounded),
+            }
+        }
+        Ok(Self {
+            lower: copy(lower)?,
+            upper: copy(upper)?,
+        })
+    }
+    pub fn lower_bound(&self) -> Bound<&[u8]> {
+        self.lower.as_ref().map(Vec::as_slice)
+    }
+    pub fn upper_bound(&self) -> Bound<&[u8]> {
+        self.upper.as_ref().map(Vec::as_slice)
+    }
     pub const fn all() -> Self {
         Self {
             lower: Bound::Unbounded,
@@ -33,6 +52,9 @@ impl KeyRange {
         copy_bytes(key)
     }
     pub fn is_empty(&self) -> bool {
+        if matches!(&self.upper, Bound::Included(key) | Bound::Excluded(key) if key.is_empty()) {
+            return true;
+        }
         match (&self.lower, &self.upper) {
             (Bound::Included(lower), Bound::Included(upper)) => lower > upper,
             (
