@@ -16,6 +16,9 @@ pub enum PageError {
     ChecksumMismatch,
     OffsetOverflow,
     OutsideFile,
+    TruncatedPage,
+    IdentityMismatch,
+    InvalidPadding,
 }
 
 impl PageError {
@@ -38,6 +41,9 @@ impl fmt::Display for PageError {
             Self::ChecksumMismatch => "page checksum does not match",
             Self::OffsetOverflow => "page byte offset exceeds the supported address range",
             Self::OutsideFile => "page byte range is outside the file",
+            Self::TruncatedPage => "page read ended before the complete page",
+            Self::IdentityMismatch => "page slot or generation differs from the requested page",
+            Self::InvalidPadding => "page padding is invalid",
         })
     }
 }
