@@ -23,7 +23,7 @@ impl<R: PageReader + ?Sized> BranchCatalog<'_, '_, R> {
         if database != self.root.database() {
             return Err(BranchError::ScopeMismatch);
         }
-        match selector {
+        let result = match selector {
             BranchSelector::Id(identity) => self.read_entry(identity, cancel),
             BranchSelector::Name(name) => {
                 validate_branch_name(name)?;
@@ -54,7 +54,8 @@ impl<R: PageReader + ?Sized> BranchCatalog<'_, '_, R> {
                 }
                 Ok(Some(entry))
             }
-        }
+        };
+        result.map(|entry| entry.filter(|entry| entry.metadata().state().is_readable()))
     }
 }
 
@@ -69,9 +70,10 @@ impl<R: PageReader + ?Sized> CatalogEdit<'_, '_, R> {
         if database != self.tree.base().database() {
             return Err(BranchError::ScopeMismatch);
         }
-        match selector {
+        let result = match selector {
             BranchSelector::Id(identity) => self.read_entry(identity, cancel),
             BranchSelector::Name(name) => self.entry_by_name(name, cancel),
-        }
+        };
+        result.map(|entry| entry.filter(|entry| entry.metadata().state().is_readable()))
     }
 }

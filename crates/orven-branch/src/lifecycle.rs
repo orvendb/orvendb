@@ -9,6 +9,38 @@ use super::{
 };
 
 impl<R: PageReader + ?Sized> CatalogEdit<'_, '_, R> {
+    pub fn mark_for_deletion(
+        &mut self,
+        identity: &BranchIdentity,
+        expected: NonZeroU64,
+        cancel: &CancellationToken,
+    ) -> Result<BranchCatalogEntry, BranchError> {
+        self.change_state(
+            identity,
+            expected,
+            &[
+                BranchState::Active,
+                BranchState::Sealed,
+                BranchState::Promoted,
+            ],
+            BranchState::DeletionPending,
+            cancel,
+        )
+    }
+    pub fn finalize_deletion(
+        &mut self,
+        identity: &BranchIdentity,
+        expected: NonZeroU64,
+        cancel: &CancellationToken,
+    ) -> Result<BranchCatalogEntry, BranchError> {
+        self.change_state(
+            identity,
+            expected,
+            &[BranchState::DeletionPending],
+            BranchState::Deleted,
+            cancel,
+        )
+    }
     pub(crate) fn replace_descriptor(
         &mut self,
         entry: &BranchCatalogEntry,
