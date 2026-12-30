@@ -8,6 +8,9 @@ pub enum PageError {
     InvalidIdentifierLength,
     SlotOutOfRange,
     ZeroGeneration,
+    InvalidHeader,
+    InvalidMagic,
+    UnsupportedVersion,
 }
 
 impl PageError {
@@ -22,6 +25,9 @@ impl fmt::Display for PageError {
             Self::InvalidIdentifierLength => "page identifier length is invalid",
             Self::SlotOutOfRange => "page slot exceeds the supported address range",
             Self::ZeroGeneration => "page generation must be nonzero",
+            Self::InvalidHeader => "page header is invalid",
+            Self::InvalidMagic => "page signature is invalid",
+            Self::UnsupportedVersion => "page format version is unsupported",
         })
     }
 }
