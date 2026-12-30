@@ -7,6 +7,8 @@ use super::{BranchError, BranchIdentity, RootRegistry, registry::RegistryState};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum RootPinKind {
+    Catalog,
+    BranchHead,
     Reader,
     Transaction,
     NamedSnapshot,
@@ -77,6 +79,56 @@ impl Drop for RootPin {
     }
 }
 impl RootRegistry {
+    pub fn references(
+        &self,
+        database: &orven_core::scope::DatabaseScope,
+        maximum: usize,
+        cancel: &CancellationToken,
+    ) -> Result<Vec<RootReference>, BranchError> {
+        cancel.check()?;
+        let state = self.lock()?;
+        if database != state.root.database() {
+            return Err(BranchError::ScopeMismatch);
+        }
+        if maximum == 0 || maximum > 1_048_576 {
+            return Err(BranchError::InvalidLimit);
+        }
+        let heads = state
+            .entries
+            .values()
+            .filter(|entry| entry.metadata().state().is_readable())
+            .count();
+        let count = 1 + heads + state.durable.len() + state.pins.len();
+        if count > maximum {
+            return Err(BranchError::RegistryLimit);
+        }
+        let mut references = Vec::new();
+        references.try_reserve_exact(count)?;
+        references.push(RootReference {
+            kind: RootPinKind::Catalog,
+            root: state.root.clone(),
+            catalog: state.root.clone(),
+            branch: None,
+            snapshot: None,
+        });
+        for entry in state
+            .entries
+            .values()
+            .filter(|entry| entry.metadata().state().is_readable())
+        {
+            references.push(RootReference {
+                kind: RootPinKind::BranchHead,
+                root: entry.metadata().head().root().clone(),
+                catalog: state.root.clone(),
+                branch: Some(entry.metadata().identity().clone()),
+                snapshot: None,
+            });
+        }
+        references.extend(state.durable.iter().cloned());
+        references.extend(state.pins.values().cloned());
+        cancel.check()?;
+        Ok(references)
+    }
     pub fn retained_count(&self, kind: RootPinKind) -> Result<usize, BranchError> {
         Ok(self
             .lock()?
