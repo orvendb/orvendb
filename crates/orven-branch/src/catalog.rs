@@ -98,7 +98,7 @@ impl CatalogState {
             _ => return Err(BranchError::InvalidEncoding),
         };
         decoder.finish()?;
-        if (maximum_order == 0) != main.is_none() {
+        if maximum_order == 0 || main.is_none() {
             return Err(BranchError::InvalidEncoding);
         }
         Ok(Self {

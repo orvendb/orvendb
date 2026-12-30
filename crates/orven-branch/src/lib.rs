@@ -4,6 +4,7 @@ mod encoding;
 mod entry;
 mod error;
 mod identity;
+mod main_branch;
 mod metadata;
 mod name;
 mod snapshot;
