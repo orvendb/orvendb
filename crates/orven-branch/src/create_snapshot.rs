@@ -18,6 +18,13 @@ impl<R: PageReader + ?Sized> CatalogEdit<'_, '_, R> {
         let current = self
             .read_entry(source, cancel)?
             .ok_or(BranchError::BranchMissing)?;
+        let now = super::ttl::wall_now()?;
+        if self
+            .expiration(source, cancel)?
+            .is_some_and(|expiration| !expiration.permits_read(now))
+        {
+            return Err(BranchError::Expired);
+        }
         if matches!(
             current.metadata().state(),
             BranchState::Deleted | BranchState::DeletionPending

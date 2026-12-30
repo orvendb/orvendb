@@ -3,6 +3,7 @@ use std::{collections::TryReserveError, error::Error as StdError, fmt};
 use orven_core::{Error, ErrorKind};
 
 pub enum BranchError {
+    Expired,
     DepthUnavailable,
     DepthExceeded,
     ReservationRequired,
@@ -40,6 +41,7 @@ pub enum BranchError {
 impl BranchError {
     pub fn kind(&self) -> ErrorKind {
         match self {
+            Self::Expired => ErrorKind::Conflict,
             Self::DepthUnavailable => ErrorKind::Conflict,
             Self::DepthExceeded => ErrorKind::ResourceExhausted,
             Self::ReservationRequired => ErrorKind::Conflict,
@@ -74,6 +76,7 @@ impl BranchError {
     }
     pub fn code(&self) -> &'static str {
         match self {
+            Self::Expired => "branch_expired",
             Self::DepthUnavailable => "branch_depth_index_required",
             Self::DepthExceeded => "branch_depth_limit",
             Self::ReservationRequired => "branch_capacity_reservation_required",

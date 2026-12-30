@@ -8,6 +8,7 @@ use super::{
 
 #[derive(Clone, Debug)]
 pub struct ResolvedBranch {
+    pub(crate) expiration: Option<super::BranchExpiration>,
     pub(crate) entry: BranchCatalogEntry,
     pub(crate) catalog: TreeRoot,
 }
@@ -32,6 +33,15 @@ impl<R: PageReader + ?Sized> BranchCatalog<'_, '_, R> {
         selector: BranchSelector<'_>,
         cancel: &CancellationToken,
     ) -> Result<ResolvedBranch, BranchError> {
+        self.resolve_at(database, selector, super::ttl::wall_now()?, cancel)
+    }
+    pub fn resolve_at(
+        &self,
+        database: &DatabaseScope,
+        selector: BranchSelector<'_>,
+        now: orven_core::clock::Timestamp,
+        cancel: &CancellationToken,
+    ) -> Result<ResolvedBranch, BranchError> {
         let entry = self
             .lookup(database, selector, cancel)?
             .ok_or(BranchError::BranchMissing)?;
@@ -41,7 +51,12 @@ impl<R: PageReader + ?Sized> BranchCatalog<'_, '_, R> {
         ) {
             return Err(BranchError::InvalidState);
         }
+        let expiration = self.expiration(entry.metadata().identity(), cancel)?;
+        if expiration.is_some_and(|expiration| !expiration.permits_read(now)) {
+            return Err(BranchError::Expired);
+        }
         Ok(ResolvedBranch {
+            expiration,
             entry,
             catalog: self.root.clone(),
         })

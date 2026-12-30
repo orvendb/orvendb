@@ -40,6 +40,7 @@ pub(crate) fn entries<R: PageReader + ?Sized>(
     Ok(entries)
 }
 pub struct PreparedCatalog {
+    pub(crate) expirations: HashMap<[u8; 16], super::BranchExpiration>,
     pub(crate) quota: Option<super::BranchQuota>,
     pub(crate) guards: Vec<super::RootPin>,
     pub(crate) durable: Vec<super::RootReference>,
@@ -53,6 +54,7 @@ impl PreparedCatalog {
     }
 }
 pub(crate) struct RegistryState {
+    pub(crate) expirations: HashMap<[u8; 16], super::BranchExpiration>,
     pub(crate) reservations: HashMap<u64, u64>,
     pub(crate) next_reservation: u64,
     pub(crate) quota: Option<super::BranchQuota>,
@@ -79,6 +81,7 @@ impl RootRegistry {
                 next_pin: 0,
                 fail_closed: false,
                 root: catalog.root().clone(),
+                expirations: super::ttl::expirations(catalog, cancel)?,
                 reservations: HashMap::new(),
                 next_reservation: 0,
                 quota: catalog.quota(cancel)?,
@@ -164,6 +167,22 @@ impl RootRegistry {
         if old_main.is_some() && old_main != new_main {
             return Err(BranchError::ProtectedMain);
         }
+        let now = super::ttl::wall_now()?;
+        for (id, next) in &prepared.entries {
+            if let Some(previous) = state.entries.get(id) {
+                let data_changed = previous.metadata().head().root()
+                    != next.metadata().head().root()
+                    || previous.metadata().head().revision() != next.metadata().head().revision();
+                if data_changed
+                    && prepared
+                        .expirations
+                        .get(id)
+                        .is_some_and(|expiration| !expiration.permits_write(now))
+                {
+                    return Err(BranchError::Expired);
+                }
+            }
+        }
         let owned = if let Some(lease) = reservation.as_ref() {
             if !Arc::ptr_eq(&lease.state, &self.state) {
                 return Err(BranchError::ScopeMismatch);
@@ -218,6 +237,7 @@ impl RootRegistry {
         state.root = prepared.frozen.root().clone();
         state.durable = prepared.durable;
         state.quota = prepared.quota;
+        state.expirations = prepared.expirations;
         state.entries = prepared.entries;
         state.epoch = epoch;
         let root = state.root.clone();
@@ -232,6 +252,13 @@ impl<R: PageReader + ?Sized> CatalogEdit<'_, '_, R> {
         prepared: PreparedBranchWrite,
         cancel: &CancellationToken,
     ) -> Result<BranchHead, BranchError> {
+        let now = super::ttl::wall_now()?;
+        if self
+            .expiration(&prepared.identity, cancel)?
+            .is_some_and(|expiration| !expiration.permits_write(now))
+        {
+            return Err(BranchError::Expired);
+        }
         let entry = self
             .read_entry(&prepared.identity, cancel)?
             .ok_or(BranchError::BranchMissing)?;
@@ -287,6 +314,7 @@ impl<R: PageReader + ?Sized> CatalogEdit<'_, '_, R> {
         let entries = entries(&catalog, cancel)?;
         let durable = super::retention::snapshot_references(&catalog, cancel)?;
         let quota = catalog.quota(cancel)?;
+        let expirations = super::ttl::expirations(&catalog, cancel)?;
         Ok(PreparedCatalog {
             guards,
             base,
@@ -294,6 +322,7 @@ impl<R: PageReader + ?Sized> CatalogEdit<'_, '_, R> {
             entries,
             durable,
             quota,
+            expirations,
         })
     }
 }

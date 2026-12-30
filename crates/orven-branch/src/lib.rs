@@ -26,6 +26,7 @@ mod resolution;
 mod retention;
 mod scoped;
 mod snapshot;
+mod ttl;
 mod write;
 
 pub use ancestry::validate_ancestry;
@@ -48,4 +49,5 @@ pub use reservation::CapacityReservation;
 pub use resolution::ResolvedBranch;
 pub use scoped::{PinnedRange, ScopedRoot};
 pub use snapshot::CatalogSnapshot;
+pub use ttl::{ExpirationAction, ExpirationOutcome, ExpirationRun};
 pub use write::{BranchWrite, PreparedBranchWrite};

@@ -1,5 +1,4 @@
 use orven_core::{cancellation::CancellationToken, clock::Timestamp, page::PageReader};
-use orven_storage::tree::LeafValue;
 
 use super::{
     BranchCatalog, BranchError, BranchIdentity, BranchKind, CatalogEdit,
@@ -93,22 +92,6 @@ impl<R: PageReader + ?Sized> CatalogEdit<'_, '_, R> {
         if !entry.metadata().state().is_readable() {
             return Err(BranchError::InvalidState);
         }
-        let key = expiry_key(identity)?;
-        let exists = self.tree.lookup(&key, cancel)?.is_some();
-        match expiration {
-            Some(expiration) => {
-                let bytes = expiration.encode(identity)?;
-                if exists {
-                    self.tree.replace(&key, LeafValue::Inline(&bytes), cancel)?;
-                } else {
-                    self.tree.insert(&key, LeafValue::Inline(&bytes), cancel)?;
-                }
-            }
-            None if exists => {
-                self.tree.remove(&key, cancel)?;
-            }
-            None => (),
-        }
-        Ok(())
+        self.update_expiration(identity, expiration, cancel)
     }
 }

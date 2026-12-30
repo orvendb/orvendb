@@ -48,6 +48,13 @@ impl ResolvedBranch {
         if self.state() != BranchState::Active {
             return Err(BranchError::InvalidState);
         }
+        let now = super::ttl::wall_now()?;
+        if self
+            .expiration
+            .is_some_and(|expiration| !expiration.permits_write(now))
+        {
+            return Err(BranchError::Expired);
+        }
         Ok(BranchWrite {
             pin: None,
             tree: reader.edit(self.head().root(), owner, limits, cancel)?,
@@ -56,12 +63,24 @@ impl ResolvedBranch {
     }
 }
 impl<R: PageReader + ?Sized> BranchWrite<'_, '_, R> {
+    fn check_expiration(&self) -> Result<(), BranchError> {
+        let now = super::ttl::wall_now()?;
+        if self
+            .selected
+            .expiration
+            .is_some_and(|expiration| !expiration.permits_write(now))
+        {
+            return Err(BranchError::Expired);
+        }
+        Ok(())
+    }
     pub fn insert(
         &mut self,
         key: &[u8],
         value: LeafValue<'_>,
         cancel: &CancellationToken,
     ) -> Result<(), BranchError> {
+        self.check_expiration()?;
         Ok(self.tree.insert(key, value, cancel)?)
     }
     pub fn replace(
@@ -70,9 +89,11 @@ impl<R: PageReader + ?Sized> BranchWrite<'_, '_, R> {
         value: LeafValue<'_>,
         cancel: &CancellationToken,
     ) -> Result<(), BranchError> {
+        self.check_expiration()?;
         Ok(self.tree.replace(key, value, cancel)?)
     }
     pub fn remove(&mut self, key: &[u8], cancel: &CancellationToken) -> Result<(), BranchError> {
+        self.check_expiration()?;
         Ok(self.tree.remove(key, cancel)?)
     }
     pub fn lookup(
@@ -88,6 +109,7 @@ impl<R: PageReader + ?Sized> BranchWrite<'_, '_, R> {
         revision: Revision,
         cancel: &CancellationToken,
     ) -> Result<PreparedBranchWrite, BranchError> {
+        self.check_expiration()?;
         let tree = self.tree.freeze(allocator, cancel)?;
         if tree.root() != self.selected.head().root() && revision == self.selected.head().revision()
         {

@@ -186,6 +186,20 @@ impl RootRegistry {
             .entries
             .get(&identity.bytes()?)
             .ok_or(BranchError::BranchMissing)?;
+        let now = super::ttl::wall_now()?;
+        if state
+            .expirations
+            .get(&identity.bytes()?)
+            .is_some_and(|expiration| {
+                if kind == RootPinKind::Transaction {
+                    !expiration.permits_write(now)
+                } else {
+                    !expiration.permits_read(now)
+                }
+            })
+        {
+            return Err(BranchError::Expired);
+        }
         if !entry.metadata().state().is_readable() {
             return Err(BranchError::InvalidState);
         }
