@@ -1,4 +1,5 @@
 mod ancestry;
+mod bulk;
 mod catalog;
 mod create_snapshot;
 mod encoding;
@@ -26,6 +27,7 @@ mod snapshot;
 mod write;
 
 pub use ancestry::validate_ancestry;
+pub use bulk::{ForkOutcome, ForkRequest};
 pub use catalog::{BranchCatalog, CatalogEdit};
 pub use entry::BranchCatalogEntry;
 pub use error::BranchError;
