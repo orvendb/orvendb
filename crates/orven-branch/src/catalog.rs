@@ -27,7 +27,7 @@ pub(crate) fn name_key(name: &str) -> Result<Vec<u8>, BranchError> {
     key.extend_from_slice(name.as_bytes());
     Ok(key)
 }
-fn snapshot_key(reference: &SnapshotReference) -> Result<Vec<u8>, BranchError> {
+pub(crate) fn snapshot_key(reference: &SnapshotReference) -> Result<Vec<u8>, BranchError> {
     let mut key = Vec::new();
     key.try_reserve_exact(reference.snapshot.as_str().len() + 1)?;
     key.push(b'S');

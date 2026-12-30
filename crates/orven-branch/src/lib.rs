@@ -4,6 +4,7 @@ mod create_snapshot;
 mod encoding;
 mod entry;
 mod error;
+mod fork;
 mod identity;
 mod listing;
 mod lookup;
