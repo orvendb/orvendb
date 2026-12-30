@@ -155,6 +155,15 @@ name = "orven-branch"
 version = "0.1.0-dev.0"
 dependencies = [
  "getrandom",
+ "orven-catalog",
+ "orven-core",
+ "orven-storage",
+]
+
+[[package]]
+name = "orven-catalog"
+version = "0.1.0-dev.0"
+dependencies = [
  "orven-core",
  "orven-storage",
 ]

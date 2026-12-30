@@ -11,6 +11,7 @@ publish.workspace = true
 [dependencies]
 orven-core.workspace = true
 orven-storage.workspace = true
+orven-catalog.workspace = true
 getrandom.workspace = true
 
 [lints]

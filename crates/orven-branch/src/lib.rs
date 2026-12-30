@@ -29,6 +29,7 @@ pub use listing::{BranchListCursor, BranchPage, MAX_BRANCH_LIST_ENTRIES};
 pub use lookup::BranchSelector;
 pub use metadata::{BranchHead, BranchKind, BranchLineage, BranchMetadata, BranchState};
 pub use name::{MAX_BRANCH_NAME_BYTES, validate_branch_name};
+pub use orven_catalog::{CatalogError, CatalogRoots, RootKey, RootKind};
 pub use parent::ParentInspection;
 pub use resolution::ResolvedBranch;
 pub use snapshot::CatalogSnapshot;
