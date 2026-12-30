@@ -5,11 +5,18 @@ mod error;
 mod governor;
 mod pool;
 mod queue;
+mod reference_error;
+mod row;
+mod row_codec;
+mod scan;
+pub use scan::{ScanLimits, ScanProgress, TypedScan};
 mod task;
 mod telemetry;
 pub use batch::{BatchLimits, BatchProgress, WorkItem};
 pub use descriptor::{WorkClass, WorkContext, WorkDescriptor, WorkEstimate};
 pub use governor::ScopeLimits;
+pub use reference_error::ReferenceError;
+pub use row::ScanRow;
 pub use telemetry::{QueueTelemetry, SchedulerSnapshot, ScopeLoad};
 
 pub use completion::WorkHandle;
