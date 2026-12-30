@@ -1,4 +1,7 @@
-use std::sync::{Arc, Mutex};
+use std::sync::{
+    Arc, Mutex,
+    atomic::{AtomicBool, Ordering},
+};
 
 use orven_branch::{RootPin, RootRegistry};
 use orven_core::{clock::ClockContext, page::PageReader, scope::SnapshotReference};
@@ -16,6 +19,7 @@ pub struct BaselineObservation {
     pub reused: bool,
 }
 pub struct BaselineSnapshot {
+    valid: AtomicBool,
     pin: RootPin,
     snapshot: SnapshotReference,
     identity: crate::BaselineIdentity,
@@ -25,6 +29,12 @@ pub struct BaselineSnapshot {
     result: Mutex<Option<BaselineObservation>>,
 }
 impl BaselineSnapshot {
+    pub fn is_valid(&self) -> bool {
+        self.valid.load(Ordering::Acquire)
+    }
+    pub(crate) fn invalidate(&self) {
+        self.valid.store(false, Ordering::Release);
+    }
     pub fn memory_bytes(&self) -> usize {
         8192usize
             .saturating_add(size_of::<Self>())
@@ -58,6 +68,7 @@ impl BaselineSnapshot {
             clock,
         };
         Ok(Self {
+            valid: AtomicBool::new(true),
             pin,
             identity,
             snapshot: snapshot.clone(),
@@ -83,6 +94,9 @@ impl BaselineSnapshot {
         self.clock
     }
     pub fn observed(&self) -> Result<Option<BaselineObservation>, ReferenceError> {
+        if !self.is_valid() {
+            return Ok(None);
+        }
         Ok(*self.result.lock().map_err(|_| ExecutionError::Poisoned)?)
     }
     pub fn evaluate<R: PageReader + ?Sized>(
@@ -91,6 +105,9 @@ impl BaselineSnapshot {
         work: &mut WorkContext,
     ) -> Result<BaselineObservation, ReferenceError> {
         work.check()?;
+        if !self.is_valid() {
+            return Err(ReferenceError::Scope);
+        }
         if work.descriptor().root() != self.root()
             || work.descriptor().branch()
                 != self.pin.reference().branch().ok_or(ReferenceError::Scope)?
@@ -108,6 +125,9 @@ impl BaselineSnapshot {
             });
         }
         let (value, progress) = self.query.evaluate(reader, work, self.limits)?;
+        if !self.is_valid() {
+            return Err(ReferenceError::Scope);
+        }
         let result = BaselineObservation {
             value,
             progress,

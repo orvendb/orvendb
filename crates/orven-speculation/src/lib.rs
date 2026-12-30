@@ -4,7 +4,9 @@ pub use attribution::ResultAttribution;
 mod baseline;
 mod baseline_cache;
 mod candidates;
-pub use baseline_cache::{BaselineCache, BaselineCacheLimits, BaselineCacheUsage, CacheAdmission};
+pub use baseline_cache::{
+    BaselineCache, BaselineCacheLimits, BaselineCacheUsage, CacheAdmission, CacheInvalidation,
+};
 pub use candidates::PinnedCandidates;
 mod identity;
 pub use identity::{BaselineIdentity, SemanticScope};

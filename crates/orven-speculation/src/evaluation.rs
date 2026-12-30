@@ -48,7 +48,9 @@ impl CandidateEvaluator<'_> {
         self.semantics.validate()?;
         self.scan_limits.validate()?;
         work.check()?;
-        let reason = if self.semantics != self.baseline.identity().semantics()
+        let reason = if !self.baseline.is_valid() {
+            Some(DirectReason::SemanticInvalidated)
+        } else if self.semantics != self.baseline.identity().semantics()
             || work.descriptor().clock() != self.baseline.clock()
             || work.descriptor().branch().store_id() != self.baseline.root().store_id()
             || work.descriptor().branch().database() != self.baseline.root().database()

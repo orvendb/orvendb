@@ -34,7 +34,54 @@ pub struct BaselineCacheUsage {
     pub bytes: usize,
     pub in_use: usize,
 }
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct CacheInvalidation {
+    pub invalidated: usize,
+    pub evicted: usize,
+}
 impl BaselineCache {
+    pub fn invalidate_scope(
+        &self,
+        scope: &orven_branch::BranchIdentity,
+        current: crate::SemanticScope,
+    ) -> Result<CacheInvalidation, ReferenceError> {
+        if current.authorization == [0; 16] {
+            return Err(ReferenceError::Scope);
+        }
+        let mut state = self.state.lock().map_err(|_| ExecutionError::Poisoned)?;
+        let mut invalidated = 0;
+        for entry in &state.entries {
+            let identity = entry.identity();
+            if identity.branch().store_id() == scope.store_id()
+                && identity.branch().database() == scope.database()
+                && identity.semantics().authorization == current.authorization
+                && identity.semantics() != current
+                && entry.is_valid()
+            {
+                entry.invalidate();
+                invalidated += 1;
+            }
+        }
+        let mut evicted = 0;
+        let mut position = 0;
+        while position < state.entries.len() {
+            let entry = state
+                .entries
+                .get(position)
+                .ok_or(ReferenceError::ChangeChain)?;
+            if !entry.is_valid() && Arc::strong_count(entry) == 1 {
+                let entry = state.entries.remove(position);
+                state.bytes -= entry.memory_bytes();
+                evicted += 1;
+            } else {
+                position += 1;
+            }
+        }
+        Ok(CacheInvalidation {
+            invalidated,
+            evicted,
+        })
+    }
     pub fn new(mut limits: BaselineCacheLimits) -> Result<Self, ReferenceError> {
         if limits.maximum_entries == 0
             || limits.maximum_entries > 4096
@@ -58,11 +105,14 @@ impl BaselineCache {
         })
     }
     pub fn admit(&self, baseline: BaselineSnapshot) -> Result<CacheAdmission, ReferenceError> {
+        if !baseline.is_valid() {
+            return Err(ReferenceError::Scope);
+        }
         let mut state = self.state.lock().map_err(|_| ExecutionError::Poisoned)?;
         if let Some(position) = state
             .entries
             .iter()
-            .position(|entry| entry.identity() == baseline.identity())
+            .position(|entry| entry.is_valid() && entry.identity() == baseline.identity())
         {
             let entry = state.entries.remove(position);
             state.entries.push(entry.clone());
