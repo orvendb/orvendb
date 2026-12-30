@@ -53,6 +53,8 @@ impl PreparedCatalog {
     }
 }
 pub(crate) struct RegistryState {
+    pub(crate) reservations: HashMap<u64, u64>,
+    pub(crate) next_reservation: u64,
     pub(crate) quota: Option<super::BranchQuota>,
     pub(crate) durable: Vec<super::RootReference>,
     pub(crate) pins: HashMap<u64, super::RootReference>,
@@ -77,6 +79,8 @@ impl RootRegistry {
                 next_pin: 0,
                 fail_closed: false,
                 root: catalog.root().clone(),
+                reservations: HashMap::new(),
+                next_reservation: 0,
                 quota: catalog.quota(cancel)?,
                 durable: super::retention::snapshot_references(catalog, cancel)?,
                 entries: entries(catalog, cancel)?,
@@ -111,6 +115,24 @@ impl RootRegistry {
         prepared: PreparedCatalog,
         cancel: &CancellationToken,
     ) -> Result<TreeRoot, BranchError> {
+        self.publish_with_reservation(expected, prepared, None, cancel)
+    }
+    pub fn publish_reserved(
+        &self,
+        expected: &TreeRoot,
+        prepared: PreparedCatalog,
+        reservation: &mut super::CapacityReservation,
+        cancel: &CancellationToken,
+    ) -> Result<TreeRoot, BranchError> {
+        self.publish_with_reservation(expected, prepared, Some(reservation), cancel)
+    }
+    fn publish_with_reservation(
+        &self,
+        expected: &TreeRoot,
+        prepared: PreparedCatalog,
+        reservation: Option<&mut super::CapacityReservation>,
+        cancel: &CancellationToken,
+    ) -> Result<TreeRoot, BranchError> {
         cancel.check()?;
         let mut state = self.lock()?;
         if prepared
@@ -142,6 +164,41 @@ impl RootRegistry {
         if old_main.is_some() && old_main != new_main {
             return Err(BranchError::ProtectedMain);
         }
+        let owned = if let Some(lease) = reservation.as_ref() {
+            if !Arc::ptr_eq(&lease.state, &self.state) {
+                return Err(BranchError::ScopeMismatch);
+            }
+            let id = lease.id.ok_or(BranchError::InvalidState)?;
+            let amount = *state
+                .reservations
+                .get(&id)
+                .ok_or(BranchError::InvalidState)?;
+            if amount != lease.amount {
+                return Err(BranchError::InvalidState);
+            }
+            amount
+        } else {
+            0
+        };
+        let additional = prepared
+            .entries
+            .len()
+            .checked_sub(state.entries.len())
+            .ok_or(BranchError::InvalidMetadata)? as u64;
+        if additional > 0 && state.quota.is_some() && owned == 0 {
+            return Err(BranchError::ReservationRequired);
+        }
+        if reservation.is_some() && additional > owned {
+            return Err(BranchError::QuotaExceeded);
+        }
+        let other_reserved: u64 = state.reservations.values().sum::<u64>() - owned;
+        if prepared.entries.len() as u64 + other_reserved
+            > prepared
+                .quota
+                .map_or(65536, |quota| quota.maximum_retained_branches())
+        {
+            return Err(BranchError::QuotaExceeded);
+        }
         if prepared.entries.len() as u64
             > prepared
                 .quota
@@ -154,6 +211,10 @@ impl RootRegistry {
             .checked_add(1)
             .ok_or(BranchError::SequenceExhausted)?;
         cancel.check()?;
+        if let Some(lease) = reservation {
+            let id = lease.id.take().ok_or(BranchError::InvalidState)?;
+            state.reservations.remove(&id);
+        }
         state.root = prepared.frozen.root().clone();
         state.durable = prepared.durable;
         state.quota = prepared.quota;
