@@ -14,6 +14,7 @@ pub enum ReferenceError {
     Source(orven_core::Error),
     Tree(orven_storage::tree::TreeError),
     Catalog(orven_catalog::CatalogError),
+    Transaction(orven_tx::TransactionError),
     Execution(crate::ExecutionError),
     Allocation(TryReserveError),
 }
@@ -28,6 +29,7 @@ impl ReferenceError {
             Self::Source(error) => error.kind(),
             Self::Tree(error) => error.kind(),
             Self::Catalog(error) => error.kind(),
+            Self::Transaction(error) => error.kind(),
             Self::Execution(crate::ExecutionError::Cancelled | crate::ExecutionError::Deadline) => {
                 ErrorKind::Cancelled
             }
@@ -53,6 +55,7 @@ impl StdError for ReferenceError {
             Self::Source(error) => Some(error),
             Self::Tree(error) => Some(error),
             Self::Catalog(error) => Some(error),
+            Self::Transaction(error) => Some(error),
             Self::Execution(error) => Some(error),
             Self::Allocation(error) => Some(error),
             _ => None,
@@ -71,5 +74,6 @@ macro_rules! convert {
 convert!(orven_core::Error, Source);
 convert!(orven_storage::tree::TreeError, Tree);
 convert!(orven_catalog::CatalogError, Catalog);
+convert!(orven_tx::TransactionError, Transaction);
 convert!(crate::ExecutionError, Execution);
 convert!(TryReserveError, Allocation);

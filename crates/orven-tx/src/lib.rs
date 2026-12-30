@@ -24,6 +24,7 @@ mod ordering;
 pub use metrics::{DurabilityMetrics, DurabilitySnapshot};
 mod outcome;
 mod preparation;
+mod pruning_commit;
 mod reads;
 mod reclamation;
 mod reclamation_budget;
