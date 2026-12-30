@@ -3,7 +3,7 @@ use orven_core::{Error, cancellation::CancellationToken, page::PageId};
 use orven_storage::{AllocatorSnapshot, AppendAllocator, ControlFile, ControlStore, JournalId};
 
 use crate::{
-    Checkpoint, CheckpointStore, RecoveryLimits, TransactionError,
+    Checkpoint, CheckpointStore, ReclamationBudget, RecoveryLimits, TransactionError,
     journal::{Journal, JournalError, JournalIo},
     recovery_roots::census,
 };
@@ -25,6 +25,7 @@ pub struct SweepReport {
     pub next_slot: u64,
     pub examined_slots: u64,
     pub reclaimed_pages: u64,
+    pub written_bytes: u64,
     pub complete: bool,
 }
 impl<I: JournalIo> ReachabilityMark<'_, '_, I> {
@@ -34,7 +35,29 @@ impl<I: JournalIo> ReachabilityMark<'_, '_, I> {
         maximum_slots: u64,
         cancel: &CancellationToken,
     ) -> Result<SweepReport, TransactionError> {
+        self.sweep_budgeted(
+            start_slot,
+            ReclamationBudget {
+                maximum_scan_slots: maximum_slots,
+                ..ReclamationBudget::default()
+            },
+            cancel,
+        )
+    }
+    pub fn sweep_budgeted(
+        &mut self,
+        start_slot: u64,
+        budget: ReclamationBudget,
+        cancel: &CancellationToken,
+    ) -> Result<SweepReport, TransactionError> {
+        budget.validate()?;
         self.verify(cancel)?;
+        if self.pages.len() > budget.maximum_marked_pages
+            || self.journal.records > budget.maximum_journal_records
+        {
+            return Err(TransactionError::Limit);
+        }
+        let maximum_slots = budget.maximum_scan_slots;
         if maximum_slots == 0 || maximum_slots > 65_536 || start_slot > self.watermark.next_slot() {
             return Err(TransactionError::Limit);
         }
@@ -42,19 +65,35 @@ impl<I: JournalIo> ReachabilityMark<'_, '_, I> {
             .saturating_add(maximum_slots)
             .min(self.watermark.next_slot());
         let mut reclaimed_pages = 0;
+        let mut written_bytes = 0u64;
+        let mut next_slot = start_slot;
         for slot in start_slot..end {
             cancel.check()?;
-            if !self.contains_slot(slot) {
-                reclaimed_pages +=
-                    u64::from(self.allocation_barrier.retire_unreachable(slot, cancel)?);
+            if reclaimed_pages >= budget.maximum_reclaimed_pages {
+                break;
             }
+            if !self.contains_slot(slot) {
+                let required = self
+                    .allocator
+                    .retirement_write_bytes()
+                    .map_err(Error::from)?;
+                if written_bytes.saturating_add(required) > budget.maximum_write_bytes {
+                    break;
+                }
+                if self.allocation_barrier.retire_unreachable(slot, cancel)? {
+                    reclaimed_pages += 1;
+                    written_bytes += required;
+                }
+            }
+            next_slot = slot + 1;
         }
         self.verify(cancel)?;
         Ok(SweepReport {
-            next_slot: end,
-            examined_slots: end - start_slot,
+            next_slot,
+            examined_slots: next_slot - start_slot,
             reclaimed_pages,
-            complete: end == self.watermark.next_slot(),
+            written_bytes,
+            complete: next_slot == self.watermark.next_slot(),
         })
     }
     pub fn cleanup_aborted(
@@ -62,7 +101,27 @@ impl<I: JournalIo> ReachabilityMark<'_, '_, I> {
         maximum_pages: usize,
         cancel: &CancellationToken,
     ) -> Result<usize, TransactionError> {
+        self.cleanup_aborted_budgeted(
+            ReclamationBudget {
+                maximum_reclaimed_pages: maximum_pages as u64,
+                ..ReclamationBudget::default()
+            },
+            cancel,
+        )
+    }
+    pub fn cleanup_aborted_budgeted(
+        &mut self,
+        budget: ReclamationBudget,
+        cancel: &CancellationToken,
+    ) -> Result<usize, TransactionError> {
+        budget.validate()?;
         self.verify(cancel)?;
+        if self.pages.len() > budget.maximum_marked_pages
+            || self.journal.records > budget.maximum_journal_records
+        {
+            return Err(TransactionError::Limit);
+        }
+        let maximum_pages = budget.maximum_reclaimed_pages as usize;
         if maximum_pages == 0 || maximum_pages > 65_536 {
             return Err(TransactionError::Limit);
         }
@@ -93,13 +152,23 @@ impl<I: JournalIo> ReachabilityMark<'_, '_, I> {
             Ok(())
         })?;
         let mut reclaimed = 0;
+        let mut written = 0u64;
         for (transaction, page) in candidates {
             self.verify(cancel)?;
-            reclaimed += usize::from(self.allocation_barrier.retire_private(
-                &transaction,
-                page,
-                cancel,
-            )?);
+            let required = self
+                .allocator
+                .retirement_write_bytes()
+                .map_err(Error::from)?;
+            if written.saturating_add(required) > budget.maximum_write_bytes {
+                break;
+            }
+            if self
+                .allocation_barrier
+                .retire_private(&transaction, page, cancel)?
+            {
+                reclaimed += 1;
+                written += required;
+            }
         }
         Ok(reclaimed)
     }
@@ -147,6 +216,20 @@ impl<I: JournalIo> ReachabilityMark<'_, '_, I> {
     }
 }
 impl<I: JournalIo> Journal<I> {
+    pub fn mark_with_budget<'a, 'store>(
+        &'a mut self,
+        epoch: &'a ReachabilityEpoch,
+        allocator: &'a AppendAllocator<'store>,
+        checkpoints: &CheckpointStore<'store>,
+        budget: ReclamationBudget,
+        cancel: &CancellationToken,
+    ) -> Result<ReachabilityMark<'a, 'store, I>, TransactionError> {
+        let limits = budget.validate()?;
+        if self.records > budget.maximum_journal_records {
+            return Err(TransactionError::Limit);
+        }
+        self.mark_reachable(epoch, allocator, checkpoints, limits, cancel)
+    }
     pub fn mark_reachable<'a, 'store>(
         &'a mut self,
         epoch: &'a ReachabilityEpoch,

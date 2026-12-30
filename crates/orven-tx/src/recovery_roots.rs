@@ -197,18 +197,26 @@ pub(crate) fn census(
             .ok_or(TransactionError::Poisoned)?
             .clone();
         position += 1;
-        reader.validate_tree(
+        let validation = reader.validate_tree(
             &root,
             TraversalLimits::new(limits.maximum_pages as u64)?,
             cancel,
         )?;
         let mut discovered = Vec::new();
         if role == 0 {
+            if validation.structure().logical_entries()
+                > (limits.maximum_roots as u64).saturating_mul(8)
+            {
+                return Err(TransactionError::Limit);
+            }
             let catalog = BranchCatalog::open(&reader, &root, cancel)?;
             let registry = RootRegistry::new(&catalog, cancel)?;
             let mut cursor = None;
             loop {
                 let page = catalog.list(root.database(), 1024, cursor.as_ref(), cancel)?;
+                if discovered.len() + page.entries().len() > limits.maximum_roots {
+                    return Err(TransactionError::Limit);
+                }
                 discovered.try_reserve(page.entries().len())?;
                 discovered.extend(
                     page.entries()
@@ -220,7 +228,10 @@ pub(crate) fn census(
                     break;
                 }
             }
-            for reference in registry.references(root.database(), 1_048_576, cancel)? {
+            for reference in registry.references(root.database(), limits.maximum_roots, cancel)? {
+                if discovered.len() + 2 > limits.maximum_roots {
+                    return Err(TransactionError::Limit);
+                }
                 discovered.try_reserve(2)?;
                 discovered.push((0, reference.catalog_root().clone()));
                 if reference.kind() != RootPinKind::Catalog {
@@ -230,6 +241,9 @@ pub(crate) fn census(
         } else if role == 1 {
             let roots = CatalogRoots::load(&reader, &root, cancel)?;
             for (_, child) in roots.entries() {
+                if discovered.len() >= limits.maximum_roots {
+                    return Err(TransactionError::Limit);
+                }
                 discovered.try_reserve(1)?;
                 discovered.push((2, child.clone()));
             }

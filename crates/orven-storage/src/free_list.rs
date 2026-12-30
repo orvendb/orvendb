@@ -145,6 +145,20 @@ fn take<'a>(input: &mut &'a [u8], length: usize) -> Result<&'a [u8], SegmentErro
     Ok(bytes)
 }
 impl AppendAllocator<'_> {
+    pub fn retirement_write_bytes(&self) -> Result<u64, SegmentError> {
+        let state = self
+            .state
+            .lock()
+            .map_err(|_| SegmentError::AllocatorPoisoned)?;
+        if state.poisoned {
+            return Err(SegmentError::AllocatorPoisoned);
+        }
+        let free = self
+            .free_slots
+            .lock()
+            .map_err(|_| SegmentError::AllocatorPoisoned)?;
+        Ok((40 + MANIFEST_BYTES + (free.len() + 1) * 16) as u64)
+    }
     pub fn reusable_pages(&self) -> Result<Vec<PageId>, SegmentError> {
         let state = self
             .state
