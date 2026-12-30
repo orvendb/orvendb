@@ -92,6 +92,7 @@ impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
         limits: ValueLimits,
         cancel: &CancellationToken,
     ) -> Result<(Self, PendingDocumentWrite), TransactionError> {
+        self.ensure_document_writable(collection, cancel)?;
         let metadata = self.document_metadata(collection, cancel)?;
         let previous = self
             .read_stored_document(&metadata, id, limits, cancel)?
@@ -109,6 +110,7 @@ impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
         limits: ValueLimits,
         cancel: &CancellationToken,
     ) -> Result<(Self, PendingDocumentWrite), TransactionError> {
+        self.ensure_document_writable(collection, cancel)?;
         let metadata = self.document_metadata(collection, cancel)?;
         let previous = self
             .read_stored_document(&metadata, id, limits, cancel)?
@@ -233,6 +235,7 @@ impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
         limits: ValueLimits,
         cancel: &CancellationToken,
     ) -> Result<(Self, PendingDocumentWrite), TransactionError> {
+        self.ensure_document_writable(collection, cancel)?;
         limits.validate()?;
         let metadata = self.document_metadata(collection, cancel)?;
         let id = if let Some(id) = id {
@@ -276,6 +279,7 @@ impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
         limits: ValueLimits,
         cancel: &CancellationToken,
     ) -> Result<(Self, PendingDocumentWrite), TransactionError> {
+        self.ensure_document_writable(collection, cancel)?;
         let metadata = self.document_metadata(collection, cancel)?;
         let previous = self
             .read_stored_document(&metadata, id, limits, cancel)?

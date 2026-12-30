@@ -19,8 +19,12 @@ pub use document_upsert::{PendingUpsert, UpsertAction};
 mod document_snapshot;
 pub use document_snapshot::DocumentSnapshot;
 mod document_scan;
+mod migration;
 mod migration_preview;
 pub use document_scan::DocumentScanLimits;
+pub use migration::{
+    MigrationDisposition, MigrationToken, MigrationUnitReceipt, PendingMigrationUnit,
+};
 pub use migration_preview::{MigrationPreview, MigrationPreviewCursor, MigrationValidationFailure};
 mod schema;
 pub use allocator_recovery::RecoveredState;

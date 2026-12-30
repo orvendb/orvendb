@@ -16,6 +16,7 @@ impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
         definition: SchemaDefinition,
         cancel: &CancellationToken,
     ) -> Result<(Self, CollectionSchema), TransactionError> {
+        self.ensure_document_writable(collection, cancel)?;
         let metadata = self.document_metadata(collection, cancel)?;
         let current = self
             .active_schema(collection, cancel)?
@@ -140,6 +141,7 @@ impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
         definition: SchemaDefinition,
         cancel: &CancellationToken,
     ) -> Result<(Self, CollectionSchema), TransactionError> {
+        self.ensure_document_writable(collection, cancel)?;
         let metadata = self
             .collection(CollectionSelector::Id(collection), cancel)?
             .ok_or(CatalogError::Missing)?;

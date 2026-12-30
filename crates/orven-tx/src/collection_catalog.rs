@@ -12,6 +12,7 @@ impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
         id: &CollectionId,
         cancel: &CancellationToken,
     ) -> Result<(Self, CollectionMetadata), TransactionError> {
+        self.ensure_document_writable(id, cancel)?;
         let record = self
             .collection(orven_catalog::CollectionSelector::Id(id), cancel)?
             .ok_or(CatalogError::Missing)?;
