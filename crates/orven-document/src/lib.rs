@@ -13,7 +13,12 @@ pub use compatibility::{CompatibilityIssue, CompatibilityIssueKind, SchemaCompat
 mod reference;
 pub use reference::ReferenceTarget;
 mod identity;
+mod json;
 mod limits;
+mod raw_json;
+pub use json::{
+    ImportedDocument, JsonLimits, TYPED_JSON_FORMAT, parse_json_document, parse_json_documents,
+};
 mod patch;
 mod predicate;
 pub use computed::{ExpressionOp, PureExpression};

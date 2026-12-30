@@ -191,6 +191,8 @@ version = "0.1.0-dev.0"
 dependencies = [
  "getrandom",
  "orven-core",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

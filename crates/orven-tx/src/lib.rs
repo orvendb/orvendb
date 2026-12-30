@@ -8,7 +8,9 @@ mod database_catalog;
 mod document;
 mod document_batch;
 mod document_bulk;
+mod document_import;
 pub use document_bulk::{BulkDelete, BulkPatch};
+pub use document_import::ImportTarget;
 mod document_expectations;
 mod document_upsert;
 pub use document_batch::{
