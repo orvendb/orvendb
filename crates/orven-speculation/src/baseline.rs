@@ -1,0 +1,94 @@
+use std::sync::{Arc, Mutex};
+
+use orven_branch::{RootPin, RootRegistry};
+use orven_core::{clock::ClockContext, page::PageReader, scope::SnapshotReference};
+use orven_storage::tree::{TreeReader, TreeRoot};
+
+use crate::{
+    AggregateValue, EvaluationQuery, ExecutionError, ReferenceError, ScanLimits, ScanProgress,
+    WorkContext,
+};
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct BaselineObservation {
+    pub value: AggregateValue,
+    pub progress: ScanProgress,
+    pub reused: bool,
+}
+pub struct BaselineSnapshot {
+    pin: RootPin,
+    snapshot: SnapshotReference,
+    query: Arc<EvaluationQuery>,
+    clock: ClockContext,
+    limits: ScanLimits,
+    result: Mutex<Option<BaselineObservation>>,
+}
+impl BaselineSnapshot {
+    pub fn new(
+        registry: &RootRegistry,
+        snapshot: &SnapshotReference,
+        query: Arc<EvaluationQuery>,
+        clock: ClockContext,
+        limits: ScanLimits,
+        cancellation: &orven_core::cancellation::CancellationToken,
+    ) -> Result<Self, ReferenceError> {
+        limits.validate()?;
+        let pin = registry
+            .pin_snapshot(snapshot, cancellation)
+            .map_err(ExecutionError::from)?;
+        Ok(Self {
+            pin,
+            snapshot: snapshot.clone(),
+            query,
+            clock,
+            limits,
+            result: Mutex::new(None),
+        })
+    }
+    pub fn root(&self) -> &TreeRoot {
+        self.pin.root()
+    }
+    pub fn snapshot(&self) -> &SnapshotReference {
+        &self.snapshot
+    }
+    pub fn query(&self) -> &EvaluationQuery {
+        &self.query
+    }
+    pub fn clock(&self) -> ClockContext {
+        self.clock
+    }
+    pub fn observed(&self) -> Result<Option<BaselineObservation>, ReferenceError> {
+        Ok(*self.result.lock().map_err(|_| ExecutionError::Poisoned)?)
+    }
+    pub fn evaluate<R: PageReader + ?Sized>(
+        &self,
+        reader: &TreeReader<'_, R>,
+        work: &mut WorkContext,
+    ) -> Result<BaselineObservation, ReferenceError> {
+        work.check()?;
+        if work.descriptor().root() != self.root()
+            || work.descriptor().branch()
+                != self.pin.reference().branch().ok_or(ReferenceError::Scope)?
+            || work.descriptor().clock() != self.clock
+        {
+            return Err(ReferenceError::Scope);
+        }
+        let mut cached = self.result.lock().map_err(|_| ExecutionError::Poisoned)?;
+        work.check()?;
+        if let Some(result) = *cached {
+            work.charge(1)?;
+            return Ok(BaselineObservation {
+                reused: true,
+                ..result
+            });
+        }
+        let (value, progress) = self.query.evaluate(reader, work, self.limits)?;
+        let result = BaselineObservation {
+            value,
+            progress,
+            reused: false,
+        };
+        *cached = Some(result);
+        Ok(result)
+    }
+}

@@ -1,4 +1,8 @@
 mod aggregate;
+mod baseline;
+mod query;
+pub use baseline::{BaselineObservation, BaselineSnapshot};
+pub use query::{AggregateValue, EvaluationQuery};
 mod batch;
 mod completion;
 mod descriptor;
