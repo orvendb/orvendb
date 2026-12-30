@@ -18,6 +18,7 @@ use crate::{
 
 #[must_use = "preparation does not publish or acknowledge a durable commit"]
 pub struct PreparedTransaction {
+    pub(crate) allocations: Vec<orven_core::page::PageId>,
     registry: RootRegistry,
     permit: WriterPermit,
     admission: Admission,
@@ -33,6 +34,9 @@ pub struct PreparedTransaction {
 }
 
 impl PreparedTransaction {
+    pub fn allocated_pages(&self) -> &[orven_core::page::PageId] {
+        &self.allocations
+    }
     pub fn identity(&self) -> &TransactionIdentity {
         &self.admission.identity
     }
@@ -138,6 +142,7 @@ impl<R: PageReader + ?Sized> ValidatedTransaction<'_, '_, R> {
             ..
         } = transaction;
         let owner = admission.identity.allocation_owner();
+        let mut allocations = Vec::new();
         let mut keys = Vec::new();
         keys.try_reserve_exact(writes.len())?;
         keys.extend(writes.iter().map(|entry| &entry.root));
@@ -167,6 +172,7 @@ impl<R: PageReader + ?Sized> ValidatedTransaction<'_, '_, R> {
                 }
             }
             let frozen = edit.freeze(allocator, cancel)?;
+            add_allocations(&mut allocations, frozen.allocated_pages())?;
             roots.set(key.clone(), frozen.root().clone())?;
         }
         crate::validation::check_head(&permit, &expected, cancel)?;
@@ -188,10 +194,13 @@ impl<R: PageReader + ?Sized> ValidatedTransaction<'_, '_, R> {
         )?;
         let revision = next_revision(expected.head().revision())?;
         let write = write.freeze_catalog(&roots, allocator, revision, cancel)?;
+        add_allocations(&mut allocations, write.allocated_pages())?;
         let mut edit = catalog.edit(owner, EditLimits::default(), cancel)?;
         let head = edit.apply_write(write, cancel)?;
         let catalog = edit.prepare(allocator, cancel)?;
+        add_allocations(&mut allocations, catalog.allocated_pages())?;
         let prepared = PreparedTransaction {
+            allocations,
             registry,
             permit,
             admission,
@@ -208,4 +217,20 @@ impl<R: PageReader + ?Sized> ValidatedTransaction<'_, '_, R> {
         prepared.recheck(cancel)?;
         Ok(prepared)
     }
+}
+
+pub(crate) fn add_allocations(
+    target: &mut Vec<orven_core::page::PageId>,
+    pages: &[orven_core::page::PageId],
+) -> Result<(), TransactionError> {
+    if target
+        .len()
+        .checked_add(pages.len())
+        .is_none_or(|length| length > 65536)
+    {
+        return Err(TransactionError::Limit);
+    }
+    target.try_reserve(pages.len())?;
+    target.extend_from_slice(pages);
+    Ok(())
 }

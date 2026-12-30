@@ -13,10 +13,19 @@ use super::{
 };
 
 pub trait JournalIo: Read + Write + Seek + Send {
+    fn check_context(&self, context: &orven_storage::tree::TreeRoot) -> Result<(), JournalError>;
     fn verify(&mut self) -> Result<(), JournalError>;
     fn sync(&mut self) -> Result<(), JournalError>;
 }
 impl JournalIo for JournalFile<'_> {
+    fn check_context(&self, context: &orven_storage::tree::TreeRoot) -> Result<(), JournalError> {
+        if self.store_id() != context.store_id()
+            || u64::from(self.page_size_bytes()) != context.page_size().bytes()
+        {
+            return Err(JournalError::Scope);
+        }
+        Ok(())
+    }
     fn verify(&mut self) -> Result<(), JournalError> {
         JournalFile::verify(self).map_err(|error| JournalError::Source(error.into()))
     }
@@ -77,6 +86,7 @@ impl<I: JournalIo> Journal<I> {
         header: JournalHeader,
         limits: JournalLimits,
     ) -> Result<Self, JournalError> {
+        io.check_context(header.base_catalog())?;
         io.verify()?;
         if io.seek(SeekFrom::End(0))? != 0 {
             return Err(JournalError::Corruption);
@@ -102,6 +112,7 @@ impl<I: JournalIo> Journal<I> {
         expected: &JournalHeader,
         limits: JournalLimits,
     ) -> Result<Self, JournalError> {
+        io.check_context(expected.base_catalog())?;
         io.verify()?;
         let end = io.seek(SeekFrom::End(0))?;
         if end > limits.bytes {

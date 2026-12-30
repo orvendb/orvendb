@@ -51,6 +51,9 @@ pub struct PreparedCatalog {
     pub(crate) entries: HashMap<[u8; 16], BranchCatalogEntry>,
 }
 impl PreparedCatalog {
+    pub fn allocated_pages(&self) -> &[orven_core::page::PageId] {
+        self.frozen.allocated_pages()
+    }
     pub fn root(&self) -> &TreeRoot {
         self.frozen.root()
     }
