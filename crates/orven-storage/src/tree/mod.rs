@@ -6,6 +6,7 @@ mod leaf;
 mod mutation;
 mod ordered_key;
 mod overflow;
+mod overflow_write;
 mod private_internal;
 mod private_leaf;
 mod private_root;
@@ -24,6 +25,7 @@ pub use overflow::{
     MAX_OVERFLOW_BYTES, MAX_OVERFLOW_PAGES, OVERFLOW_DESCRIPTOR_BYTES, OVERFLOW_HEADER_BYTES,
     OverflowDescriptor, OverflowPage, OverflowReadLimits,
 };
+pub use overflow_write::{FrozenOverflow, OverflowWriteLimits};
 pub use private_internal::{InternalSplit, PrivateInternal};
 pub use private_leaf::{LeafSplit, OwnedLeafValue, PrivateLeaf};
 pub use private_root::{PrivateNode, PrivateRoot};
