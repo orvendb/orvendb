@@ -23,7 +23,11 @@ mod completion;
 pub use comparison::{ComparisonGroup, ResultComparison};
 mod delta_cost;
 mod descriptor;
+mod diagnostics;
 pub use delta_cost::DeltaCostPolicy;
+pub use diagnostics::{
+    DiagnosticStage, LatencySnapshot, MeasuredOutcome, PerformanceDiagnostics, StageTiming,
+};
 mod error;
 mod filter;
 pub use aggregate::{CountAccumulator, DirectResult, direct_count};

@@ -13,6 +13,7 @@ pub enum EvaluationStrategy {
     Direct(DirectReason),
 }
 pub struct CandidateResult {
+    elapsed: std::time::Duration,
     operations: crate::EvaluationOperations,
     baseline_source: Option<crate::BaselineSource>,
     attribution: crate::ResultAttribution,
@@ -21,6 +22,9 @@ pub struct CandidateResult {
     strategy: EvaluationStrategy,
 }
 impl CandidateResult {
+    pub fn elapsed(&self) -> std::time::Duration {
+        self.elapsed
+    }
     pub fn verify_against(&self, reference: &Self) -> Result<(), ReferenceError> {
         if reference.strategy != EvaluationStrategy::Direct(DirectReason::ForcedReference)
             || self.attribution.branch() != reference.attribution.branch()
@@ -75,6 +79,7 @@ impl CandidateEvaluator<'_> {
         reader: &TreeReader<'_, R>,
         work: &mut WorkContext,
     ) -> Result<CandidateResult, ReferenceError> {
+        let started = std::time::Instant::now();
         self.semantics.validate()?;
         let before = reader.page_read_requests();
         let units = work.consumed_units();
@@ -83,6 +88,7 @@ impl CandidateEvaluator<'_> {
             .query()
             .evaluate(reader, work, self.scan_limits)?;
         Ok(CandidateResult {
+            elapsed: started.elapsed(),
             operations: crate::EvaluationOperations {
                 scan: progress,
                 page_read_requests: reader.page_read_requests().saturating_sub(before),
@@ -116,6 +122,7 @@ impl CandidateEvaluator<'_> {
         policy: crate::DeltaCostPolicy,
     ) -> Result<CandidateResult, ReferenceError> {
         policy.validate()?;
+        let started = std::time::Instant::now();
         let reads = reader.page_read_requests();
         let units = work.consumed_units();
         let mut operations = crate::EvaluationOperations::default();
@@ -133,6 +140,7 @@ impl CandidateEvaluator<'_> {
         operations.charged_units = work.consumed_units().saturating_sub(units);
         operations.scan = result.progress;
         result.operations = operations;
+        result.elapsed = started.elapsed();
         Ok(result)
     }
     fn evaluate_inner<R: PageReader + ?Sized>(
@@ -215,6 +223,7 @@ impl CandidateEvaluator<'_> {
                             match value {
                                 Ok(value) => {
                                     return Ok(CandidateResult {
+                                        elapsed: std::time::Duration::ZERO,
                                         operations: *operations,
                                         baseline_source: Some(crate::BaselineSource {
                                             snapshot: self.baseline.snapshot().clone(),
@@ -258,6 +267,7 @@ impl CandidateEvaluator<'_> {
             .query()
             .evaluate(reader, work, self.scan_limits)?;
         Ok(CandidateResult {
+            elapsed: std::time::Duration::ZERO,
             operations: *operations,
             baseline_source: None,
             attribution: crate::ResultAttribution::capture(
