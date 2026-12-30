@@ -52,6 +52,11 @@ pub enum LocalCommand {
         #[command(subcommand)]
         command: BranchCommand,
     },
+    #[command(about = "Read and mutate documents; body limits are 1 MiB and 8192 values")]
+    Document {
+        #[command(subcommand)]
+        command: DocumentCommand,
+    },
 }
 #[derive(Subcommand)]
 pub enum NamespaceCommand {
@@ -91,4 +96,69 @@ pub enum BranchCommand {
         #[arg(help = "[namespace/]database")]
         path: String,
     },
+}
+#[derive(Args)]
+#[group(required = true, multiple = false)]
+pub struct JsonInput {
+    #[arg(
+        long,
+        help = "JSON object with 64-bit integers/floats; prefer --file for shell-independent input"
+    )]
+    pub json: Option<String>,
+    #[arg(long, help = "Read a JSON object from a UTF-8 file, or - for stdin")]
+    pub file: Option<PathBuf>,
+}
+#[derive(Args)]
+pub struct WriteInput {
+    #[command(flatten)]
+    pub input: JsonInput,
+    #[arg(
+        long,
+        help = "Input is an OrvenDB typed JSON object with type/value tags"
+    )]
+    pub typed: bool,
+}
+#[derive(Subcommand)]
+pub enum DocumentCommand {
+    Create {
+        path: String,
+        #[arg(long, help = "Immutable record ID; generated if omitted")]
+        id: Option<String>,
+        #[command(flatten)]
+        input: WriteInput,
+    },
+    Read {
+        path: String,
+        id: String,
+        #[arg(long, help = "Return type/value tags for every value")]
+        typed: bool,
+    },
+    Replace {
+        path: String,
+        id: String,
+        #[command(flatten)]
+        input: WriteInput,
+        #[arg(long, help = "Apply only if the document still has this revision")]
+        if_revision: Option<String>,
+    },
+    #[command(
+        alias = "update",
+        about = "Set supplied top-level fields atomically; omitted fields remain unchanged, null is a value"
+    )]
+    Patch {
+        path: String,
+        id: String,
+        #[command(flatten)]
+        input: WriteInput,
+        #[arg(long, help = "Apply only if the document still has this revision")]
+        if_revision: Option<String>,
+    },
+    Delete {
+        path: String,
+        id: String,
+        #[arg(long, help = "Apply only if the document still has this revision")]
+        if_revision: Option<String>,
+    },
+    #[command(about = "Read revision/schema metadata, including a deleted record's tombstone")]
+    Revision { path: String, id: String },
 }

@@ -1,5 +1,6 @@
 mod args;
 mod catalog;
+mod documents;
 mod error;
 mod runtime;
 pub use args::LocalArgs;
@@ -60,6 +61,7 @@ pub fn run(arguments: LocalArgs) -> Result<Value, LocalError> {
             LocalCommand::Database { command } => catalog::database(allocator, command),
             LocalCommand::Collection { command } => catalog::collection(allocator, command),
             LocalCommand::Branch { command } => catalog::branch(allocator, command),
+            LocalCommand::Document { command } => documents::run(allocator, command),
             LocalCommand::Init => Err(LocalError::input("store is already open")),
         }
     })?;

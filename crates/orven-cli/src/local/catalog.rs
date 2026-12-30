@@ -5,9 +5,10 @@ use super::{
 };
 use orven_branch::BranchCatalog;
 use orven_catalog::{
-    CatalogName, CatalogView, CollectionMetadata, DatabaseMetadata, directory_scope,
+    CatalogName, CatalogView, CollectionMetadata, CollectionSelector, DatabaseMetadata,
+    directory_scope,
 };
-use orven_core::{ErrorKind, clock::AuthoritativeClock, identifier::NamespaceId};
+use orven_core::{ErrorKind, clock::AuthoritativeClock, identifier::NamespaceId, page::PageReader};
 use orven_storage::{
     AllocationOwner, AppendAllocator,
     tree::{AllocatorTreePages, EditLimits},
@@ -382,4 +383,17 @@ pub fn branch(
             }
         }
     })
+}
+pub fn selected_collection<R: PageReader + ?Sized>(
+    scope: &Scope<'_, '_, '_, R>,
+    branch: &orven_branch::BranchIdentity,
+    path: &ScopePath,
+) -> Result<CollectionMetadata, LocalError> {
+    let pin = scope.registry.pin_reader(branch, &scope.cancel)?;
+    CatalogView::new(scope.reader, pin.root())
+        .collection(
+            CollectionSelector::Name(path.collection_name()?),
+            &scope.cancel,
+        )?
+        .ok_or_else(|| LocalError::missing("collection does not exist on the selected branch"))
 }
