@@ -15,6 +15,12 @@ path = "src/main.rs"
 [dependencies]
 orven-core.workspace = true
 orven-storage.workspace = true
+orven-branch.workspace = true
+orven-catalog.workspace = true
+orven-tx.workspace = true
+orven-document.workspace = true
+getrandom.workspace = true
+private-fs.workspace = true
 clap.workspace = true
 serde.workspace = true
 serde_json.workspace = true
