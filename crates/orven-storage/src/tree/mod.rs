@@ -16,6 +16,7 @@ mod reader;
 mod reference;
 mod root;
 mod sharing;
+mod validation;
 mod walk;
 
 pub use bounds::KeyRange;
@@ -39,4 +40,5 @@ pub use reader::{LookupLimits, LookupValue, TreeReader, VerifiedTreePages};
 pub use reference::TreeRoot;
 pub use root::{LOCAL_ROOT_BYTES, LocalTreeRoot};
 pub use sharing::PageSharing;
+pub use validation::StructureReport;
 pub use walk::TraversalLimits;
