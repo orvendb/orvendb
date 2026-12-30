@@ -6,6 +6,26 @@ use orven_core::{
 use super::{InternalNode, LeafNode, LeafValue, TreeError, TreeReader, private_leaf::copy_bytes};
 use crate::{PageReadBuffer, PageType};
 
+#[derive(Clone, Copy, Debug)]
+pub struct TraversalLimits {
+    pub(crate) maximum_pages: u64,
+}
+impl TraversalLimits {
+    pub fn new(maximum_pages: u64) -> Result<Self, TreeError> {
+        if maximum_pages == 0 || maximum_pages > 1_048_576 {
+            return Err(TreeError::InvalidLimits);
+        }
+        Ok(Self { maximum_pages })
+    }
+}
+impl Default for TraversalLimits {
+    fn default() -> Self {
+        Self {
+            maximum_pages: 65536,
+        }
+    }
+}
+
 #[derive(Default)]
 pub(crate) struct Fence {
     pub(crate) lower: Option<Vec<u8>>,

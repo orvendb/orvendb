@@ -13,6 +13,7 @@ mod private_root;
 mod reader;
 mod reference;
 mod root;
+mod sharing;
 mod walk;
 
 pub use edit::{EditLimits, TreeEdit};
@@ -33,3 +34,5 @@ pub use private_root::{PrivateNode, PrivateRoot};
 pub use reader::{LookupLimits, LookupValue, TreeReader, VerifiedTreePages};
 pub use reference::TreeRoot;
 pub use root::{LOCAL_ROOT_BYTES, LocalTreeRoot};
+pub use sharing::PageSharing;
+pub use walk::TraversalLimits;
