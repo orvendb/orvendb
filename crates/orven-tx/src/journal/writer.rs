@@ -1,0 +1,276 @@
+use std::{
+    io::{Read, Seek, SeekFrom, Write},
+    num::NonZeroU64,
+};
+
+use orven_branch::BranchIdentity;
+use orven_core::identifier::TransactionId;
+use orven_storage::JournalFile;
+
+use super::{
+    JournalBody, JournalError, JournalHeader, JournalRecord,
+    record::{FRAME_HEADER_BYTES, frame_length},
+};
+
+pub trait JournalIo: Read + Write + Seek + Send {
+    fn verify(&mut self) -> Result<(), JournalError>;
+    fn sync(&mut self) -> Result<(), JournalError>;
+}
+impl JournalIo for JournalFile<'_> {
+    fn verify(&mut self) -> Result<(), JournalError> {
+        JournalFile::verify(self).map_err(|error| JournalError::Source(error.into()))
+    }
+    fn sync(&mut self) -> Result<(), JournalError> {
+        self.sync_all()
+            .map_err(|error| JournalError::Source(error.into()))
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct JournalLimits {
+    pub(crate) bytes: u64,
+    pub(crate) records: u64,
+}
+impl JournalLimits {
+    pub fn new(maximum_bytes: u64, maximum_records: u64) -> Result<Self, JournalError> {
+        if !(4096..=1_073_741_824).contains(&maximum_bytes)
+            || !(1..=1_048_576).contains(&maximum_records)
+        {
+            return Err(JournalError::Limit);
+        }
+        Ok(Self {
+            bytes: maximum_bytes,
+            records: maximum_records,
+        })
+    }
+}
+impl Default for JournalLimits {
+    fn default() -> Self {
+        Self {
+            bytes: 67_108_864,
+            records: 65536,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct JournalPosition {
+    pub sequence: NonZeroU64,
+    pub offset: u64,
+    pub end: u64,
+}
+
+pub struct Journal<I: JournalIo> {
+    pub(crate) io: I,
+    pub(crate) header: JournalHeader,
+    pub(crate) header_end: u64,
+    pub(crate) offset: u64,
+    pub(crate) records: u64,
+    pub(crate) durable: u64,
+    pub(crate) poisoned: bool,
+    limits: JournalLimits,
+}
+
+impl<I: JournalIo> Journal<I> {
+    pub fn create(
+        mut io: I,
+        header: JournalHeader,
+        limits: JournalLimits,
+    ) -> Result<Self, JournalError> {
+        io.verify()?;
+        if io.seek(SeekFrom::End(0))? != 0 {
+            return Err(JournalError::Corruption);
+        }
+        let bytes = header.encode()?;
+        io.write_all(&bytes)?;
+        io.sync()?;
+        io.verify()?;
+        let offset = bytes.len() as u64;
+        Ok(Self {
+            io,
+            header,
+            header_end: offset,
+            offset,
+            records: 0,
+            durable: offset,
+            poisoned: false,
+            limits,
+        })
+    }
+    pub fn open(
+        mut io: I,
+        expected: &JournalHeader,
+        limits: JournalLimits,
+    ) -> Result<Self, JournalError> {
+        io.verify()?;
+        let end = io.seek(SeekFrom::End(0))?;
+        if end > limits.bytes {
+            return Err(JournalError::Limit);
+        }
+        let bytes = read_frame(&mut io, 0, end)?;
+        let (header, used) = JournalHeader::decode(&bytes)?;
+        if &header != expected {
+            return Err(JournalError::Scope);
+        }
+        let mut journal = Self {
+            io,
+            header,
+            header_end: used as u64,
+            offset: end,
+            records: 0,
+            durable: 0,
+            poisoned: false,
+            limits,
+        };
+        let mut offset = journal.header_end;
+        while offset < end {
+            if journal.records >= limits.records {
+                return Err(JournalError::Limit);
+            }
+            let (record, next) = journal.read_at(offset)?;
+            if record.sequence.get() != journal.records + 1 {
+                return Err(JournalError::Sequence);
+            }
+            journal.check_branch(&record.branch)?;
+            journal.records += 1;
+            offset = next;
+        }
+        journal.io.sync()?;
+        journal.durable = end;
+        Ok(journal)
+    }
+    pub fn header(&self) -> &JournalHeader {
+        &self.header
+    }
+    pub fn offset(&self) -> u64 {
+        self.offset
+    }
+    pub fn durable_offset(&self) -> u64 {
+        self.durable
+    }
+    pub fn record_count(&self) -> u64 {
+        self.records
+    }
+    pub fn is_poisoned(&self) -> bool {
+        self.poisoned
+    }
+
+    pub(crate) fn check_branch(&self, branch: &BranchIdentity) -> Result<(), JournalError> {
+        if branch.store_id() != self.header.base_catalog().store_id()
+            || branch.database() != self.header.base_catalog().database()
+        {
+            return Err(JournalError::Scope);
+        }
+        Ok(())
+    }
+    pub fn append(
+        &mut self,
+        transaction: TransactionId,
+        branch: BranchIdentity,
+        body: JournalBody,
+    ) -> Result<JournalPosition, JournalError> {
+        if self.poisoned {
+            return Err(JournalError::Poisoned);
+        }
+        self.check_branch(&branch)?;
+        if self.records >= self.limits.records {
+            return Err(JournalError::Limit);
+        }
+        let sequence = NonZeroU64::new(self.records.checked_add(1).ok_or(JournalError::Sequence)?)
+            .ok_or(JournalError::Sequence)?;
+        let record = JournalRecord {
+            sequence,
+            transaction,
+            branch,
+            body,
+        };
+        let bytes = record.encode()?;
+        let end = self
+            .offset
+            .checked_add(bytes.len() as u64)
+            .filter(|end| *end <= self.limits.bytes)
+            .ok_or(JournalError::Limit)?;
+        let position = JournalPosition {
+            sequence,
+            offset: self.offset,
+            end,
+        };
+        self.poisoned = true;
+        self.io.verify()?;
+        if self.io.seek(SeekFrom::End(0))? != self.offset {
+            return Err(JournalError::Corruption);
+        }
+        self.io.write_all(&bytes)?;
+        self.io.verify()?;
+        self.offset = end;
+        self.records = sequence.get();
+        self.poisoned = false;
+        Ok(position)
+    }
+    pub fn sync(&mut self) -> Result<u64, JournalError> {
+        if self.poisoned {
+            return Err(JournalError::Poisoned);
+        }
+        self.poisoned = true;
+        self.io.verify()?;
+        self.io.sync()?;
+        self.io.verify()?;
+        self.durable = self.offset;
+        self.poisoned = false;
+        Ok(self.durable)
+    }
+    pub fn inspect(
+        &mut self,
+        mut visitor: impl FnMut(&JournalRecord) -> Result<(), JournalError>,
+    ) -> Result<(), JournalError> {
+        let mut offset = self.header_end;
+        let mut sequence = 0;
+        while offset < self.offset {
+            let (record, next) = self.read_at(offset)?;
+            if record.sequence.get() != sequence + 1 {
+                return Err(JournalError::Sequence);
+            }
+            self.check_branch(&record.branch)?;
+            sequence += 1;
+            visitor(&record)?;
+            offset = next;
+        }
+        Ok(())
+    }
+    pub(crate) fn read_at(&mut self, offset: u64) -> Result<(JournalRecord, u64), JournalError> {
+        let bytes = read_frame(&mut self.io, offset, self.offset)?;
+        let (record, used) = JournalRecord::decode(&bytes)?;
+        Ok((record, offset + used as u64))
+    }
+}
+
+fn read_frame(io: &mut impl JournalIo, offset: u64, end: u64) -> Result<Vec<u8>, JournalError> {
+    if offset
+        .checked_add(FRAME_HEADER_BYTES as u64)
+        .is_none_or(|position| position > end)
+    {
+        return Err(JournalError::Incomplete);
+    }
+    if io.seek(SeekFrom::Start(offset))? != offset {
+        return Err(JournalError::Corruption);
+    }
+    let mut header = [0; FRAME_HEADER_BYTES];
+    io.read_exact(&mut header)?;
+    let length = frame_length(&header)?;
+    if offset
+        .checked_add(length as u64)
+        .is_none_or(|position| position > end)
+    {
+        return Err(JournalError::Incomplete);
+    }
+    let mut bytes = Vec::new();
+    bytes.try_reserve_exact(length)?;
+    bytes.extend_from_slice(&header);
+    bytes.resize(length, 0);
+    io.read_exact(
+        bytes
+            .get_mut(FRAME_HEADER_BYTES..)
+            .ok_or(JournalError::Corruption)?,
+    )?;
+    Ok(bytes)
+}

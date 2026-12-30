@@ -3,6 +3,7 @@ use std::{collections::TryReserveError, error::Error as StdError, fmt};
 use orven_core::{Error, ErrorKind};
 
 pub enum JournalError {
+    Poisoned,
     Incomplete,
     Corruption,
     Version,
@@ -16,6 +17,7 @@ pub enum JournalError {
 impl JournalError {
     pub fn kind(&self) -> ErrorKind {
         match self {
+            Self::Poisoned => ErrorKind::Conflict,
             Self::Incomplete | Self::Corruption | Self::Sequence => ErrorKind::Corruption,
             Self::Version => ErrorKind::Unsupported,
             Self::Limit | Self::Allocation(_) => ErrorKind::ResourceExhausted,
@@ -25,6 +27,7 @@ impl JournalError {
     }
     pub fn code(&self) -> &'static str {
         match self {
+            Self::Poisoned => "journal_poisoned",
             Self::Incomplete => "journal_incomplete",
             Self::Corruption => "journal_corruption",
             Self::Version => "journal_version",

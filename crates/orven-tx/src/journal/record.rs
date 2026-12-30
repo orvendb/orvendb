@@ -13,6 +13,31 @@ pub const MAX_JOURNAL_RECORD_BYTES: usize = 1_048_576;
 pub const MAX_ALLOCATION_RECORD_PAGES: usize = 16384;
 pub(super) const FRAME_HEADER_BYTES: usize = 28;
 
+pub(super) fn frame_length(bytes: &[u8]) -> Result<usize, JournalError> {
+    let prefix = bytes.get(..24).ok_or(JournalError::Incomplete)?;
+    let checksum = u32::from_le_bytes(
+        bytes
+            .get(24..28)
+            .ok_or(JournalError::Incomplete)?
+            .try_into()
+            .map_err(|_| JournalError::Corruption)?,
+    );
+    if crc32fast::hash(prefix) != checksum {
+        return Err(JournalError::Corruption);
+    }
+    let length = u32::from_le_bytes(
+        prefix
+            .get(12..16)
+            .ok_or(JournalError::Incomplete)?
+            .try_into()
+            .map_err(|_| JournalError::Corruption)?,
+    ) as usize;
+    if length > MAX_JOURNAL_RECORD_BYTES - 32 {
+        return Err(JournalError::Limit);
+    }
+    Ok(length + 32)
+}
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct JournalHeader {
     base: TreeRoot,
