@@ -2,6 +2,7 @@ use std::{collections::TryReserveError, error::Error as StdError, fmt};
 
 use orven_core::ErrorKind;
 use orven_storage::tree::TreeRoot;
+mod serialization;
 
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub enum RootKind {
