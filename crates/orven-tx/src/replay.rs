@@ -100,8 +100,8 @@ impl<I: JournalIo> Journal<I> {
             }
             Ok(())
         })?;
-        if let Some(checkpoint) = checkpoint {
-            if self
+        if let Some(checkpoint) = checkpoint
+            && (self
                 .io
                 .journal_id()
                 .is_some_and(|id| id != checkpoint.journal())
@@ -109,10 +109,9 @@ impl<I: JournalIo> Journal<I> {
                 || checkpoint.position().offset > self.durable
                 || !boundary
                 || checkpoint.position().commit_sequence != checkpoint_sequence
-                || !checkpoint.catalog_root().same_version(&at_checkpoint)
-            {
-                return Err(JournalError::Corruption.into());
-            }
+                || !checkpoint.catalog_root().same_version(&at_checkpoint))
+        {
+            return Err(JournalError::Corruption.into());
         }
         Ok(ReplayPlan {
             catalog: history.catalog,

@@ -61,6 +61,25 @@ impl<'store> AppendAllocator<'store> {
     }
 }
 impl<'store> JournalFile<'store> {
+    pub fn truncate_tail(&mut self, length: u64) -> Result<(), DirectoryError> {
+        self.verify()?;
+        if crate::file_io::duplicate_file(&self.file)
+            .map_err(DirectoryError::Io)?
+            .metadata()
+            .map_err(DirectoryError::Io)?
+            .len()
+            < length
+        {
+            return Err(DirectoryError::Io(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "journal truncation cannot extend a stream",
+            )));
+        }
+        self.file
+            .set_len(length)
+            .map_err(DirectoryError::Filesystem)?;
+        self.sync_all()
+    }
     fn acquire(
         storage: &'store WritableStorage,
         id: JournalId,

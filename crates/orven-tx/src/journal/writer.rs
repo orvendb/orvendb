@@ -13,6 +13,9 @@ use super::{
 };
 
 pub trait JournalIo: Read + Write + Seek + Send {
+    fn truncate_tail(&mut self, _length: u64) -> Result<(), JournalError> {
+        Err(JournalError::Version)
+    }
     fn journal_id(&self) -> Option<orven_storage::JournalId> {
         None
     }
@@ -21,6 +24,9 @@ pub trait JournalIo: Read + Write + Seek + Send {
     fn sync(&mut self) -> Result<(), JournalError>;
 }
 impl JournalIo for JournalFile<'_> {
+    fn truncate_tail(&mut self, length: u64) -> Result<(), JournalError> {
+        JournalFile::truncate_tail(self, length).map_err(|error| JournalError::Source(error.into()))
+    }
     fn journal_id(&self) -> Option<orven_storage::JournalId> {
         Some(self.id())
     }
@@ -74,6 +80,11 @@ pub struct JournalPosition {
     pub offset: u64,
     pub end: u64,
 }
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct IgnoredJournalTail {
+    pub offset: u64,
+    pub bytes: u64,
+}
 
 pub struct Journal<I: JournalIo> {
     pub(crate) syncs: u64,
@@ -116,10 +127,25 @@ impl<I: JournalIo> Journal<I> {
         })
     }
     pub fn open(
-        mut io: I,
+        io: I,
         expected: &JournalHeader,
         limits: JournalLimits,
     ) -> Result<Self, JournalError> {
+        Ok(Self::open_internal(io, expected, limits, false)?.0)
+    }
+    pub fn recover(
+        io: I,
+        expected: &JournalHeader,
+        limits: JournalLimits,
+    ) -> Result<(Self, IgnoredJournalTail), JournalError> {
+        Self::open_internal(io, expected, limits, true)
+    }
+    fn open_internal(
+        mut io: I,
+        expected: &JournalHeader,
+        limits: JournalLimits,
+        allow_tail: bool,
+    ) -> Result<(Self, IgnoredJournalTail), JournalError> {
         io.check_context(expected.base_catalog())?;
         io.verify()?;
         let end = io.seek(SeekFrom::End(0))?;
@@ -147,7 +173,15 @@ impl<I: JournalIo> Journal<I> {
             if journal.records >= limits.records {
                 return Err(JournalError::Limit);
             }
-            let (record, next) = journal.read_at(offset)?;
+            let (record, next) = match journal.read_at(offset) {
+                Ok(record) => record,
+                Err(JournalError::Incomplete) if allow_tail => {
+                    check_tail_prefix(&mut journal.io, offset, end)?;
+                    journal.offset = offset;
+                    break;
+                }
+                Err(error) => return Err(error),
+            };
             if record.sequence.get() != journal.records + 1 {
                 return Err(JournalError::Sequence);
             }
@@ -156,9 +190,16 @@ impl<I: JournalIo> Journal<I> {
             offset = next;
         }
         journal.history()?;
+        let tail = IgnoredJournalTail {
+            offset: journal.offset,
+            bytes: end - journal.offset,
+        };
+        if tail.bytes != 0 {
+            journal.io.truncate_tail(tail.offset)?;
+        }
         journal.io.sync()?;
-        journal.durable = end;
-        Ok(journal)
+        journal.durable = journal.offset;
+        Ok((journal, tail))
     }
     pub fn header(&self) -> &JournalHeader {
         &self.header
@@ -328,6 +369,28 @@ impl<I: JournalIo> Journal<I> {
         let (record, used) = JournalRecord::decode(&bytes)?;
         Ok((record, offset + used as u64))
     }
+}
+
+fn check_tail_prefix(io: &mut impl JournalIo, offset: u64, end: u64) -> Result<(), JournalError> {
+    let count = (end - offset).min(28) as usize;
+    io.seek(SeekFrom::Start(offset))?;
+    let mut bytes = [0; 28];
+    let prefix = bytes.get_mut(..count).ok_or(JournalError::Corruption)?;
+    io.read_exact(prefix)?;
+    let magic = b"ORVJREC1";
+    for (observed, expected) in prefix.iter().take(8).zip(magic) {
+        if observed != expected {
+            return Err(JournalError::Corruption);
+        }
+    }
+    if prefix.get(8).is_some_and(|value| *value != 1)
+        || prefix.get(9).is_some_and(|value| *value != 0)
+        || prefix.get(10).is_some_and(|value| !(1..=5).contains(value))
+        || prefix.get(11).is_some_and(|value| *value != 0)
+    {
+        return Err(JournalError::Corruption);
+    }
+    Ok(())
 }
 
 fn read_frame(io: &mut impl JournalIo, offset: u64, end: u64) -> Result<Vec<u8>, JournalError> {
