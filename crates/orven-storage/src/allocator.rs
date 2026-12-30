@@ -79,7 +79,7 @@ impl<'a> AppendAllocator<'a> {
         })
     }
 
-    pub fn reserve(&self) -> Result<PageId, SegmentError> {
+    pub(crate) fn reserve_id(&self) -> Result<PageId, SegmentError> {
         let mut state = self
             .state
             .lock()

@@ -315,6 +315,7 @@ fn segment_length(file: &PrivateFile, layout: SegmentLayout) -> Result<u64, Segm
 }
 
 pub enum SegmentError {
+    AllocationOwnerMismatch,
     GenerationExhausted,
     Page(crate::PageDecodeError),
     MissingAllocatorState,
@@ -332,6 +333,7 @@ pub enum SegmentError {
 impl SegmentError {
     pub fn kind(&self) -> ErrorKind {
         match self {
+            Self::AllocationOwnerMismatch => ErrorKind::PermissionDenied,
             Self::GenerationExhausted => ErrorKind::ResourceExhausted,
             Self::Page(error) => error.kind(),
             Self::MissingAllocatorState | Self::InvalidAllocatorState => ErrorKind::Corruption,
@@ -356,6 +358,9 @@ impl SegmentError {
 impl fmt::Display for SegmentError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter.write_str(match self {
+            Self::AllocationOwnerMismatch => {
+                "private allocation belongs to a different transaction, scope or allocator"
+            }
             Self::GenerationExhausted => "page generation range is exhausted; reuse refused",
             Self::Page(_) => "segment page validation failed",
             Self::MissingAllocatorState => {
