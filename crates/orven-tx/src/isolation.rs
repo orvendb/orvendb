@@ -81,7 +81,7 @@ impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
             return Ok(());
         }
         let bytes =
-            size_of::<PredicateObservation>() + definition.encode()?.len() + bounds.memory_bytes();
+            size_of::<PredicateObservation>() + definition.memory_bytes() + bounds.memory_bytes();
         if self.reads.len().saturating_add(self.predicates.len()) >= self.limits.maximum_keys()
             || self.tracked_bytes().saturating_add(bytes) > self.limits.maximum_bytes()
         {

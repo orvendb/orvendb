@@ -165,6 +165,21 @@ impl IndexDefinition {
     pub fn fields(&self) -> &[IndexField] {
         &self.fields
     }
+    pub fn memory_bytes(&self) -> usize {
+        size_of::<Self>()
+            + self.collection.capacity()
+            + self.name.capacity()
+            + self.generation.capacity()
+            + self.fields.capacity() * size_of::<IndexField>()
+            + self
+                .fields
+                .iter()
+                .map(|field| {
+                    field.path.capacity() * size_of::<String>()
+                        + field.path.iter().map(String::capacity).sum::<usize>()
+                })
+                .sum::<usize>()
+    }
     pub fn unique(&self) -> bool {
         self.unique
     }

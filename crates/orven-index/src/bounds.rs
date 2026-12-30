@@ -117,7 +117,7 @@ impl IndexBounds {
         [&self.lower, &self.upper]
             .into_iter()
             .map(|b| match b {
-                Bound::Included(v) | Bound::Excluded(v) => v.len(),
+                Bound::Included(v) | Bound::Excluded(v) => v.capacity(),
                 _ => 0,
             })
             .sum()

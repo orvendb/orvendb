@@ -93,12 +93,10 @@ impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
                 .filter_map(StoredDocument::body)
                 .map(|body| body.footprint().estimated_memory_bytes)
                 .sum::<usize>();
-            let definition_bytes = definitions.iter().try_fold(
-                0usize,
-                |bytes, definition| -> Result<_, TransactionError> {
-                    Ok(bytes.saturating_add(definition.encode()?.len()))
-                },
-            )?;
+            let definition_bytes = definitions
+                .iter()
+                .map(IndexDefinition::memory_bytes)
+                .sum::<usize>();
             if self
                 .tracked_bytes()
                 .saturating_add(scratch)
@@ -119,8 +117,8 @@ impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
                     size_of::<Transition>()
                         + root.name().len()
                         + id.as_str().len()
-                        + old.as_ref().map_or(0, Vec::len)
-                        + new.as_ref().map_or(0, Vec::len),
+                        + old.as_ref().map_or(0, Vec::capacity)
+                        + new.as_ref().map_or(0, Vec::capacity),
                 );
                 if self.tracked_bytes().saturating_add(scratch) > self.limits.maximum_bytes()
                     || transitions.len() >= self.limits.maximum_keys()
