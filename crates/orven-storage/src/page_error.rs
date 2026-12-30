@@ -12,6 +12,8 @@ pub enum PageError {
     InvalidMagic,
     UnsupportedVersion,
     InvalidPayloadRange,
+    InvalidPageLength,
+    ChecksumMismatch,
 }
 
 impl PageError {
@@ -30,6 +32,8 @@ impl fmt::Display for PageError {
             Self::InvalidMagic => "page signature is invalid",
             Self::UnsupportedVersion => "page format version is unsupported",
             Self::InvalidPayloadRange => "page payload length or offset is invalid",
+            Self::InvalidPageLength => "page byte length is invalid",
+            Self::ChecksumMismatch => "page checksum does not match",
         })
     }
 }
