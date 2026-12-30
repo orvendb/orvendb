@@ -193,6 +193,23 @@ impl PrivateLeaf {
         self.payload_bytes = payload_bytes;
         Ok(previous)
     }
+
+    pub fn remove(&mut self, key: &[u8]) -> Result<OwnedLeafValue, TreeError> {
+        let index = match self.search(key)? {
+            LeafSearch::Found(index) => index,
+            LeafSearch::InsertAt(_) => return Err(TreeError::KeyNotFound),
+        };
+        let entry = self.entries.get(index).ok_or(TreeError::EntryIndex)?;
+        let weight = entry_weight(&entry.key, entry.value.as_value(), self.page_size)?;
+        let payload_bytes = self
+            .payload_bytes
+            .checked_sub(weight)
+            .filter(|size| *size >= HEADER_BYTES)
+            .ok_or(TreeError::MalformedLeaf)?;
+        let removed = self.entries.remove(index);
+        self.payload_bytes = payload_bytes;
+        Ok(removed.value)
+    }
 }
 
 impl fmt::Debug for PrivateLeaf {
