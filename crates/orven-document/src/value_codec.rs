@@ -90,6 +90,16 @@ fn measure_node(
             }
             Ok(())
         }
+        DocumentValue::Array(values) => {
+            if values.len() > budget.limits.maximum_array_entries {
+                return Err(DocumentError::Limit);
+            }
+            budget.add(4)?;
+            for value in values {
+                measure_node(value, depth + 1, budget)?;
+            }
+            Ok(())
+        }
         _ => Err(DocumentError::Unsupported),
     }
 }
@@ -133,6 +143,13 @@ fn encode_node(value: &DocumentValue, out: &mut Vec<u8>) -> Result<(), DocumentE
             for (name, value) in fields {
                 out.extend_from_slice(&(name.len() as u16).to_le_bytes());
                 out.extend_from_slice(name.as_bytes());
+                encode_node(value, out)?;
+            }
+        }
+        DocumentValue::Array(values) => {
+            out.push(9);
+            out.extend_from_slice(&(values.len() as u32).to_le_bytes());
+            for value in values {
                 encode_node(value, out)?;
             }
         }
@@ -246,6 +263,35 @@ impl<'a> Input<'a> {
                 }
                 if build {
                     Some(DocumentValue::Object(fields))
+                } else {
+                    None
+                }
+            }
+            [9] => {
+                let count = u32::from_le_bytes(self.array()?) as usize;
+                if count > self.budget.limits.maximum_array_entries
+                    || count
+                        > self
+                            .budget
+                            .limits
+                            .maximum_nodes
+                            .saturating_sub(self.budget.nodes)
+                {
+                    return Err(DocumentError::Limit);
+                }
+                self.budget.add(4)?;
+                let mut values = Vec::new();
+                if build {
+                    values.try_reserve_exact(count)?;
+                }
+                for _ in 0..count {
+                    let value = self.node(depth + 1, build)?;
+                    if build {
+                        values.push(value.ok_or(DocumentError::Encoding)?);
+                    }
+                }
+                if build {
+                    Some(DocumentValue::Array(values))
                 } else {
                     None
                 }
