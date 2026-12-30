@@ -79,6 +79,16 @@ impl PerformanceDiagnostics {
         for stage in &mut stages {
             stage.samples.try_reserve_exact(maximum_samples_per_stage)?;
         }
+        let retained = stages
+            .iter()
+            .map(|stage| stage.samples.capacity() * size_of::<Duration>())
+            .sum::<usize>()
+            + maximum_samples_per_stage * size_of::<Duration>()
+            + size_of::<Self>()
+            + 4096;
+        if retained > maximum_bytes {
+            return Err(ReferenceError::Limit);
+        }
         Ok(Self {
             maximum_samples: maximum_samples_per_stage,
             stages: Mutex::new(stages),

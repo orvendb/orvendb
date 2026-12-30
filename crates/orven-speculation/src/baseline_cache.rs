@@ -1,4 +1,7 @@
-use std::sync::{Arc, Mutex};
+use std::{
+    collections::BTreeMap,
+    sync::{Arc, Mutex},
+};
 
 use crate::{BaselineSnapshot, ExecutionError, ReferenceError};
 
@@ -16,6 +19,8 @@ impl Default for BaselineCacheLimits {
     }
 }
 struct CacheState {
+    fences: BTreeMap<Vec<u8>, crate::SemanticScope>,
+    blocked: bool,
     entries: Vec<Arc<BaselineSnapshot>>,
     bytes: usize,
 }
@@ -40,6 +45,23 @@ pub struct CacheInvalidation {
     pub evicted: usize,
 }
 impl BaselineCache {
+    fn scope_key(
+        scope: &orven_branch::BranchIdentity,
+        authorization: [u8; 16],
+    ) -> Result<Vec<u8>, ReferenceError> {
+        let mut key = Vec::new();
+        for part in [
+            scope.store_id().as_str().as_bytes(),
+            scope.database().namespace.as_str().as_bytes(),
+            scope.database().database.as_str().as_bytes(),
+            &authorization,
+        ] {
+            key.try_reserve_exact(4 + part.len())?;
+            key.extend_from_slice(&(part.len() as u32).to_be_bytes());
+            key.extend_from_slice(part);
+        }
+        Ok(key)
+    }
     pub fn invalidate_scope(
         &self,
         scope: &orven_branch::BranchIdentity,
@@ -49,6 +71,25 @@ impl BaselineCache {
             return Err(ReferenceError::Scope);
         }
         let mut state = self.state.lock().map_err(|_| ExecutionError::Poisoned)?;
+        if state.blocked {
+            return Err(ReferenceError::Scope);
+        }
+        let key = Self::scope_key(scope, current.authorization)?;
+        if let Some(previous) = state.fences.get(&key)
+            && (current.schema < previous.schema
+                || current.policy < previous.policy
+                || current.lifecycle < previous.lifecycle
+                || current.dependencies < previous.dependencies
+                || current.visibility < previous.visibility
+                || current.format < previous.format)
+        {
+            return Err(ReferenceError::Scope);
+        }
+        let fence_bytes = if state.fences.contains_key(&key) {
+            0
+        } else {
+            key.capacity() + size_of::<crate::SemanticScope>() + 256
+        };
         let mut invalidated = 0;
         for entry in &state.entries {
             let identity = entry.identity();
@@ -77,6 +118,31 @@ impl BaselineCache {
                 position += 1;
             }
         }
+        while state.bytes.saturating_add(fence_bytes) > self.limits.maximum_bytes {
+            let Some(position) = state
+                .entries
+                .iter()
+                .position(|entry| Arc::strong_count(entry) == 1)
+            else {
+                for entry in &state.entries {
+                    entry.invalidate();
+                }
+                state.blocked = true;
+                return Err(ReferenceError::Limit);
+            };
+            let entry = state.entries.remove(position);
+            state.bytes -= entry.memory_bytes();
+            evicted += 1;
+        }
+        if state.fences.len() >= 4096 && fence_bytes != 0 {
+            for entry in &state.entries {
+                entry.invalidate();
+            }
+            state.blocked = true;
+            return Err(ReferenceError::Limit);
+        }
+        state.bytes += fence_bytes;
+        state.fences.insert(key, current);
         Ok(CacheInvalidation {
             invalidated,
             evicted,
@@ -101,7 +167,12 @@ impl BaselineCache {
         }
         Ok(Self {
             limits,
-            state: Mutex::new(CacheState { entries, bytes }),
+            state: Mutex::new(CacheState {
+                entries,
+                bytes,
+                fences: BTreeMap::new(),
+                blocked: false,
+            }),
         })
     }
     pub fn admit(&self, baseline: BaselineSnapshot) -> Result<CacheAdmission, ReferenceError> {
@@ -109,6 +180,20 @@ impl BaselineCache {
             return Err(ReferenceError::Scope);
         }
         let mut state = self.state.lock().map_err(|_| ExecutionError::Poisoned)?;
+        if state.blocked {
+            return Err(ReferenceError::Scope);
+        }
+        let key = Self::scope_key(
+            baseline.identity().branch(),
+            baseline.identity().semantics().authorization,
+        )?;
+        if state
+            .fences
+            .get(&key)
+            .is_some_and(|current| current != &baseline.identity().semantics())
+        {
+            return Err(ReferenceError::Scope);
+        }
         if let Some(position) = state
             .entries
             .iter()

@@ -35,6 +35,9 @@ impl BaselineSnapshot {
         }
         work.check()?;
         let value = sum.finish()?;
+        if !self.is_valid() {
+            return Err(ReferenceError::Scope);
+        }
         if count == 0 && value.coefficient() != 0 {
             return Err(ReferenceError::ChangeChain);
         }
@@ -79,6 +82,9 @@ impl BaselineSnapshot {
                 .ok_or(ReferenceError::NumericOverflow)?;
         }
         work.check()?;
+        if !self.is_valid() {
+            return Err(ReferenceError::Scope);
+        }
         Ok(value)
     }
 }

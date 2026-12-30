@@ -74,6 +74,14 @@ pub struct CandidateEvaluator<'a> {
     pub compaction_limits: CompactionLimits,
 }
 impl CandidateEvaluator<'_> {
+    fn check_scope(&self, work: &WorkContext) -> Result<(), ReferenceError> {
+        if work.descriptor().branch().store_id() != self.baseline.root().store_id()
+            || work.descriptor().branch().database() != self.baseline.root().database()
+        {
+            return Err(ReferenceError::Scope);
+        }
+        Ok(())
+    }
     pub fn evaluate_reference<R: PageReader + ?Sized>(
         &self,
         reader: &TreeReader<'_, R>,
@@ -81,6 +89,7 @@ impl CandidateEvaluator<'_> {
     ) -> Result<CandidateResult, ReferenceError> {
         let started = std::time::Instant::now();
         self.semantics.validate()?;
+        self.check_scope(work)?;
         let before = reader.page_read_requests();
         let units = work.consumed_units();
         let (value, progress) = self
@@ -122,6 +131,7 @@ impl CandidateEvaluator<'_> {
         policy: crate::DeltaCostPolicy,
     ) -> Result<CandidateResult, ReferenceError> {
         policy.validate()?;
+        self.check_scope(work)?;
         let started = std::time::Instant::now();
         let reads = reader.page_read_requests();
         let units = work.consumed_units();
@@ -243,6 +253,9 @@ impl CandidateEvaluator<'_> {
                                         progress: ScanProgress::default(),
                                         strategy: EvaluationStrategy::Shared,
                                     });
+                                }
+                                Err(ReferenceError::Scope) if !self.baseline.is_valid() => {
+                                    Some(DirectReason::SemanticInvalidated)
                                 }
                                 Err(ReferenceError::ChangeChain) => {
                                     Some(DirectReason::InvalidChangeChain)

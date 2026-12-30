@@ -97,7 +97,14 @@ impl BaselineSnapshot {
         if !self.is_valid() {
             return Ok(None);
         }
-        Ok(*self.result.lock().map_err(|_| ExecutionError::Poisoned)?)
+        let cached = match self.result.try_lock() {
+            Ok(cached) => cached,
+            Err(std::sync::TryLockError::WouldBlock) => return Ok(None),
+            Err(std::sync::TryLockError::Poisoned(_)) => {
+                return Err(ExecutionError::Poisoned.into());
+            }
+        };
+        Ok(if self.is_valid() { *cached } else { None })
     }
     pub fn evaluate<R: PageReader + ?Sized>(
         &self,
@@ -115,8 +122,25 @@ impl BaselineSnapshot {
         {
             return Err(ReferenceError::Scope);
         }
-        let mut cached = self.result.lock().map_err(|_| ExecutionError::Poisoned)?;
+        let mut cached = loop {
+            work.check()?;
+            if !self.is_valid() {
+                return Err(ReferenceError::Scope);
+            }
+            match self.result.try_lock() {
+                Ok(cached) => break cached,
+                Err(std::sync::TryLockError::WouldBlock) => {
+                    std::thread::park_timeout(std::time::Duration::from_millis(1))
+                }
+                Err(std::sync::TryLockError::Poisoned(_)) => {
+                    return Err(ExecutionError::Poisoned.into());
+                }
+            }
+        };
         work.check()?;
+        if !self.is_valid() {
+            return Err(ReferenceError::Scope);
+        }
         if let Some(result) = *cached {
             work.charge(1)?;
             return Ok(BaselineObservation {
