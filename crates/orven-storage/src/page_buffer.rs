@@ -1,7 +1,7 @@
 use std::collections::TryReserveError;
 use std::error::Error as StdError;
 use std::fmt;
-use std::io::{self, Read};
+use std::io::{self, Read, Write};
 
 use orven_core::page::PageId;
 use orven_core::{Error, ErrorKind};
@@ -23,6 +23,10 @@ pub struct PageWriteBuffer {
 }
 
 impl PageWriteBuffer {
+    pub fn write_to(&self, writer: &mut impl Write) -> Result<(), PageBufferError> {
+        writer.write_all(&self.bytes).map_err(PageBufferError::Io)
+    }
+
     pub fn new(
         id: PageId,
         page_type: PageType,

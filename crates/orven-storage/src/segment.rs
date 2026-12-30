@@ -1,7 +1,7 @@
 use orven_core::page::PageId;
 use std::error::Error as StdError;
 use std::fmt;
-use std::io::{self, Seek, SeekFrom};
+use std::io;
 
 use orven_core::{Error, ErrorKind};
 use private_fs::{FileAccess, OpenOptions, PrivateDir, PrivateFile};
@@ -134,7 +134,7 @@ impl WritableStorage {
         let mut file = self.open_segment_file(layout, segment, false)?;
         let range = crate::checked_page_range(index, layout.page_size, layout.segment_bytes())
             .map_err(|error| crate::PageDecodeError::new(id, error.into()))?;
-        file.seek(SeekFrom::Start(range.start))?;
+        crate::file_io::seek_to(&mut file, range.start)?;
         let page = crate::PageReadBuffer::read(&mut file, layout.page_size, id)?;
         self.verify()?;
         Ok(page)
@@ -241,7 +241,7 @@ impl ReadOnlyStorage {
         segment_length(&file, layout)?;
         let range = crate::checked_page_range(index, layout.page_size, layout.segment_bytes())
             .map_err(|error| crate::PageDecodeError::new(id, error.into()))?;
-        file.seek(SeekFrom::Start(range.start))?;
+        crate::file_io::seek_to(&mut file, range.start)?;
         let page = crate::PageReadBuffer::read(&mut file, layout.page_size, id)?;
         self.verify()?;
         Ok(page)
@@ -315,6 +315,9 @@ fn segment_length(file: &PrivateFile, layout: SegmentLayout) -> Result<u64, Segm
 }
 
 pub enum SegmentError {
+    AllocationFailed,
+    AllocationPageMismatch,
+    Write(crate::PageBufferError),
     AllocationOwnerMismatch,
     GenerationExhausted,
     Page(crate::PageDecodeError),
@@ -333,6 +336,9 @@ pub enum SegmentError {
 impl SegmentError {
     pub fn kind(&self) -> ErrorKind {
         match self {
+            Self::AllocationFailed => ErrorKind::Conflict,
+            Self::AllocationPageMismatch => ErrorKind::InvalidInput,
+            Self::Write(error) => error.kind(),
             Self::AllocationOwnerMismatch => ErrorKind::PermissionDenied,
             Self::GenerationExhausted => ErrorKind::ResourceExhausted,
             Self::Page(error) => error.kind(),
@@ -358,6 +364,11 @@ impl SegmentError {
 impl fmt::Display for SegmentError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter.write_str(match self {
+            Self::AllocationFailed => "private allocation failed during IO and must be aborted",
+            Self::AllocationPageMismatch => {
+                "page buffer identity or size differs from its private allocation"
+            }
+            Self::Write(_) => "private page write failed",
             Self::AllocationOwnerMismatch => {
                 "private allocation belongs to a different transaction, scope or allocator"
             }
@@ -395,6 +406,7 @@ impl fmt::Debug for SegmentError {
 impl StdError for SegmentError {
     fn source(&self) -> Option<&(dyn StdError + 'static)> {
         match self {
+            Self::Write(error) => Some(error),
             Self::Page(error) => Some(error),
             Self::Directory(error) => Some(error),
             Self::Io(error) => Some(error),

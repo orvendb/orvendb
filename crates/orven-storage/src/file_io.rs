@@ -1,4 +1,20 @@
 use private_fs::PrivateFile;
+
+pub(crate) fn seek_to(file: &mut impl io::Seek, offset: u64) -> io::Result<()> {
+    loop {
+        match file.seek(io::SeekFrom::Start(offset)) {
+            Ok(position) if position == offset => return Ok(()),
+            Ok(_) => {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    "file seek returned an unexpected position",
+                ));
+            }
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+            Err(error) => return Err(error),
+        }
+    }
+}
 use std::fs::File;
 use std::io;
 

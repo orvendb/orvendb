@@ -31,6 +31,34 @@ struct AllocatorState {
 }
 
 impl<'a> AppendAllocator<'a> {
+    pub(crate) fn write_private_page(
+        &self,
+        id: PageId,
+        page: &crate::PageWriteBuffer,
+    ) -> Result<(), SegmentError> {
+        {
+            let state = self
+                .state
+                .lock()
+                .map_err(|_| SegmentError::AllocatorPoisoned)?;
+            if state.poisoned {
+                return Err(SegmentError::AllocatorPoisoned);
+            }
+            if id.slot >= state.next_slot || id.generation > state.last_generation {
+                return Err(SegmentError::InvalidAllocatorState);
+            }
+        }
+        let (segment, index) = self.layout.page_location(id)?;
+        let mut file = self.storage.open_segment_file(self.layout, segment, true)?;
+        let range =
+            crate::checked_page_range(index, self.layout.page_size(), self.layout.segment_bytes())
+                .map_err(|error| crate::PageDecodeError::new(id, error.into()))?;
+        crate::file_io::seek_to(&mut file, range.start)?;
+        page.write_to(&mut file).map_err(SegmentError::Write)?;
+        self.storage.verify()?;
+        Ok(())
+    }
+
     pub fn open(
         storage: &'a mut WritableStorage,
         layout: SegmentLayout,

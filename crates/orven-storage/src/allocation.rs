@@ -17,6 +17,7 @@ pub struct PrivateAllocation<'allocator, 'store> {
     allocator: &'allocator AppendAllocator<'store>,
     page: PageId,
     owner: AllocationOwner,
+    failed: bool,
 }
 
 impl<'store> AppendAllocator<'store> {
@@ -29,6 +30,7 @@ impl<'store> AppendAllocator<'store> {
             allocator: self,
             page,
             owner,
+            failed: false,
         })
     }
 
@@ -45,6 +47,26 @@ impl<'store> AppendAllocator<'store> {
 }
 
 impl PrivateAllocation<'_, '_> {
+    pub fn write(
+        &mut self,
+        owner: &AllocationOwner,
+        page: &crate::PageWriteBuffer,
+    ) -> Result<(), SegmentError> {
+        if self.failed {
+            return Err(SegmentError::AllocationFailed);
+        }
+        self.allocator.validate_allocation(self, owner)?;
+        if page.header().id() != self.page || page.page_size() != self.allocator.layout.page_size()
+        {
+            return Err(SegmentError::AllocationPageMismatch);
+        }
+        let result = self.allocator.write_private_page(self.page, page);
+        if result.is_err() {
+            self.failed = true;
+        }
+        result
+    }
+
     pub fn abort(self) -> Result<(), SegmentError> {
         self.allocator.recycle_allocation(self.page)
     }
