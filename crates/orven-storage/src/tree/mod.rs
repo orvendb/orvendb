@@ -34,7 +34,7 @@ pub use overflow_write::{FrozenOverflow, OverflowWriteLimits};
 pub use private_internal::{InternalSplit, PrivateInternal};
 pub use private_leaf::{LeafSplit, OwnedLeafValue, PrivateLeaf};
 pub use private_root::{PrivateNode, PrivateRoot};
-pub use range::{RangeEntry, RangeIter};
+pub use range::{RangeEntry, RangeIter, RangeResume};
 pub use reader::{LookupLimits, LookupValue, TreeReader, VerifiedTreePages};
 pub use reference::TreeRoot;
 pub use root::{LOCAL_ROOT_BYTES, LocalTreeRoot};

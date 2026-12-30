@@ -1,3 +1,4 @@
+use std::ops::Bound;
 use std::{collections::HashSet, fmt, iter::FusedIterator};
 
 use orven_core::{
@@ -43,6 +44,31 @@ enum Step {
     Pop,
 }
 
+pub struct RangeResume {
+    root: TreeRoot,
+    bounds: KeyRange,
+    descending: bool,
+}
+impl RangeResume {
+    pub fn root(&self) -> &TreeRoot {
+        &self.root
+    }
+    pub fn after_key(&self) -> Option<&[u8]> {
+        self.bounds.start(self.descending)
+    }
+    pub fn descending(&self) -> bool {
+        self.descending
+    }
+}
+impl fmt::Debug for RangeResume {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("RangeResume")
+            .field("descending", &self.descending)
+            .finish_non_exhaustive()
+    }
+}
+
 pub struct RangeIter<'reader, 'source, R: PageReader + ?Sized> {
     reader: &'reader TreeReader<'source, R>,
     root: TreeRoot,
@@ -55,9 +81,30 @@ pub struct RangeIter<'reader, 'source, R: PageReader + ?Sized> {
     done: bool,
     descending: bool,
     bounds: KeyRange,
+    last_key: Option<Vec<u8>>,
 }
 
 impl<'source, R: PageReader + ?Sized> TreeReader<'source, R> {
+    pub fn resume_range<'reader>(
+        &'reader self,
+        root: &TreeRoot,
+        resume: &RangeResume,
+        limits: TraversalLimits,
+        cancel: CancellationToken,
+    ) -> Result<RangeIter<'reader, 'source, R>, TreeError> {
+        cancel.check()?;
+        self.check_root(root)?;
+        if !root.same_version(&resume.root) {
+            return Err(TreeError::StaleRoot);
+        }
+        self.range_ordered(
+            root,
+            KeyRange::new(resume.bounds.lower_bound(), resume.bounds.upper_bound())?,
+            limits,
+            cancel,
+            resume.descending,
+        )
+    }
     pub fn range_prefix<'reader>(
         &'reader self,
         root: &TreeRoot,
@@ -143,11 +190,27 @@ impl<'source, R: PageReader + ?Sized> TreeReader<'source, R> {
             done: false,
             descending,
             bounds,
+            last_key: None,
         })
     }
 }
 
 impl<R: PageReader + ?Sized> RangeIter<'_, '_, R> {
+    pub fn resume_token(&self) -> Result<Option<RangeResume>, TreeError> {
+        let Some(key) = self.last_key.as_deref() else {
+            return Ok(None);
+        };
+        let bounds = if self.descending {
+            KeyRange::new(self.bounds.lower_bound(), Bound::Excluded(key))?
+        } else {
+            KeyRange::new(Bound::Excluded(key), self.bounds.upper_bound())?
+        };
+        Ok(Some(RangeResume {
+            root: self.root.clone(),
+            bounds,
+            descending: self.descending,
+        }))
+    }
     fn start_position(&self, buffer: &PageReadBuffer, height: u8) -> Result<usize, TreeError> {
         let Some(key) = self.bounds.start(self.descending) else {
             return Ok(0);
@@ -308,7 +371,9 @@ impl<R: PageReader + ?Sized> RangeIter<'_, '_, R> {
                 Step::Skip => (),
                 Step::Descend(child) => self.pending = Some(child),
                 Step::Yield(entry) => {
+                    let key = copy_bytes(&entry.key)?;
                     self.cancel.check()?;
+                    self.last_key = Some(key);
                     return Ok(Some(entry));
                 }
                 Step::Pop => {
