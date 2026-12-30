@@ -40,6 +40,95 @@ impl InternalSplit {
 }
 
 impl PrivateInternal {
+    fn combined<'a>(
+        &'a self,
+        bridge: &'a [u8],
+        right: &'a Self,
+    ) -> Result<Vec<InternalSeparator<'a>>, TreeError> {
+        if self.page_size != right.page_size {
+            return Err(TreeError::GeometryMismatch);
+        }
+        if self.height != right.height {
+            return Err(TreeError::HeightMismatch);
+        }
+        validate_key(bridge)?;
+        if self
+            .separators
+            .last()
+            .is_some_and(|separator| separator.key.as_slice() >= bridge)
+            || right
+                .separators
+                .first()
+                .is_some_and(|separator| separator.key.as_slice() <= bridge)
+        {
+            return Err(TreeError::KeyOrder);
+        }
+        let mut separators = self.borrowed_separators(right.separator_count() + 1)?;
+        separators.push(InternalSeparator {
+            key: bridge,
+            right_child: right.first_child,
+        });
+        for index in 0..right.separator_count() {
+            separators.push(right.separator(index)?);
+        }
+        let mut children = std::collections::HashSet::new();
+        children.try_reserve(separators.len() + 1)?;
+        children.insert(self.first_child.slot);
+        for separator in &separators {
+            if !children.insert(separator.right_child.slot) {
+                return Err(TreeError::DuplicateChild);
+            }
+        }
+        Ok(separators)
+    }
+
+    pub fn redistribute(&self, bridge: &[u8], right: &Self) -> Result<InternalSplit, TreeError> {
+        Self::partition(
+            self.height,
+            self.first_child,
+            &self.combined(bridge, right)?,
+            self.page_size,
+        )
+    }
+
+    fn sibling_index(&self, left: PageId, right: PageId) -> Result<usize, TreeError> {
+        for index in 0..self.separator_count() {
+            if self.child(index)? == left && self.child(index + 1)? == right {
+                return Ok(index);
+            }
+        }
+        Err(TreeError::ChildNotFound)
+    }
+
+    pub fn replace_siblings(
+        &mut self,
+        old_left: PageId,
+        old_right: PageId,
+        new_left: PageId,
+        key: &[u8],
+        new_right: PageId,
+    ) -> Result<(), TreeError> {
+        let index = self.sibling_index(old_left, old_right)?;
+        let mut separators = self.borrowed_separators(0)?;
+        let first_child = if index == 0 {
+            new_left
+        } else {
+            separators
+                .get_mut(index - 1)
+                .ok_or(TreeError::EntryIndex)?
+                .right_child = new_left;
+            self.first_child
+        };
+        *separators.get_mut(index).ok_or(TreeError::EntryIndex)? = InternalSeparator {
+            key,
+            right_child: new_right,
+        };
+        let replacement =
+            Self::from_separators(self.height, first_child, &separators, self.page_size)?;
+        *self = replacement;
+        Ok(())
+    }
+
     pub fn split_insert(
         &self,
         left_child: PageId,

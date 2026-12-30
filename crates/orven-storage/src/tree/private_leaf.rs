@@ -112,6 +112,68 @@ fn entry_weight(
 }
 
 impl PrivateLeaf {
+    fn combined<'a>(&'a self, right: &'a Self) -> Result<Vec<LeafEntry<'a>>, TreeError> {
+        if self.page_size != right.page_size {
+            return Err(TreeError::GeometryMismatch);
+        }
+        if let (Some(left), Some(right)) = (self.entries.last(), right.entries.first())
+            && left.key >= right.key
+        {
+            return Err(TreeError::KeyOrder);
+        }
+        let mut entries = Vec::new();
+        entries.try_reserve_exact(self.entries.len() + right.entries.len())?;
+        entries.extend(
+            self.entries
+                .iter()
+                .chain(&right.entries)
+                .map(OwnedEntry::as_entry),
+        );
+        Ok(entries)
+    }
+
+    fn from_entries(
+        entries: &[LeafEntry<'_>],
+        page_size: PageSizeCandidate,
+    ) -> Result<Self, TreeError> {
+        let mut leaf = Self::new(page_size);
+        for entry in entries {
+            leaf.insert(entry.key, entry.value)?;
+        }
+        Ok(leaf)
+    }
+
+    pub fn redistribute(&self, right: &Self) -> Result<LeafSplit, TreeError> {
+        let entries = self.combined(right)?;
+        let total = self.payload_bytes + right.payload_bytes - 2 * HEADER_BYTES;
+        let budget = self.page_size.bytes() as usize - PAGE_HEADER_BYTES - HEADER_BYTES;
+        let mut prefix = 0usize;
+        let mut best = None;
+        for cut in 1..entries.len() {
+            let entry = entries.get(cut - 1).ok_or(TreeError::EntryIndex)?;
+            prefix += entry_weight(entry.key, entry.value, self.page_size)?;
+            let suffix = total - prefix;
+            if prefix <= budget
+                && suffix <= budget
+                && best.is_none_or(|(_, difference)| prefix.abs_diff(suffix) < difference)
+            {
+                best = Some((cut, prefix.abs_diff(suffix)));
+            }
+        }
+        let (cut, _) = best.ok_or(TreeError::RebalanceImpossible)?;
+        let mut pages = Vec::new();
+        pages.try_reserve_exact(2)?;
+        pages.push(Self::from_entries(
+            entries.get(..cut).ok_or(TreeError::EntryIndex)?,
+            self.page_size,
+        )?);
+        pages.push(Self::from_entries(
+            entries.get(cut..).ok_or(TreeError::EntryIndex)?,
+            self.page_size,
+        )?);
+        Ok(LeafSplit { pages })
+    }
+
     pub fn split_insert(&self, key: &[u8], value: LeafValue<'_>) -> Result<LeafSplit, TreeError> {
         let index = match self.search(key)? {
             LeafSearch::Found(_) => return Err(TreeError::DuplicateKey),
