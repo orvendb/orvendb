@@ -30,6 +30,7 @@ mod correction;
 mod sum;
 mod task;
 mod telemetry;
+mod wide_sum;
 pub use batch::{BatchLimits, BatchProgress, WorkItem};
 pub use change_history::{
     ChangeCoverage, ChangeHistory, ChangeHistoryLimits, ChangeWindow, CoverageStatus, DirectReason,

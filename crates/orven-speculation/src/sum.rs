@@ -77,14 +77,31 @@ pub fn direct_sum<R: PageReader + ?Sized>(
         return Err(ReferenceError::Limit);
     }
     let mut scan = TypedScan::for_work(reader, work.descriptor(), collection, limits)?;
-    let mut sum = SumAccumulator::default();
+    let mut sum = crate::wide_sum::WideSum::default();
+    let mut contributing_rows = 0u64;
     for row in scan.by_ref() {
         work.charge(2 + filter.cost())?;
-        sum.consider(&row?, filter, field)?;
+        let row = row?;
+        if filter.matches(&row)?
+            && let FieldValue::Present(value) = row.field(field)
+            && !matches!(value, DocumentValue::Null)
+        {
+            sum.add(crate::numeric::exact(value)?, false)?;
+            contributing_rows = contributing_rows
+                .checked_add(1)
+                .ok_or(ReferenceError::NumericOverflow)?;
+        }
     }
     work.check()?;
     Ok(DirectResult {
-        value: sum.value(),
+        value: SumValue {
+            sum: if contributing_rows == 0 {
+                None
+            } else {
+                Some(sum.finish()?)
+            },
+            contributing_rows,
+        },
         progress: scan.progress(),
         branch_root: work.descriptor().root().clone(),
         collection_root: scan.root().clone(),
