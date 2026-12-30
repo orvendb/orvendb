@@ -173,10 +173,36 @@ impl SchemaDefinition {
         value: DocumentValue,
         limits: ValueLimits,
     ) -> Result<DocumentValue, DocumentError> {
-        crate::measure_value(&value, limits)?;
+        let mut projected = crate::measure_value(&value, limits)?;
         let DocumentValue::Object(mut fields) = value else {
             return Err(DocumentError::TypeMismatch);
         };
+        let mut field_count = fields.len();
+        for (name, rule) in &self.fields {
+            if !fields.contains_key(name)
+                && let Some(default) = &rule.default
+            {
+                let added = crate::measure_value(default, limits)?;
+                projected.encoded_bytes = projected
+                    .encoded_bytes
+                    .saturating_add(2 + name.len() + added.encoded_bytes - 8);
+                projected.nodes = projected.nodes.saturating_add(added.nodes);
+                projected.depth = projected.depth.max(added.depth + 1);
+                field_count += 1;
+            }
+        }
+        if projected.encoded_bytes > limits.maximum_bytes
+            || projected.nodes > limits.maximum_nodes
+            || projected.depth > limits.maximum_depth
+            || field_count > limits.maximum_fields
+            || projected
+                .encoded_bytes
+                .saturating_mul(2)
+                .saturating_add(projected.nodes.saturating_mul(128))
+                > limits.maximum_working_bytes
+        {
+            return Err(DocumentError::Limit);
+        }
         for (name, rule) in &self.fields {
             if !fields.contains_key(name)
                 && let Some(default) = &rule.default
