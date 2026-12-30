@@ -28,7 +28,11 @@ impl RootRegistry {
         })
     }
     pub fn close(&self) -> Result<(), BranchError> {
-        self.lock()?.closed = true;
+        let mut state = self.lock()?;
+        if state.publication.is_some() {
+            return Err(BranchError::PublicationBusy);
+        }
+        state.closed = true;
         Ok(())
     }
     pub fn is_closed(&self) -> Result<bool, BranchError> {

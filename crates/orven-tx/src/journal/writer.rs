@@ -77,7 +77,7 @@ pub struct Journal<I: JournalIo> {
     pub(crate) records: u64,
     pub(crate) durable: u64,
     pub(crate) poisoned: bool,
-    limits: JournalLimits,
+    pub(crate) limits: JournalLimits,
 }
 
 impl<I: JournalIo> Journal<I> {
@@ -196,6 +196,19 @@ impl<I: JournalIo> Journal<I> {
             body,
         };
         let bytes = record.encode()?;
+        self.append_encoded(sequence, &bytes)
+    }
+    pub(crate) fn append_encoded(
+        &mut self,
+        sequence: NonZeroU64,
+        bytes: &[u8],
+    ) -> Result<JournalPosition, JournalError> {
+        if self.poisoned {
+            return Err(JournalError::Poisoned);
+        }
+        if sequence.get() != self.records + 1 || self.records >= self.limits.records {
+            return Err(JournalError::Sequence);
+        }
         let end = self
             .offset
             .checked_add(bytes.len() as u64)
@@ -211,12 +224,39 @@ impl<I: JournalIo> Journal<I> {
         if self.io.seek(SeekFrom::End(0))? != self.offset {
             return Err(JournalError::Corruption);
         }
-        self.io.write_all(&bytes)?;
+        self.io.write_all(bytes)?;
         self.io.verify()?;
         self.offset = end;
         self.records = sequence.get();
         self.poisoned = false;
         Ok(position)
+    }
+    pub(crate) fn preflight(
+        &self,
+        records: &[JournalRecord],
+    ) -> Result<Vec<Vec<u8>>, JournalError> {
+        if self.poisoned {
+            return Err(JournalError::Poisoned);
+        }
+        if self.records + records.len() as u64 > self.limits.records {
+            return Err(JournalError::Limit);
+        }
+        let mut encoded = Vec::new();
+        encoded.try_reserve_exact(records.len())?;
+        let mut end = self.offset;
+        for (index, record) in records.iter().enumerate() {
+            self.check_branch(&record.branch)?;
+            if record.sequence.get() != self.records + index as u64 + 1 {
+                return Err(JournalError::Sequence);
+            }
+            let bytes = record.encode()?;
+            end = end
+                .checked_add(bytes.len() as u64)
+                .filter(|end| *end <= self.limits.bytes)
+                .ok_or(JournalError::Limit)?;
+            encoded.push(bytes);
+        }
+        Ok(encoded)
     }
     pub fn sync(&mut self) -> Result<u64, JournalError> {
         if self.poisoned {

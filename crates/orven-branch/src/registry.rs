@@ -59,6 +59,8 @@ impl PreparedCatalog {
     }
 }
 pub(crate) struct RegistryState {
+    pub(crate) publication: Option<u64>,
+    pub(crate) next_publication: u64,
     pub(crate) writers: HashMap<[u8; 16], orven_core::identifier::TransactionId>,
     pub(crate) closed: bool,
     pub(crate) sequences: HashMap<[u8; 16], u64>,
@@ -85,6 +87,8 @@ impl RootRegistry {
     ) -> Result<Self, BranchError> {
         Ok(Self {
             state: Arc::new(Mutex::new(RegistryState {
+                publication: None,
+                next_publication: 0,
                 writers: HashMap::new(),
                 pins: HashMap::new(),
                 next_pin: 0,
@@ -152,6 +156,35 @@ impl RootRegistry {
         if state.closed {
             return Err(BranchError::Closed);
         }
+        if state.publication.is_some() {
+            return Err(BranchError::PublicationBusy);
+        }
+        let epoch =
+            self.validate_candidate(&state, expected, &prepared, reservation.as_deref(), cancel)?;
+        if let Some(lease) = reservation {
+            let id = lease.id.take().ok_or(BranchError::InvalidState)?;
+            state.reservations.remove(&id);
+        }
+        state.root = prepared.frozen.root().clone();
+        state.durable = prepared.durable;
+        state.quota = prepared.quota;
+        state.expirations = prepared.expirations;
+        state.sequences = prepared.sequences;
+        state.entries = prepared.entries;
+        state.epoch = epoch;
+        let root = state.root.clone();
+        drop(state);
+        drop(prepared.guards);
+        Ok(root)
+    }
+    pub(crate) fn validate_candidate(
+        &self,
+        state: &RegistryState,
+        expected: &TreeRoot,
+        prepared: &PreparedCatalog,
+        reservation: Option<&super::CapacityReservation>,
+        cancel: &CancellationToken,
+    ) -> Result<u64, BranchError> {
         if prepared
             .guards
             .iter()
@@ -261,21 +294,7 @@ impl RootRegistry {
             .checked_add(1)
             .ok_or(BranchError::SequenceExhausted)?;
         cancel.check()?;
-        if let Some(lease) = reservation {
-            let id = lease.id.take().ok_or(BranchError::InvalidState)?;
-            state.reservations.remove(&id);
-        }
-        state.root = prepared.frozen.root().clone();
-        state.durable = prepared.durable;
-        state.quota = prepared.quota;
-        state.expirations = prepared.expirations;
-        state.sequences = prepared.sequences;
-        state.entries = prepared.entries;
-        state.epoch = epoch;
-        let root = state.root.clone();
-        drop(state);
-        drop(prepared.guards);
-        Ok(root)
+        Ok(epoch)
     }
 }
 impl<R: PageReader + ?Sized> CatalogEdit<'_, '_, R> {

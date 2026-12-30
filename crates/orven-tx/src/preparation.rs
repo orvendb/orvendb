@@ -34,6 +34,41 @@ pub struct PreparedTransaction {
 }
 
 impl PreparedTransaction {
+    pub(crate) fn reserve(
+        self,
+        cancel: &CancellationToken,
+    ) -> Result<crate::commit::ReservedTransaction, TransactionError> {
+        self.recheck(cancel)?;
+        let Self {
+            registry,
+            catalog,
+            admission,
+            permit,
+            pin,
+            expected,
+            expected_catalog,
+            head,
+            clock,
+            allocations,
+            ..
+        } = self;
+        let identity = admission.identity.clone();
+        let guard = registry.reserve_publication(&expected_catalog, catalog, cancel)?;
+        Ok(crate::commit::ReservedTransaction {
+            guard,
+            resources: crate::commit::CommitResources {
+                admission,
+                permit,
+                pin,
+            },
+            identity,
+            expected,
+            expected_catalog,
+            head,
+            clock,
+            allocations,
+        })
+    }
     pub fn allocated_pages(&self) -> &[orven_core::page::PageId] {
         &self.allocations
     }

@@ -3,6 +3,11 @@ use std::{collections::TryReserveError, error::Error as StdError, fmt};
 use orven_core::{Error, ErrorKind};
 
 pub enum TransactionError {
+    Journal(crate::journal::JournalError),
+    CommitIndeterminate {
+        identity: Box<crate::TransactionIdentity>,
+        source: Box<TransactionError>,
+    },
     EmptyWriteSet,
     RevisionConflict {
         expected: Option<orven_core::Revision>,
@@ -30,6 +35,8 @@ pub enum TransactionError {
 impl TransactionError {
     pub fn kind(&self) -> ErrorKind {
         match self {
+            Self::Journal(error) => error.kind(),
+            Self::CommitIndeterminate { .. } => ErrorKind::Io,
             Self::EmptyWriteSet => ErrorKind::InvalidInput,
             Self::RevisionConflict { .. } => ErrorKind::Conflict,
             Self::RevisionKeyMismatch => ErrorKind::InvalidInput,
@@ -48,6 +55,8 @@ impl TransactionError {
 
     pub fn code(&self) -> &'static str {
         match self {
+            Self::Journal(error) => error.code(),
+            Self::CommitIndeterminate { .. } => "transaction_commit_indeterminate",
             Self::EmptyWriteSet => "transaction_empty_write_set",
             Self::RevisionConflict { .. } => "transaction_stale_revision",
             Self::RevisionKeyMismatch => "transaction_revision_key",
@@ -84,6 +93,8 @@ impl fmt::Display for TransactionError {
 impl StdError for TransactionError {
     fn source(&self) -> Option<&(dyn StdError + 'static)> {
         match self {
+            Self::Journal(error) => Some(error),
+            Self::CommitIndeterminate { source, .. } => Some(source.as_ref()),
             Self::AbortCleanup { pin, writer, .. } => pin
                 .as_ref()
                 .or(writer.as_ref())
@@ -113,3 +124,4 @@ convert!(orven_catalog::CatalogError, Catalog);
 convert!(orven_storage::tree::TreeError, Tree);
 convert!(Error, Source);
 convert!(TryReserveError, Allocation);
+convert!(crate::journal::JournalError, Journal);

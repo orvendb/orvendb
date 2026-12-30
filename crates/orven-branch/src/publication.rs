@@ -1,0 +1,120 @@
+use orven_core::cancellation::CancellationToken;
+use orven_storage::tree::TreeRoot;
+
+use super::{BranchError, PreparedCatalog, RootRegistry};
+
+pub struct PublicationGuard {
+    registry: RootRegistry,
+    expected: TreeRoot,
+    prepared: Option<PreparedCatalog>,
+    id: u64,
+    epoch: u64,
+    irreversible: bool,
+    finished: bool,
+}
+impl RootRegistry {
+    pub fn reserve_publication(
+        &self,
+        expected: &TreeRoot,
+        prepared: PreparedCatalog,
+        cancel: &CancellationToken,
+    ) -> Result<PublicationGuard, BranchError> {
+        cancel.check()?;
+        let mut state = self.lock()?;
+        if state.closed {
+            return Err(BranchError::Closed);
+        }
+        if state.publication.is_some() {
+            return Err(BranchError::PublicationBusy);
+        }
+        if prepared.entries.len() != state.entries.len() || prepared.quota != state.quota {
+            return Err(BranchError::InvalidState);
+        }
+        let epoch = self.validate_candidate(&state, expected, &prepared, None, cancel)?;
+        let id = state
+            .next_publication
+            .checked_add(1)
+            .ok_or(BranchError::SequenceExhausted)?;
+        state.next_publication = id;
+        state.publication = Some(id);
+        Ok(PublicationGuard {
+            registry: self.clone(),
+            expected: expected.clone(),
+            prepared: Some(prepared),
+            id,
+            epoch,
+            irreversible: false,
+            finished: false,
+        })
+    }
+}
+impl PublicationGuard {
+    pub fn root(&self) -> Result<&TreeRoot, BranchError> {
+        self.prepared
+            .as_ref()
+            .map(PreparedCatalog::root)
+            .ok_or(BranchError::InvalidState)
+    }
+    pub fn recheck(&self, cancel: &CancellationToken) -> Result<(), BranchError> {
+        let state = self.registry.lock()?;
+        if state.closed {
+            return Err(BranchError::Closed);
+        }
+        if state.publication != Some(self.id) {
+            return Err(BranchError::RegistryPoisoned);
+        }
+        self.registry.validate_candidate(
+            &state,
+            &self.expected,
+            self.prepared.as_ref().ok_or(BranchError::InvalidState)?,
+            None,
+            cancel,
+        )?;
+        Ok(())
+    }
+    pub fn begin_commit(&mut self, cancel: &CancellationToken) -> Result<(), BranchError> {
+        self.recheck(cancel)?;
+        self.irreversible = true;
+        Ok(())
+    }
+    pub fn publish(mut self) -> Result<TreeRoot, BranchError> {
+        if !self.irreversible {
+            return Err(BranchError::InvalidState);
+        }
+        let mut state = self.registry.lock()?;
+        if state.publication != Some(self.id) || !state.root.same_version(&self.expected) {
+            return Err(BranchError::RegistryPoisoned);
+        }
+        let prepared = self.prepared.take().ok_or(BranchError::InvalidState)?;
+        state.root = prepared.frozen.root().clone();
+        state.durable = prepared.durable;
+        state.quota = prepared.quota;
+        state.expirations = prepared.expirations;
+        state.sequences = prepared.sequences;
+        state.entries = prepared.entries;
+        state.epoch = self.epoch;
+        state.publication = None;
+        self.finished = true;
+        let root = state.root.clone();
+        drop(state);
+        drop(prepared.guards);
+        Ok(root)
+    }
+}
+impl Drop for PublicationGuard {
+    fn drop(&mut self) {
+        if self.finished {
+            return;
+        }
+        match self.registry.state.lock() {
+            Ok(mut state) => {
+                if state.publication != Some(self.id) || self.irreversible {
+                    state.fail_closed = true;
+                } else {
+                    state.publication = None;
+                }
+            }
+            Err(poisoned) => poisoned.into_inner().fail_closed = true,
+        }
+    }
+}

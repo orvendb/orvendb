@@ -1,3 +1,4 @@
+mod commit;
 mod coordinator;
 mod error;
 mod expectations;
@@ -10,6 +11,7 @@ mod transaction;
 mod validation;
 mod writes;
 
+pub use commit::DurableCommit;
 pub use coordinator::TransactionCoordinator;
 pub use error::TransactionError;
 pub use expectations::ExpectedRevision;

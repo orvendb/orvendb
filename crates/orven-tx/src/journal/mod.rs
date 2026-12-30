@@ -1,5 +1,6 @@
 mod encoding;
 mod error;
+mod history;
 mod record;
 mod writer;
 
