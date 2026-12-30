@@ -9,7 +9,9 @@ pub use datetime::{
 };
 mod identity;
 mod limits;
+mod record;
 mod schema;
+pub use record::{RECORD_MAGIC, StoredDocument};
 pub use schema::{FieldRule, SchemaDefinition, SchemaIdentity, ValueType, schema_limits};
 pub use schema::{SchemaViolation, SchemaViolationKind};
 mod value_codec;
