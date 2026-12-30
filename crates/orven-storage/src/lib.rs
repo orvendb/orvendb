@@ -1,3 +1,4 @@
+pub mod capacity;
 pub mod close;
 pub mod config;
 pub mod directory;
@@ -17,6 +18,7 @@ pub mod segment;
 pub mod store;
 pub mod writer;
 
+pub use capacity::AllocationLimits;
 pub use close::CloseError;
 pub use config::{PageSizeCandidate, StorageConfig, StorageConfigError};
 pub use directory::{DirectoryError, NewDataDirectory};

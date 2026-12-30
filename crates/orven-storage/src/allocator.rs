@@ -20,6 +20,7 @@ pub struct AppendAllocator<'a> {
     pub(crate) layout: SegmentLayout,
     state: Mutex<AllocatorState>,
     free_slots: Mutex<Vec<u64>>,
+    limits: crate::AllocationLimits,
 }
 
 #[derive(Clone, Copy)]
@@ -33,8 +34,13 @@ impl<'a> AppendAllocator<'a> {
     pub fn open(
         storage: &'a mut WritableStorage,
         layout: SegmentLayout,
+        limits: crate::AllocationLimits,
     ) -> Result<Self, SegmentError> {
         let segments = storage.discover_segments(layout)?;
+        let segment_bytes = (segments.len() as u64)
+            .checked_mul(layout.segment_bytes())
+            .ok_or(SegmentError::Capacity)?;
+        limits.check(segment_bytes, 0)?;
         let state = match storage.root().open_file(ALLOCATION_STATE_FILE) {
             Ok(mut file) => read_state(&mut file, storage.manifest(), layout)?,
             Err(private_fs::Error::Io(error)) if error.kind() == io::ErrorKind::NotFound => {
@@ -78,6 +84,7 @@ impl<'a> AppendAllocator<'a> {
             layout,
             state: Mutex::new(state),
             free_slots: Mutex::new(Vec::new()),
+            limits,
         })
     }
 
@@ -104,7 +111,7 @@ impl<'a> AppendAllocator<'a> {
             .checked_add(1)
             .and_then(NonZeroU64::new)
             .ok_or(SegmentError::GenerationExhausted)?;
-        let recycled = free_slots.pop();
+        let recycled = free_slots.last().copied();
         let id = PageId {
             slot: recycled.unwrap_or(state.next_slot),
             generation,
@@ -113,16 +120,28 @@ impl<'a> AppendAllocator<'a> {
             u32::try_from(id.slot / u64::from(self.layout.pages_per_segment()))
                 .map_err(|_| SegmentError::Capacity)?,
         );
-        state.poisoned = true;
-        match self.storage.open_segment_file(self.layout, segment, false) {
-            Ok(_) => {}
+        let existing = match self.storage.open_segment_file(self.layout, segment, true) {
+            Ok(file) => Some(file),
             Err(SegmentError::Directory(DirectoryError::Filesystem(private_fs::Error::Io(
                 error,
             )))) if error.kind() == io::ErrorKind::NotFound => {
-                self.storage.create_segment_file(self.layout, segment)?;
+                let current = (self.storage.discover_segments(self.layout)?.len() as u64)
+                    .checked_mul(self.layout.segment_bytes())
+                    .ok_or(SegmentError::Capacity)?;
+                self.limits.check(current, self.layout.segment_bytes())?;
+                None
             }
             Err(error) => return Err(error),
+        };
+        if recycled.is_some() {
+            free_slots.pop();
         }
+        state.poisoned = true;
+        let file = match existing {
+            Some(file) => file,
+            None => self.storage.create_segment_file(self.layout, segment)?,
+        };
+        crate::capacity::reserve_disk_space(&file, self.layout.segment_bytes())?;
         let next = AllocatorState {
             next_slot: if recycled.is_some() {
                 state.next_slot

@@ -13,6 +13,7 @@ orven-core.workspace = true
 private-fs.workspace = true
 getrandom.workspace = true
 crc32fast.workspace = true
+fs4.workspace = true
 
 [lints]
 workspace = true
