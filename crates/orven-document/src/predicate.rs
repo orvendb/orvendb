@@ -34,11 +34,25 @@ impl DocumentPredicate {
         let mut stack = 0;
         let mut bytes = ops.len() * size_of::<PredicateOp>();
         for op in &ops {
+            let path = match op {
+                PredicateOp::Exists(path)
+                | PredicateOp::IsNull(path)
+                | PredicateOp::Equals { path, .. } => Some(path),
+                _ => None,
+            };
+            if let Some(path) = path {
+                for segment in path.segments() {
+                    bytes = bytes.saturating_add(size_of::<PathSegment>());
+                    if let PathSegment::Field(name) = segment {
+                        bytes = bytes.saturating_add(name.len());
+                    }
+                }
+            }
             match op {
                 PredicateOp::All | PredicateOp::Exists(_) | PredicateOp::IsNull(_) => depth += 1,
                 PredicateOp::Equals { value, .. } => {
                     bytes = bytes.saturating_add(
-                        measure_value(value, ValueLimits::default())?.encoded_bytes,
+                        measure_value(value, ValueLimits::default())?.estimated_memory_bytes,
                     );
                     depth += 1;
                 }

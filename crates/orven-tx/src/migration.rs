@@ -375,6 +375,12 @@ impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
             if document.is_deleted() {
                 continue;
             }
+            if document
+                .schema()
+                .is_some_and(|identity| identity.version() > target.identity().version())
+            {
+                return Err(DocumentError::IncompatibleSchema.into());
+            }
             let identity = document.identity().clone();
             let value = document
                 .into_body()

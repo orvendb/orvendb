@@ -54,3 +54,20 @@ pub struct ValueFootprint {
     pub depth: usize,
     pub estimated_memory_bytes: usize,
 }
+impl ValueFootprint {
+    pub(crate) fn checked(mut self, limits: ValueLimits) -> Result<Self, DocumentError> {
+        limits.validate()?;
+        self.estimated_memory_bytes = self
+            .encoded_bytes
+            .saturating_mul(2)
+            .saturating_add(self.nodes.saturating_mul(128));
+        if self.encoded_bytes > limits.maximum_bytes
+            || self.nodes > limits.maximum_nodes
+            || self.depth > limits.maximum_depth
+            || self.estimated_memory_bytes > limits.maximum_working_bytes
+        {
+            return Err(DocumentError::Limit);
+        }
+        Ok(self)
+    }
+}

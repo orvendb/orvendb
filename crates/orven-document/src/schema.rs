@@ -365,6 +365,45 @@ impl SchemaDefinition {
         self.allow_unknown
     }
     pub fn encode(&self) -> Result<Vec<u8>, DocumentError> {
+        let limits = schema_limits();
+        let mut projected = crate::ValueFootprint {
+            encoded_bytes: 61,
+            nodes: 4,
+            depth: 2,
+            estimated_memory_bytes: 0,
+        };
+        for (name, rule) in &self.fields {
+            projected.encoded_bytes = projected
+                .encoded_bytes
+                .saturating_add(42 + name.len() + rule.kind.label().len());
+            projected.nodes += 4;
+            projected.depth = projected.depth.max(4);
+            if let Some(value) = &rule.default {
+                let size = crate::measure_value(value, limits)?;
+                projected.encoded_bytes = projected
+                    .encoded_bytes
+                    .saturating_add(1 + size.encoded_bytes);
+                projected.nodes = projected.nodes.saturating_add(size.nodes);
+                projected.depth = projected.depth.max(3 + size.depth);
+            }
+            if let Some(expression) = &rule.computed {
+                let size = expression.encoded_footprint(limits)?;
+                projected.encoded_bytes = projected
+                    .encoded_bytes
+                    .saturating_add(2 + size.encoded_bytes);
+                projected.nodes = projected.nodes.saturating_add(size.nodes);
+                projected.depth = projected.depth.max(3 + size.depth);
+            }
+            if let Some(target) = &rule.reference_target {
+                let size = crate::measure_value(&target.to_value(), limits)?;
+                projected.encoded_bytes = projected
+                    .encoded_bytes
+                    .saturating_add(10 + size.encoded_bytes);
+                projected.nodes = projected.nodes.saturating_add(size.nodes);
+                projected.depth = projected.depth.max(3 + size.depth);
+            }
+            projected = projected.checked(limits)?;
+        }
         let rules = self
             .fields
             .iter()

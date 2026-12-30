@@ -16,6 +16,50 @@ pub struct PureExpression {
     stack: usize,
 }
 impl PureExpression {
+    pub(crate) fn encoded_footprint(
+        &self,
+        limits: ValueLimits,
+    ) -> Result<crate::ValueFootprint, DocumentError> {
+        let mut size = crate::ValueFootprint {
+            encoded_bytes: 13,
+            nodes: 1,
+            depth: 1,
+            estimated_memory_bytes: 0,
+        };
+        if self.ops.len() > limits.maximum_array_entries {
+            return Err(DocumentError::Limit);
+        }
+        for op in &self.ops {
+            match op {
+                ExpressionOp::Field(name) => {
+                    if name.len() > limits.maximum_string_bytes {
+                        return Err(DocumentError::Limit);
+                    }
+                    size.encoded_bytes = size.encoded_bytes.saturating_add(17 + name.len());
+                    size.nodes += 2;
+                    size.depth = size.depth.max(3);
+                }
+                ExpressionOp::Literal(value) => {
+                    let literal = measure_value(value, limits)?;
+                    size.encoded_bytes =
+                        size.encoded_bytes.saturating_add(6 + literal.encoded_bytes);
+                    size.nodes = size.nodes.saturating_add(1 + literal.nodes);
+                    size.depth = size.depth.max(2 + literal.depth);
+                }
+                _ => {
+                    size.encoded_bytes += match op {
+                        ExpressionOp::AddInteger => 16,
+                        ExpressionOp::Concat => 11,
+                        _ => 13,
+                    };
+                    size.nodes += 1;
+                    size.depth = size.depth.max(2);
+                }
+            }
+            size = size.checked(limits)?;
+        }
+        Ok(size)
+    }
     pub fn new(ops: Vec<ExpressionOp>) -> Result<Self, DocumentError> {
         if ops.is_empty() || ops.len() > 256 {
             return Err(DocumentError::Limit);
