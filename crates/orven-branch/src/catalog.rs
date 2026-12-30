@@ -52,6 +52,16 @@ pub(crate) struct CatalogState {
     pub(crate) exists: bool,
 }
 impl CatalogState {
+    fn check_entry(&self, entry: BranchCatalogEntry) -> Result<BranchCatalogEntry, BranchError> {
+        let metadata = entry.metadata();
+        if metadata.creation_order().get() > self.maximum_order
+            || ((metadata.kind() == BranchKind::Main)
+                != (self.main == Some(metadata.identity().bytes()?)))
+        {
+            return Err(BranchError::InvalidEncoding);
+        }
+        Ok(entry)
+    }
     fn initial() -> Self {
         Self {
             maximum_order: 0,
@@ -177,7 +187,10 @@ impl<'reader, 'source, R: PageReader + ?Sized> BranchCatalog<'reader, 'source, R
             self.reader
                 .lookup_root(&self.root, &branch_key(identity)?, cancel)?,
         )?
-        .map(|bytes| decode_entry(&self.root, identity, &bytes))
+        .map(|bytes| {
+            self.state
+                .check_entry(decode_entry(&self.root, identity, &bytes)?)
+        })
         .transpose()
     }
     pub fn read_snapshot(
@@ -268,7 +281,10 @@ impl<R: PageReader + ?Sized> CatalogEdit<'_, '_, R> {
     ) -> Result<Option<BranchCatalogEntry>, BranchError> {
         check_identity(self.tree.base(), identity)?;
         inline(self.tree.lookup(&branch_key(identity)?, cancel)?)?
-            .map(|bytes| decode_entry(self.tree.base(), identity, &bytes))
+            .map(|bytes| {
+                self.state
+                    .check_entry(decode_entry(self.tree.base(), identity, &bytes)?)
+            })
             .transpose()
     }
     pub fn record_snapshot(
