@@ -60,6 +60,7 @@ pub use compaction::{
     CompactedChanges, CompactionLimits, CompactionOutcome, CompactionProgress, RecordChange,
 };
 mod operations;
+mod resources;
 pub use contribution::{
     AggregateSpec, ContributionChange, RowContribution, delete_contribution, insert_contribution,
 };
@@ -68,6 +69,7 @@ pub use descriptor::{WorkClass, WorkContext, WorkDescriptor, WorkEstimate};
 pub use governor::ScopeLimits;
 pub use operations::EvaluationOperations;
 pub use reference_error::ReferenceError;
+pub use resources::{BranchResourceReport, ResourceInspectionLimits, inspect_branch_resources};
 pub use row::ScanRow;
 pub use sum::{SumAccumulator, SumValue, direct_sum};
 pub use telemetry::{QueueTelemetry, SchedulerSnapshot, ScopeLoad};
