@@ -9,6 +9,7 @@ mod identity;
 mod limits;
 mod schema;
 pub use schema::{FieldRule, SchemaDefinition, SchemaIdentity, ValueType, schema_limits};
+pub use schema::{SchemaViolation, SchemaViolationKind};
 mod value_codec;
 pub use limits::{ValueFootprint, ValueLimits};
 pub use value_codec::{OBJECT_KEY_ORDER, check_field_name};

@@ -2,6 +2,7 @@ use orven_core::ErrorKind;
 use std::{collections::TryReserveError, error::Error as StdError, fmt};
 
 pub enum DocumentError {
+    Validation(crate::SchemaViolation),
     InvalidId,
     Encoding,
     Version,
@@ -16,6 +17,7 @@ pub enum DocumentError {
 impl DocumentError {
     pub fn kind(&self) -> ErrorKind {
         match self {
+            Self::Validation(_) => ErrorKind::InvalidInput,
             Self::InvalidId | Self::TypeMismatch => ErrorKind::InvalidInput,
             Self::Encoding => ErrorKind::Corruption,
             Self::Version | Self::Unsupported => ErrorKind::Unsupported,
@@ -23,6 +25,13 @@ impl DocumentError {
             Self::Missing => ErrorKind::NotFound,
             Self::Conflict => ErrorKind::Conflict,
             Self::Source(error) => error.kind(),
+        }
+    }
+    pub fn violation(&self) -> Option<&crate::SchemaViolation> {
+        if let Self::Validation(violation) = self {
+            Some(violation)
+        } else {
+            None
         }
     }
 }

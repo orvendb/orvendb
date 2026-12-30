@@ -54,12 +54,14 @@ impl ValueType {
 }
 #[derive(Clone, Debug, PartialEq)]
 pub struct FieldRule {
+    pub required: bool,
     pub kind: ValueType,
     pub nullable: bool,
 }
 impl FieldRule {
     pub fn new(kind: ValueType) -> Self {
         Self {
+            required: false,
             kind,
             nullable: false,
         }
@@ -73,6 +75,7 @@ impl FieldRule {
     }
     fn to_value(&self) -> DocumentValue {
         DocumentValue::Object(BTreeMap::from([
+            ("required".into(), DocumentValue::Boolean(self.required)),
             (
                 "type".into(),
                 DocumentValue::String(self.kind.label().into()),
@@ -84,7 +87,12 @@ impl FieldRule {
         let DocumentValue::Object(fields) = value else {
             return Err(DocumentError::Encoding);
         };
-        if fields.len() != 2 {
+        if fields.len() < 2
+            || fields.len() > 3
+            || fields
+                .keys()
+                .any(|key| !matches!(key.as_str(), "type" | "nullable" | "required"))
+        {
             return Err(DocumentError::Encoding);
         }
         let Some(DocumentValue::String(kind)) = fields.get("type") else {
@@ -94,6 +102,11 @@ impl FieldRule {
             return Err(DocumentError::Encoding);
         };
         Ok(Self {
+            required: match fields.get("required") {
+                None => false,
+                Some(DocumentValue::Boolean(value)) => *value,
+                _ => return Err(DocumentError::Encoding),
+            },
             kind: ValueType::parse(kind)?,
             nullable: *nullable,
         })
@@ -136,7 +149,54 @@ pub fn schema_limits() -> ValueLimits {
         ..ValueLimits::default()
     }
 }
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum SchemaViolationKind {
+    MissingRequired,
+    UnexpectedField,
+    WrongType,
+}
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct SchemaViolation {
+    pub field: String,
+    pub kind: SchemaViolationKind,
+}
 impl SchemaDefinition {
+    pub fn validate(
+        &self,
+        value: &DocumentValue,
+        limits: ValueLimits,
+    ) -> Result<crate::ValueFootprint, DocumentError> {
+        let footprint = crate::measure_value(value, limits)?;
+        let DocumentValue::Object(fields) = value else {
+            return Err(DocumentError::TypeMismatch);
+        };
+        for name in fields.keys() {
+            if !self.allow_unknown && !self.fields.contains_key(name) {
+                return Err(DocumentError::Validation(SchemaViolation {
+                    field: name.clone(),
+                    kind: SchemaViolationKind::UnexpectedField,
+                }));
+            }
+        }
+        for (name, rule) in &self.fields {
+            match fields.get(name) {
+                None if rule.required => {
+                    return Err(DocumentError::Validation(SchemaViolation {
+                        field: name.clone(),
+                        kind: SchemaViolationKind::MissingRequired,
+                    }));
+                }
+                Some(value) if !rule.accepts(value) => {
+                    return Err(DocumentError::Validation(SchemaViolation {
+                        field: name.clone(),
+                        kind: SchemaViolationKind::WrongType,
+                    }));
+                }
+                _ => (),
+            }
+        }
+        Ok(footprint)
+    }
     pub fn new(
         version: u64,
         fields: BTreeMap<String, FieldRule>,
