@@ -59,7 +59,7 @@ impl<I: JournalIo> Journal<I> {
         seen.try_reserve(history.outcomes.len() + 1)?;
         seen.insert(self.header.base_catalog().local().encode()?);
         let mut at_checkpoint = self.header.base_catalog().clone();
-        let mut checkpoint_sequence = 0;
+        let mut checkpoint_sequence = self.header.base_commit_sequence();
         for (_, outcome, end) in history.outcomes.values() {
             cancel.check()?;
             if let TransactionOutcome::Committed(outcome) = outcome {

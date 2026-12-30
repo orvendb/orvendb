@@ -13,6 +13,8 @@ mod error;
 mod expectations;
 mod group_commit;
 mod identity;
+mod journal_retention;
+pub use journal_retention::{JournalRetention, JournalRollover};
 pub mod journal;
 mod ordering;
 mod outcome;

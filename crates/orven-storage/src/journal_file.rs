@@ -61,6 +61,22 @@ impl<'store> AppendAllocator<'store> {
     }
 }
 impl<'store> JournalFile<'store> {
+    pub fn remove_retired(self) -> Result<(), DirectoryError> {
+        self.verify()?;
+        let Self {
+            storage,
+            file,
+            lock,
+            id,
+        } = self;
+        drop(lock);
+        drop(file);
+        storage
+            .root()
+            .remove_file(id.file_name(), private_fs::Durability::Full)
+            .map_err(DirectoryError::Filesystem)?;
+        storage.verify()
+    }
     pub fn truncate_tail(&mut self, length: u64) -> Result<(), DirectoryError> {
         self.verify()?;
         if crate::file_io::duplicate_file(&self.file)

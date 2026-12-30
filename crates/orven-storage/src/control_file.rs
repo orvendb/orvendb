@@ -57,6 +57,35 @@ impl<'store> AppendAllocator<'store> {
     }
 }
 impl ControlStore<'_> {
+    pub fn inventory(&self) -> Result<(Vec<JournalId>, Vec<ControlFile>), orven_core::Error> {
+        self.storage.verify()?;
+        let mut journals = Vec::new();
+        let mut controls = Vec::new();
+        for entry in self
+            .storage
+            .root()
+            .entries()
+            .map_err(DirectoryError::Filesystem)?
+        {
+            let name = entry.to_str().ok_or(SegmentError::InvalidName)?;
+            if journals.len() + controls.len() >= 65_536 {
+                return Err(SegmentError::Capacity.into());
+            }
+            if name.starts_with("journal-") {
+                journals
+                    .try_reserve(1)
+                    .map_err(|error| io::Error::new(io::ErrorKind::OutOfMemory, error))?;
+                journals.push(JournalId::parse_file_name(name)?);
+            } else if let Some(control) = ControlFile::parse_file_name(name)? {
+                controls
+                    .try_reserve(1)
+                    .map_err(|error| io::Error::new(io::ErrorKind::OutOfMemory, error))?;
+                controls.push(control);
+            }
+        }
+        self.storage.verify()?;
+        Ok((journals, controls))
+    }
     pub fn store_id(&self) -> &orven_core::identifier::StoreId {
         self.storage.manifest().store_id()
     }

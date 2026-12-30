@@ -41,10 +41,23 @@ pub(super) fn frame_length(bytes: &[u8]) -> Result<usize, JournalError> {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct JournalHeader {
     base: TreeRoot,
+    base_sequence: u64,
 }
 impl JournalHeader {
     pub fn new(base: TreeRoot) -> Self {
-        Self { base }
+        Self {
+            base,
+            base_sequence: 0,
+        }
+    }
+    pub fn after_checkpoint(base: TreeRoot, base_sequence: u64) -> Self {
+        Self {
+            base,
+            base_sequence,
+        }
+    }
+    pub fn base_commit_sequence(&self) -> u64 {
+        self.base_sequence
     }
     pub fn base_catalog(&self) -> &TreeRoot {
         &self.base
@@ -52,6 +65,9 @@ impl JournalHeader {
     pub fn encode(&self) -> Result<Vec<u8>, JournalError> {
         let mut payload = Encoder(Vec::new());
         payload.root(&self.base)?;
+        if self.base_sequence != 0 {
+            payload.u64(self.base_sequence)?;
+        }
         frame(b"ORVJNL01", 0, 0, &payload.0)
     }
     pub fn decode(bytes: &[u8]) -> Result<(Self, usize), JournalError> {
@@ -61,8 +77,15 @@ impl JournalHeader {
         }
         let mut input = Decoder(payload);
         let base = input.root()?;
+        let base_sequence = if input.0.is_empty() { 0 } else { input.u64()? };
         input.finish()?;
-        Ok((Self { base }, used))
+        Ok((
+            Self {
+                base,
+                base_sequence,
+            },
+            used,
+        ))
     }
 }
 

@@ -28,7 +28,7 @@ impl<I: JournalIo> Journal<I> {
         let mut history = JournalHistory {
             outcomes: HashMap::new(),
             catalog: self.header.base_catalog().clone(),
-            last_commit: 0,
+            last_commit: self.header.base_commit_sequence(),
             seen: HashSet::new(),
         };
         let mut pending = HashMap::<TransactionId, Pending>::new();
