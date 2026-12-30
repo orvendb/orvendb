@@ -21,7 +21,113 @@ pub struct PrivateInternal {
     payload_bytes: usize,
 }
 
+pub struct InternalSplit {
+    left: PrivateInternal,
+    right: PrivateInternal,
+    promoted: Vec<u8>,
+}
+
+impl InternalSplit {
+    pub fn left(&self) -> &PrivateInternal {
+        &self.left
+    }
+    pub fn right(&self) -> &PrivateInternal {
+        &self.right
+    }
+    pub fn separator_key(&self) -> &[u8] {
+        &self.promoted
+    }
+}
+
 impl PrivateInternal {
+    pub fn split_insert(
+        &self,
+        left_child: PageId,
+        key: &[u8],
+        right_child: PageId,
+    ) -> Result<InternalSplit, TreeError> {
+        let index = self.insertion_index(left_child, key, right_child)?;
+        if self.payload_bytes + 24 + key.len()
+            <= self.page_size.bytes() as usize - PAGE_HEADER_BYTES
+        {
+            return Err(TreeError::SplitNotRequired);
+        }
+        let mut separators = self.borrowed_separators(1)?;
+        separators.insert(index, InternalSeparator { key, right_child });
+        Self::partition(self.height, self.first_child, &separators, self.page_size)
+    }
+
+    fn borrowed_separators(
+        &self,
+        additional: usize,
+    ) -> Result<Vec<InternalSeparator<'_>>, TreeError> {
+        let mut separators = Vec::new();
+        separators.try_reserve_exact(self.separator_count() + additional)?;
+        for index in 0..self.separator_count() {
+            separators.push(self.separator(index)?);
+        }
+        Ok(separators)
+    }
+
+    fn from_separators(
+        height: u8,
+        first_child: PageId,
+        separators: &[InternalSeparator<'_>],
+        page_size: PageSizeCandidate,
+    ) -> Result<Self, TreeError> {
+        let mut node = Self::new(height, first_child, page_size)?;
+        let mut left = first_child;
+        for separator in separators {
+            node.insert_separator(left, separator.key, separator.right_child)?;
+            left = separator.right_child;
+        }
+        Ok(node)
+    }
+
+    fn partition(
+        height: u8,
+        first_child: PageId,
+        separators: &[InternalSeparator<'_>],
+        page_size: PageSizeCandidate,
+    ) -> Result<InternalSplit, TreeError> {
+        let total: usize = separators
+            .iter()
+            .map(|separator| 24 + separator.key.len())
+            .sum();
+        let budget = page_size.bytes() as usize - PAGE_HEADER_BYTES - 32;
+        let mut prefix = 0usize;
+        let mut best = None;
+        for (index, separator) in separators.iter().enumerate() {
+            let weight = 24 + separator.key.len();
+            let suffix = total - prefix - weight;
+            if index > 0
+                && index + 1 < separators.len()
+                && prefix <= budget
+                && suffix <= budget
+                && best.is_none_or(|(_, difference)| prefix.abs_diff(suffix) < difference)
+            {
+                best = Some((index, prefix.abs_diff(suffix)));
+            }
+            prefix += weight;
+        }
+        let (pivot, _) = best.ok_or(TreeError::RebalanceImpossible)?;
+        let separator = separators.get(pivot).ok_or(TreeError::EntryIndex)?;
+        Ok(InternalSplit {
+            left: Self::from_separators(
+                height,
+                first_child,
+                separators.get(..pivot).ok_or(TreeError::EntryIndex)?,
+                page_size,
+            )?,
+            right: Self::from_separators(
+                height,
+                separator.right_child,
+                separators.get(pivot + 1..).ok_or(TreeError::EntryIndex)?,
+                page_size,
+            )?,
+            promoted: copy_bytes(separator.key)?,
+        })
+    }
     pub fn new(
         height: u8,
         first_child: PageId,
