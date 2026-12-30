@@ -74,12 +74,26 @@ pub enum CompactionOutcome {
     Ready(Box<CompactedChanges>),
     DirectRequired(DirectReason),
 }
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct CompactionProgress {
+    pub entries_inspected: u64,
+    pub decoded_versions: u64,
+}
 impl ChangeCoverage<'_> {
     pub fn compact(
         &self,
         limits: CompactionLimits,
         cancel: &CancellationToken,
     ) -> Result<CompactionOutcome, ReferenceError> {
+        self.compact_counted(limits, cancel, &mut CompactionProgress::default())
+    }
+    pub fn compact_counted(
+        &self,
+        limits: CompactionLimits,
+        cancel: &CancellationToken,
+        progress: &mut CompactionProgress,
+    ) -> Result<CompactionOutcome, ReferenceError> {
+        *progress = CompactionProgress::default();
         if limits.maximum_records == 0
             || limits.maximum_records > 65_536
             || limits.maximum_bytes == 0
@@ -96,6 +110,7 @@ impl ChangeCoverage<'_> {
         for batch in self.batches() {
             for entry in batch.entries() {
                 cancel.check()?;
+                progress.entries_inspected = progress.entries_inspected.saturating_add(1);
                 if entry.root_key() != self.collection() {
                     continue;
                 }
@@ -136,6 +151,9 @@ impl ChangeCoverage<'_> {
                     }
                     Err(error) => return Err(error),
                 };
+                progress.decoded_versions = progress
+                    .decoded_versions
+                    .saturating_add(u64::from(before.is_some()) + u64::from(after.is_some()));
                 if let Some(existing) = records.get_mut(entry.key()) {
                     if existing.after != before {
                         return Err(ReferenceError::ChangeChain);

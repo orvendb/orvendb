@@ -56,13 +56,17 @@ pub use change_history::{
     ChangeCoverage, ChangeHistory, ChangeHistoryLimits, ChangeWindow, CoverageStatus, DirectReason,
     RetentionReport,
 };
-pub use compaction::{CompactedChanges, CompactionLimits, CompactionOutcome, RecordChange};
+pub use compaction::{
+    CompactedChanges, CompactionLimits, CompactionOutcome, CompactionProgress, RecordChange,
+};
+mod operations;
 pub use contribution::{
     AggregateSpec, ContributionChange, RowContribution, delete_contribution, insert_contribution,
 };
 pub use contribution::{ContributionIter, RecordContribution, update_contribution};
 pub use descriptor::{WorkClass, WorkContext, WorkDescriptor, WorkEstimate};
 pub use governor::ScopeLimits;
+pub use operations::EvaluationOperations;
 pub use reference_error::ReferenceError;
 pub use row::ScanRow;
 pub use sum::{SumAccumulator, SumValue, direct_sum};

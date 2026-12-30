@@ -115,6 +115,8 @@ pub struct ChangeHistory {
     discarded_through: u64,
 }
 pub struct ChangeCoverage<'a> {
+    examined_batches: u64,
+    examined_entries: u64,
     window: ChangeWindow,
     collection: RootKey,
     batches: Vec<&'a CommittedChanges>,
@@ -257,6 +259,8 @@ impl ChangeHistory {
             return Err(ReferenceError::Scope);
         }
         let mut coverage = ChangeCoverage {
+            examined_batches: 0,
+            examined_entries: 0,
             window,
             collection,
             batches: Vec::new(),
@@ -272,6 +276,7 @@ impl ChangeHistory {
         let mut expected = &coverage.window.before;
         let mut previous = coverage.window.before_sequence;
         for batch in &self.batches {
+            coverage.examined_batches += 1;
             let sequence = batch.commit_sequence().get();
             if batch.identity().branch() != &coverage.window.branch
                 || sequence <= coverage.window.before_sequence
@@ -288,6 +293,7 @@ impl ChangeHistory {
                 return Ok(coverage);
             }
             for entry in batch.entries() {
+                coverage.examined_entries += 1;
                 if entry.root_key().kind() == RootKind::Internal {
                     coverage.status = CoverageStatus::DirectRequired(DirectReason::MetadataChanged);
                 }
@@ -310,6 +316,12 @@ impl ChangeHistory {
     }
 }
 impl ChangeCoverage<'_> {
+    pub fn examined_batches(&self) -> u64 {
+        self.examined_batches
+    }
+    pub fn examined_entries(&self) -> u64 {
+        self.examined_entries
+    }
     pub fn status(&self) -> CoverageStatus {
         self.status
     }

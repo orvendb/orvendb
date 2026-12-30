@@ -13,6 +13,7 @@ pub enum EvaluationStrategy {
     Direct(DirectReason),
 }
 pub struct CandidateResult {
+    operations: crate::EvaluationOperations,
     baseline_source: Option<crate::BaselineSource>,
     attribution: crate::ResultAttribution,
     value: AggregateValue,
@@ -20,6 +21,9 @@ pub struct CandidateResult {
     strategy: EvaluationStrategy,
 }
 impl CandidateResult {
+    pub fn operations(&self) -> crate::EvaluationOperations {
+        self.operations
+    }
     pub fn explain(&self) -> crate::PlanExplanation<'_> {
         crate::PlanExplanation {
             strategy: self.strategy,
@@ -69,6 +73,33 @@ impl CandidateEvaluator<'_> {
         policy: crate::DeltaCostPolicy,
     ) -> Result<CandidateResult, ReferenceError> {
         policy.validate()?;
+        let reads = reader.page_read_requests();
+        let units = work.consumed_units();
+        let mut operations = crate::EvaluationOperations::default();
+        if let Some(coverage) = coverage {
+            operations.coverage_batches_examined = coverage.examined_batches();
+            operations.coverage_entries_examined = coverage.examined_entries();
+            work.charge(
+                coverage
+                    .examined_batches()
+                    .saturating_add(coverage.examined_entries()),
+            )?;
+        }
+        let mut result = self.evaluate_inner(reader, work, coverage, policy, &mut operations)?;
+        operations.page_read_requests = reader.page_read_requests().saturating_sub(reads);
+        operations.charged_units = work.consumed_units().saturating_sub(units);
+        operations.scan = result.progress;
+        result.operations = operations;
+        Ok(result)
+    }
+    fn evaluate_inner<R: PageReader + ?Sized>(
+        &self,
+        reader: &TreeReader<'_, R>,
+        work: &mut WorkContext,
+        coverage: Option<&ChangeCoverage<'_>>,
+        policy: crate::DeltaCostPolicy,
+        operations: &mut crate::EvaluationOperations,
+    ) -> Result<CandidateResult, ReferenceError> {
         self.semantics.validate()?;
         self.scan_limits.validate()?;
         work.check()?;
@@ -109,9 +140,25 @@ impl CandidateEvaluator<'_> {
                     Some(DirectReason::DeltaCost)
                 } else {
                     work.charge(units)?;
-                    match coverage.compact(self.compaction_limits, work.descriptor().cancellation())
-                    {
+                    let mut compaction = crate::CompactionProgress::default();
+                    let compacted = coverage.compact_counted(
+                        self.compaction_limits,
+                        work.descriptor().cancellation(),
+                        &mut compaction,
+                    );
+                    operations.change_entries_inspected = compaction.entries_inspected;
+                    operations.decoded_versions = compaction.decoded_versions;
+                    match compacted {
                         Ok(CompactionOutcome::Ready(changes)) => {
+                            operations.changed_records = changes.records().len() as u64;
+                            operations.contribution_versions = changes
+                                .records()
+                                .iter()
+                                .map(|record| {
+                                    u64::from(record.before().is_some())
+                                        + u64::from(record.after().is_some())
+                                })
+                                .sum();
                             let value = match self.baseline.query().aggregate() {
                                 AggregateSpec::Count => self
                                     .baseline
@@ -125,6 +172,7 @@ impl CandidateEvaluator<'_> {
                             match value {
                                 Ok(value) => {
                                     return Ok(CandidateResult {
+                                        operations: *operations,
                                         baseline_source: Some(crate::BaselineSource {
                                             snapshot: self.baseline.snapshot().clone(),
                                             root: self.baseline.root().clone(),
@@ -167,6 +215,7 @@ impl CandidateEvaluator<'_> {
             .query()
             .evaluate(reader, work, self.scan_limits)?;
         Ok(CandidateResult {
+            operations: *operations,
             baseline_source: None,
             attribution: crate::ResultAttribution::capture(
                 work,
