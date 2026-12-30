@@ -4,6 +4,7 @@ use orven_core::{cancellation::CancellationToken, page::PageReader};
 use crate::{Transaction, TransactionError};
 
 pub struct ValidatedTransaction<'reader, 'source, R: PageReader + ?Sized> {
+    pub(crate) registry: orven_branch::RootRegistry,
     pub(crate) transaction: Transaction<'reader, 'source, R>,
     pub(crate) permit: WriterPermit,
 }

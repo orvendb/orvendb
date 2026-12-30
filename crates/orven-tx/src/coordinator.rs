@@ -73,6 +73,7 @@ impl TransactionCoordinator {
         Ok(crate::ValidatedTransaction {
             transaction,
             permit,
+            registry: self.registry.clone(),
         })
     }
 

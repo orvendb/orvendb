@@ -3,6 +3,7 @@ use std::{collections::TryReserveError, error::Error as StdError, fmt};
 use orven_core::{Error, ErrorKind};
 
 pub enum TransactionError {
+    EmptyWriteSet,
     RevisionConflict {
         expected: Option<orven_core::Revision>,
         observed: Option<orven_core::Revision>,
@@ -29,6 +30,7 @@ pub enum TransactionError {
 impl TransactionError {
     pub fn kind(&self) -> ErrorKind {
         match self {
+            Self::EmptyWriteSet => ErrorKind::InvalidInput,
             Self::RevisionConflict { .. } => ErrorKind::Conflict,
             Self::RevisionKeyMismatch => ErrorKind::InvalidInput,
             Self::ScopeMismatch => ErrorKind::PermissionDenied,
@@ -46,6 +48,7 @@ impl TransactionError {
 
     pub fn code(&self) -> &'static str {
         match self {
+            Self::EmptyWriteSet => "transaction_empty_write_set",
             Self::RevisionConflict { .. } => "transaction_stale_revision",
             Self::RevisionKeyMismatch => "transaction_revision_key",
             Self::ScopeMismatch => "transaction_scope",
