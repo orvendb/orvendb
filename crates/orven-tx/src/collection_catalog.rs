@@ -27,13 +27,12 @@ impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
             )?
             .map(|bytes| CollectionMetadata::decode(&bytes))
             .transpose()?;
-        if let Some(record) = &record {
-            if record.id() != id
+        if let Some(record) = &record
+            && (record.id() != id
                 || record.scope() != self.identity().branch().database()
-                || self.roots.get(&record.data_root_key()?).is_some() == record.is_retired()
-            {
-                return Err(CatalogError::Encoding.into());
-            }
+                || self.roots.get(&record.data_root_key()?).is_some() == record.is_retired())
+        {
+            return Err(CatalogError::Encoding.into());
         }
         Ok(record)
     }
