@@ -11,7 +11,7 @@ mod transaction;
 mod validation;
 mod writes;
 
-pub use commit::DurableCommit;
+pub use commit::{CommitReceipt, DurableCommit};
 pub use coordinator::TransactionCoordinator;
 pub use error::TransactionError;
 pub use expectations::ExpectedRevision;

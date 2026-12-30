@@ -1,6 +1,7 @@
 use std::num::NonZeroU64;
 
 use orven_branch::{BranchHead, HeadVersion, PublicationGuard, RootPin, WriterPermit};
+use orven_core::durability::{CommitAcknowledgement, CommitEvidence, DurabilityMode};
 use orven_core::{cancellation::CancellationToken, clock::ClockContext, page::PageId};
 use orven_storage::tree::TreeRoot;
 
@@ -54,6 +55,39 @@ pub struct DurableCommit {
     pub(crate) sequence: NonZeroU64,
 }
 impl DurableCommit {
+    pub fn publish(self) -> Result<CommitReceipt, TransactionError> {
+        let Self {
+            guard,
+            resources,
+            identity,
+            head,
+            position,
+            sequence,
+        } = self;
+        let catalog = guard
+            .publish()
+            .map_err(|error| TransactionError::CommitIndeterminate {
+                identity: Box::new(identity.clone()),
+                source: Box::new(error.into()),
+            })?;
+        let acknowledgement = CommitEvidence {
+            referenced_pages_persisted: true,
+            commit_record_persisted: true,
+            head_published: true,
+        }
+        .acknowledge(DurabilityMode::Synchronous)
+        .map_err(orven_core::Error::from)?;
+        let cleanup = resources.release().err();
+        Ok(CommitReceipt {
+            identity,
+            head,
+            catalog,
+            position,
+            sequence,
+            acknowledgement,
+            cleanup,
+        })
+    }
     pub fn identity(&self) -> &TransactionIdentity {
         &self.identity
     }
@@ -77,7 +111,50 @@ impl DurableCommit {
         resources.release()
     }
 }
+
+pub struct CommitReceipt {
+    identity: TransactionIdentity,
+    head: BranchHead,
+    catalog: TreeRoot,
+    position: JournalPosition,
+    sequence: NonZeroU64,
+    acknowledgement: CommitAcknowledgement,
+    cleanup: Option<TransactionError>,
+}
+impl CommitReceipt {
+    pub fn identity(&self) -> &TransactionIdentity {
+        &self.identity
+    }
+    pub fn head(&self) -> &BranchHead {
+        &self.head
+    }
+    pub fn catalog_root(&self) -> &TreeRoot {
+        &self.catalog
+    }
+    pub fn marker(&self) -> JournalPosition {
+        self.position
+    }
+    pub fn commit_sequence(&self) -> NonZeroU64 {
+        self.sequence
+    }
+    pub fn acknowledgement(&self) -> CommitAcknowledgement {
+        self.acknowledgement
+    }
+    pub fn cleanup_error(&self) -> Option<&TransactionError> {
+        self.cleanup.as_ref()
+    }
+}
+
 impl<I: JournalIo> Journal<I> {
+    pub fn commit(
+        &mut self,
+        prepared: crate::PreparedTransaction,
+        allocator: &orven_storage::AppendAllocator<'_>,
+        cancel: &CancellationToken,
+    ) -> Result<CommitReceipt, TransactionError> {
+        self.record_commit(prepared.persist_pages(allocator, cancel)?, cancel)?
+            .publish()
+    }
     pub fn record_commit(
         &mut self,
         ordered: crate::OrderedTransaction,
