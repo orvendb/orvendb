@@ -24,7 +24,7 @@ impl RootRegistry {
         if state.closed {
             return Err(BranchError::Closed);
         }
-        if state.publication.is_some() {
+        if state.publication.is_some() || state.maintenance {
             return Err(BranchError::PublicationBusy);
         }
         if prepared.entries.len() != state.entries.len() || prepared.quota != state.quota {

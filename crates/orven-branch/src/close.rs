@@ -29,7 +29,7 @@ impl RootRegistry {
     }
     pub fn close(&self) -> Result<(), BranchError> {
         let mut state = self.lock()?;
-        if state.publication.is_some() {
+        if state.publication.is_some() || state.maintenance {
             return Err(BranchError::PublicationBusy);
         }
         state.closed = true;

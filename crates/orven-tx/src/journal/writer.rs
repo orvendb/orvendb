@@ -13,11 +13,17 @@ use super::{
 };
 
 pub trait JournalIo: Read + Write + Seek + Send {
+    fn journal_id(&self) -> Option<orven_storage::JournalId> {
+        None
+    }
     fn check_context(&self, context: &orven_storage::tree::TreeRoot) -> Result<(), JournalError>;
     fn verify(&mut self) -> Result<(), JournalError>;
     fn sync(&mut self) -> Result<(), JournalError>;
 }
 impl JournalIo for JournalFile<'_> {
+    fn journal_id(&self) -> Option<orven_storage::JournalId> {
+        Some(self.id())
+    }
     fn check_context(&self, context: &orven_storage::tree::TreeRoot) -> Result<(), JournalError> {
         if self.store_id() != context.store_id()
             || u64::from(self.page_size_bytes()) != context.page_size().bytes()

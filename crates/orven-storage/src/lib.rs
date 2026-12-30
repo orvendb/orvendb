@@ -3,6 +3,8 @@ pub mod cache_key;
 pub mod capacity;
 pub mod close;
 pub mod config;
+mod control_file;
+pub use control_file::{ControlFile, ControlStore};
 pub mod directory;
 mod directory_sync;
 mod file_io;

@@ -1,4 +1,6 @@
 mod checkpoint;
+mod checkpoint_store;
+pub use checkpoint_store::CheckpointStore;
 mod commit;
 pub use checkpoint::{Checkpoint, CheckpointPosition};
 mod commit_coordinator;

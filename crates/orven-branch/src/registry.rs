@@ -68,6 +68,7 @@ impl PreparedCatalog {
     }
 }
 pub(crate) struct RegistryState {
+    pub(crate) maintenance: bool,
     pub(crate) publication: Option<u64>,
     pub(crate) next_publication: u64,
     pub(crate) writers: HashMap<[u8; 16], orven_core::identifier::TransactionId>,
@@ -99,6 +100,7 @@ impl RootRegistry {
     ) -> Result<Self, BranchError> {
         Ok(Self {
             state: Arc::new(Mutex::new(RegistryState {
+                maintenance: false,
                 publication: None,
                 next_publication: 0,
                 writers: HashMap::new(),
@@ -168,7 +170,7 @@ impl RootRegistry {
         if state.closed {
             return Err(BranchError::Closed);
         }
-        if state.publication.is_some() {
+        if state.publication.is_some() || state.maintenance {
             return Err(BranchError::PublicationBusy);
         }
         let epoch =

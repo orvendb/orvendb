@@ -1,6 +1,8 @@
 mod ancestry;
 mod bulk;
 mod catalog;
+mod catalog_barrier;
+pub use catalog_barrier::CatalogBarrier;
 mod close;
 mod counters;
 mod create_snapshot;

@@ -25,6 +25,9 @@ impl AllocatorSnapshot {
     }
 }
 impl AppendAllocator<'_> {
+    pub fn store_id(&self) -> &orven_core::identifier::StoreId {
+        self.storage.manifest().store_id()
+    }
     pub fn snapshot(&self) -> Result<AllocatorSnapshot, SegmentError> {
         self.snapshot_state()
     }
