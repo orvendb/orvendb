@@ -195,7 +195,9 @@ impl<R: PageReader + ?Sized> TreeReader<'_, R> {
         self.check_root(left)?;
         self.check_root(right)?;
         let mut reads = 0;
-        let left_set = self.collect_pages(left, &mut reads, limits, cancel)?;
+        let left_set = self
+            .collect_pages(left, &mut reads, limits, cancel)
+            .map_err(|source| source.with_integrity(left, left.local().page_id()))?;
         if left.same_version(right) {
             return Ok(PageSharing {
                 left_tree_pages: left_set.tree.len() as u64,
@@ -206,7 +208,9 @@ impl<R: PageReader + ?Sized> TreeReader<'_, R> {
                 shared_overflow_pages: left_set.overflow.len() as u64,
             });
         }
-        let right_set = self.collect_pages(right, &mut reads, limits, cancel)?;
+        let right_set = self
+            .collect_pages(right, &mut reads, limits, cancel)
+            .map_err(|source| source.with_integrity(right, right.local().page_id()))?;
         cancel.check()?;
         Ok(PageSharing {
             left_tree_pages: left_set.tree.len() as u64,

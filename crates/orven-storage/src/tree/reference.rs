@@ -61,5 +61,6 @@ impl<R: orven_core::page::PageReader + ?Sized> TreeReader<'_, R> {
     ) -> Result<Option<LookupValue>, TreeError> {
         self.check_root(root)?;
         self.lookup(root.local(), key, cancellation)
+            .map_err(|source| source.with_integrity(root, root.local().page_id()))
     }
 }

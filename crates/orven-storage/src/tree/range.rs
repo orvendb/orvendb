@@ -499,6 +499,8 @@ impl<R: PageReader + ?Sized> Iterator for RangeIter<'_, '_, R> {
                 None
             }
             Err(error) => {
+                let page = self.stack.last().map(|frame| frame.buffer.header().id());
+                let error = error.with_integrity(&self.root, page);
                 self.finish();
                 Some(Err(error))
             }

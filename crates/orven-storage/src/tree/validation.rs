@@ -325,7 +325,8 @@ impl<R: PageReader + ?Sized> TreeReader<'_, R> {
                 &Fence::default(),
                 &mut state,
                 cancel,
-            )?;
+            )
+            .map_err(|source| source.with_integrity(root, Some(page)))?;
         }
         cancel.check()?;
         Ok(state.report)
@@ -347,7 +348,8 @@ impl<R: PageReader + ?Sized> TreeReader<'_, R> {
                 &Fence::default(),
                 &mut state,
                 cancel,
-            )?;
+            )
+            .map_err(|source| source.with_integrity(root, Some(page)))?;
         }
         cancel.check()?;
         state.statistics.page_reads = state.report.page_reads;
@@ -370,7 +372,9 @@ impl<R: PageReader + ?Sized> TreeReader<'_, R> {
         cancel.check()?;
         self.check_root(root)?;
         let mut state = ValidationState::new(root, limits, true);
-        let report = self.validate_chain(descriptor, &mut state, cancel)?;
+        let report = self
+            .validate_chain(descriptor, &mut state, cancel)
+            .map_err(|source| source.with_integrity(root, Some(descriptor.first_page())))?;
         cancel.check()?;
         Ok(report)
     }

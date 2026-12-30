@@ -5,6 +5,10 @@ use std::fmt;
 use orven_core::{Error, ErrorKind};
 
 pub enum TreeError {
+    Integrity {
+        context: Box<super::IntegrityContext>,
+        source: Box<TreeError>,
+    },
     IteratorMemory,
     TraversalLimit,
     Batch {
@@ -65,6 +69,13 @@ pub enum TreeError {
 impl TreeError {
     pub fn kind(&self) -> ErrorKind {
         match self {
+            Self::Integrity { context, source } => {
+                if context.violation() == super::IntegrityViolation::KeyOrder {
+                    ErrorKind::Corruption
+                } else {
+                    source.kind()
+                }
+            }
             Self::IteratorMemory => ErrorKind::ResourceExhausted,
             Self::TraversalLimit => ErrorKind::ResourceExhausted,
             Self::Batch { source, .. } => source.kind(),
@@ -111,6 +122,7 @@ impl TreeError {
 
     pub fn code(&self) -> &'static str {
         match self {
+            Self::Integrity { context, .. } => context.code(),
             Self::IteratorMemory => "tree_iterator_memory",
             Self::TraversalLimit => "tree_traversal_limit",
             Self::Batch { .. } => "tree_mutation_batch",
@@ -158,6 +170,7 @@ impl TreeError {
 
     pub fn page_id(&self) -> Option<orven_core::page::PageId> {
         match self {
+            Self::Integrity { context, .. } => context.page_id(),
             Self::Batch { source, .. } => source.page_id(),
             Self::Read { page, .. } | Self::AtPage { page, .. } => Some(*page),
             Self::Decode(error) => Some(error.page_id()),
@@ -177,12 +190,23 @@ impl fmt::Debug for TreeError {
 }
 impl fmt::Display for TreeError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        if let Self::Integrity { context, .. } = self {
+            return write!(
+                formatter,
+                "tree integrity check failed: {:?} at page {:?}, root {:?}: {}",
+                context.violation(),
+                context.page_id(),
+                context.root().local(),
+                context.code()
+            );
+        }
         write!(formatter, "ordered tree operation failed: {}", self.code())
     }
 }
 impl StdError for TreeError {
     fn source(&self) -> Option<&(dyn StdError + 'static)> {
         match self {
+            Self::Integrity { source, .. } => Some(source.as_ref()),
             Self::Batch { source, .. } => Some(source.as_ref()),
             Self::Output(error) => Some(error),
             Self::Preparation { source, .. } => Some(source.as_ref()),
