@@ -14,6 +14,8 @@ mod reference;
 pub use reference::ReferenceTarget;
 mod identity;
 mod json;
+mod json_output;
+pub use json_output::write_json_document;
 mod jsonl;
 pub use jsonl::{
     JsonlBatch, JsonlBatchReport, JsonlErrorPolicy, JsonlLimits, JsonlLineError, JsonlStream,
