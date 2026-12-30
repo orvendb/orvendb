@@ -24,6 +24,7 @@ pub mod read_only;
 pub mod reopen;
 pub mod segment;
 pub mod store;
+pub mod tree;
 pub mod writer;
 
 pub use cache::{CacheError, CacheStats, CacheUsage, CachedPage, PageCache, QuarantineRecord};
