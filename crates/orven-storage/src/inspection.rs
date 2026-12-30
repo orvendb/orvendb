@@ -177,6 +177,12 @@ impl ReadOnlyStorage {
                     report.empty_slots += 1;
                     if watermark.is_some_and(|(next, _)| slot < next) {
                         report.unwritten_reserved_slots += 1;
+                        report.issue(
+                            options,
+                            Some(segment.id),
+                            Some(slot),
+                            "allocated_page_unwritten",
+                        )?;
                     }
                     continue;
                 }
