@@ -5,7 +5,7 @@ use crate::{BranchError, RootRegistry};
 
 pub struct CatalogBarrier {
     pub(crate) registry: RootRegistry,
-    root: TreeRoot,
+    pub(crate) root: TreeRoot,
 }
 impl CatalogBarrier {
     pub fn root(&self) -> &TreeRoot {
