@@ -1,4 +1,4 @@
-mod encoding;
+pub(crate) mod encoding;
 mod error;
 mod history;
 mod record;

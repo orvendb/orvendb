@@ -1,4 +1,6 @@
+mod checkpoint;
 mod commit;
+pub use checkpoint::{Checkpoint, CheckpointPosition};
 mod commit_coordinator;
 mod commit_sequence;
 mod coordinator;

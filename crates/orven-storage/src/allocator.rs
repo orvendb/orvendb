@@ -31,6 +31,16 @@ struct AllocatorState {
 }
 
 impl<'a> AppendAllocator<'a> {
+    pub(crate) fn snapshot_state(&self) -> Result<crate::AllocatorSnapshot, SegmentError> {
+        let state = self
+            .state
+            .lock()
+            .map_err(|_| SegmentError::AllocatorPoisoned)?;
+        if state.poisoned {
+            return Err(SegmentError::AllocatorPoisoned);
+        }
+        crate::AllocatorSnapshot::from_parts(state.next_slot, state.last_generation)
+    }
     pub(crate) fn synchronized_flush(
         &self,
         operation: impl FnOnce() -> Result<(), SegmentError>,
