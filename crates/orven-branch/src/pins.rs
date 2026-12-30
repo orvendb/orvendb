@@ -65,6 +65,49 @@ impl Drop for RootPin {
     }
 }
 impl RootRegistry {
+    pub fn retained_count(&self, kind: RootPinKind) -> Result<usize, BranchError> {
+        Ok(self
+            .lock()?
+            .durable
+            .iter()
+            .filter(|reference| reference.kind == kind)
+            .count())
+    }
+    pub fn pin_snapshot(
+        &self,
+        reference: &SnapshotReference,
+        cancel: &CancellationToken,
+    ) -> Result<RootPin, BranchError> {
+        cancel.check()?;
+        let mut state = self.lock()?;
+        if &reference.database != state.root.database() {
+            return Err(BranchError::ScopeMismatch);
+        }
+        let record = state
+            .durable
+            .iter()
+            .find(|record| {
+                record.kind == RootPinKind::NamedSnapshot
+                    && record.snapshot.as_ref() == Some(reference)
+            })
+            .cloned()
+            .ok_or(BranchError::MissingSnapshot)?;
+        if state.pins.len() >= 65536 {
+            return Err(BranchError::RegistryLimit);
+        }
+        let id = state
+            .next_pin
+            .checked_add(1)
+            .ok_or(BranchError::SequenceExhausted)?;
+        state.pins.try_reserve(1)?;
+        state.pins.insert(id, record.clone());
+        state.next_pin = id;
+        Ok(RootPin {
+            state: self.state.clone(),
+            id: Some(id),
+            reference: record,
+        })
+    }
     pub(crate) fn pin(
         &self,
         identity: &BranchIdentity,

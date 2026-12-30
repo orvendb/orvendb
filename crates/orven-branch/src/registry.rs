@@ -37,6 +37,7 @@ pub(crate) fn entries<R: PageReader + ?Sized>(
     Ok(entries)
 }
 pub struct PreparedCatalog {
+    pub(crate) durable: Vec<super::RootReference>,
     pub(crate) base: TreeRoot,
     pub(crate) frozen: FrozenTree,
     pub(crate) entries: HashMap<[u8; 16], BranchCatalogEntry>,
@@ -47,6 +48,7 @@ impl PreparedCatalog {
     }
 }
 pub(crate) struct RegistryState {
+    pub(crate) durable: Vec<super::RootReference>,
     pub(crate) pins: HashMap<u64, super::RootReference>,
     pub(crate) next_pin: u64,
     pub(crate) fail_closed: bool,
@@ -69,6 +71,7 @@ impl RootRegistry {
                 next_pin: 0,
                 fail_closed: false,
                 root: catalog.root().clone(),
+                durable: super::retention::snapshot_references(catalog, cancel)?,
                 entries: entries(catalog, cancel)?,
                 epoch: 1,
             })),
@@ -131,6 +134,7 @@ impl RootRegistry {
             .ok_or(BranchError::SequenceExhausted)?;
         cancel.check()?;
         state.root = prepared.frozen.root().clone();
+        state.durable = prepared.durable;
         state.entries = prepared.entries;
         state.epoch = epoch;
         Ok(state.root.clone())
@@ -190,10 +194,12 @@ impl<R: PageReader + ?Sized> CatalogEdit<'_, '_, R> {
         );
         let catalog = BranchCatalog::open(&reader, frozen.root(), cancel)?;
         let entries = entries(&catalog, cancel)?;
+        let durable = super::retention::snapshot_references(&catalog, cancel)?;
         Ok(PreparedCatalog {
             base,
             frozen,
             entries,
+            durable,
         })
     }
 }

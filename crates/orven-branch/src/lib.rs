@@ -18,6 +18,7 @@ mod pins;
 mod registry;
 mod rename;
 mod resolution;
+mod retention;
 mod snapshot;
 mod write;
 
