@@ -192,6 +192,7 @@ dependencies = [
  "orven-catalog",
  "orven-core",
  "orven-storage",
+ "orven-tx",
 ]
 
 [[package]]
