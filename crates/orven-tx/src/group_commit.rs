@@ -332,7 +332,7 @@ impl<I: JournalIo> Journal<I> {
             }
         }
         let syncs_before = self.syncs;
-        if let Err(error) = self.sync() {
+        if let Err(error) = self.sync_commit() {
             return Err(TransactionError::GroupCommitIndeterminate {
                 identities,
                 source: Box::new(error.into()),

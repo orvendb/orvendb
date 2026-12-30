@@ -81,6 +81,9 @@ impl<I: JournalIo> ReachabilityMark<'_, '_, I> {
                     break;
                 }
                 if self.allocation_barrier.retire_unreachable(slot, cancel)? {
+                    self.journal
+                        .metrics
+                        .reclaimed(self.epoch.root().page_size().bytes());
                     reclaimed_pages += 1;
                     written_bytes += required;
                 }
@@ -166,6 +169,9 @@ impl<I: JournalIo> ReachabilityMark<'_, '_, I> {
                 .allocation_barrier
                 .retire_private(&transaction, page, cancel)?
             {
+                self.journal
+                    .metrics
+                    .reclaimed(self.epoch.root().page_size().bytes());
                 reclaimed += 1;
                 written += required;
             }

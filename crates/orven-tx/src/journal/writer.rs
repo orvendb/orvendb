@@ -87,6 +87,7 @@ pub struct IgnoredJournalTail {
 }
 
 pub struct Journal<I: JournalIo> {
+    pub(crate) metrics: crate::DurabilityMetrics,
     pub(crate) syncs: u64,
     pub(crate) io: I,
     pub(crate) header: JournalHeader,
@@ -99,6 +100,28 @@ pub struct Journal<I: JournalIo> {
 }
 
 impl<I: JournalIo> Journal<I> {
+    pub fn metrics(&self) -> crate::DurabilityMetrics {
+        self.metrics.clone()
+    }
+    pub fn recover_monitored(
+        io: I,
+        expected: &JournalHeader,
+        limits: JournalLimits,
+        metrics: &crate::DurabilityMetrics,
+    ) -> Result<(Self, IgnoredJournalTail), JournalError> {
+        let result = Self::recover(io, expected, limits);
+        metrics.recovery_open(result.is_err());
+        result.map(|(mut journal, tail)| {
+            journal.metrics = metrics.clone();
+            (journal, tail)
+        })
+    }
+    pub(crate) fn sync_commit(&mut self) -> Result<u64, JournalError> {
+        let start = std::time::Instant::now();
+        let result = self.sync();
+        self.metrics.commit_flush(start, result.is_err());
+        result
+    }
     pub fn create(
         mut io: I,
         header: JournalHeader,
@@ -115,6 +138,7 @@ impl<I: JournalIo> Journal<I> {
         io.verify()?;
         let offset = bytes.len() as u64;
         Ok(Self {
+            metrics: crate::DurabilityMetrics::default(),
             syncs: 1,
             io,
             header,
@@ -158,6 +182,7 @@ impl<I: JournalIo> Journal<I> {
             return Err(JournalError::Scope);
         }
         let mut journal = Self {
+            metrics: crate::DurabilityMetrics::default(),
             syncs: 1,
             io,
             header,

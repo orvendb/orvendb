@@ -9,18 +9,24 @@ use crate::{
 };
 
 pub struct CommitCoordinator<I: JournalIo> {
+    metrics: crate::DurabilityMetrics,
     pub(crate) journal: Arc<Mutex<Journal<I>>>,
 }
 impl<I: JournalIo> Clone for CommitCoordinator<I> {
     fn clone(&self) -> Self {
         Self {
+            metrics: self.metrics.clone(),
             journal: self.journal.clone(),
         }
     }
 }
 impl<I: JournalIo> CommitCoordinator<I> {
+    pub fn metrics(&self) -> crate::DurabilityMetrics {
+        self.metrics.clone()
+    }
     pub fn new(journal: Journal<I>) -> Self {
         Self {
+            metrics: journal.metrics(),
             journal: Arc::new(Mutex::new(journal)),
         }
     }

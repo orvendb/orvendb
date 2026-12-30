@@ -256,7 +256,7 @@ impl<I: JournalIo> Journal<I> {
                 }
                 let result = self
                     .append_encoded(record.sequence, bytes)
-                    .and_then(|position| self.sync().map(|_| position));
+                    .and_then(|position| self.sync_commit().map(|_| position));
                 match result {
                     Ok(position) => marker = Some(position),
                     Err(error) => {

@@ -68,7 +68,8 @@ impl<'store> CheckpointStore<'store> {
         }
         let native = allocator.create_journal().map_err(Error::from)?;
         let header = JournalHeader::after_checkpoint(history.catalog.clone(), history.last_commit);
-        let next = Journal::create(native, header.clone(), old.limits)?;
+        let mut next = Journal::create(native, header.clone(), old.limits)?;
+        next.metrics = old.metrics.clone();
         allocator.sync_all().map_err(Error::from)?;
         let snapshot = allocator.snapshot().map_err(Error::from)?;
         let generation = checkpoint.generation().get();

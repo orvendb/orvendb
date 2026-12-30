@@ -62,20 +62,26 @@ impl<I: JournalIo> Journal<I> {
         mut report: impl FnMut(RecoveryProgress),
     ) -> Result<RecoveredState, TransactionError> {
         let mut progress = RecoveryProgress::default();
-        report(progress);
-        let plan = self.replay(checkpoint, cancel)?;
-        progress.stage = RecoveryStage::JournalExamined;
-        progress.examined_records = plan.records;
-        progress.examined_bytes = plan.bytes;
-        progress.checkpoint_generation = plan.checkpoint;
-        report(progress);
-        let validated = plan.validate_roots(allocator, limits, cancel)?;
-        progress.stage = RecoveryStage::RootsValidated;
-        progress.validated_pages = validated.pages.len();
-        progress.page_reads = validated.reads;
-        report(progress);
-        let state = validated.reconstruct_allocator(allocator, cancel)?;
-        report(state.progress());
-        Ok(state)
+        let started = std::time::Instant::now();
+        let result = (|| {
+            report(progress);
+            let plan = self.replay(checkpoint, cancel)?;
+            progress.stage = RecoveryStage::JournalExamined;
+            progress.examined_records = plan.records;
+            progress.examined_bytes = plan.bytes;
+            progress.checkpoint_generation = plan.checkpoint;
+            report(progress);
+            let validated = plan.validate_roots(allocator, limits, cancel)?;
+            progress.stage = RecoveryStage::RootsValidated;
+            progress.validated_pages = validated.pages.len();
+            progress.page_reads = validated.reads;
+            report(progress);
+            let state = validated.reconstruct_allocator(allocator, cancel)?;
+            progress = state.progress();
+            report(progress);
+            Ok(state)
+        })();
+        self.metrics.recovery(started, result.is_err(), progress);
+        result
     }
 }
