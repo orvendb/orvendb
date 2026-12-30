@@ -131,6 +131,40 @@ impl<'reader, 'source, R: PageReader + ?Sized> CatalogView<'reader, 'source, R> 
         };
         Ok(Some(record))
     }
+    pub fn databases(
+        &self,
+        namespace: &NamespaceId,
+        maximum: usize,
+        cursor: Option<&CatalogCursor>,
+        cancel: &CancellationToken,
+    ) -> Result<CatalogPage<crate::DatabaseMetadata>, CatalogError> {
+        self.check_directory()?;
+        if self.namespace(namespace, cancel)?.is_none() {
+            return Err(CatalogError::Missing);
+        }
+        let prefix = crate::database_prefix(namespace, true);
+        let page = self.page(&directory_root_key()?, &prefix, maximum, cursor, cancel)?;
+        let mut entries = Vec::new();
+        entries.try_reserve_exact(page.entries.len())?;
+        for (key, bytes) in page.entries {
+            let name = crate::CatalogName::new(
+                std::str::from_utf8(key.get(prefix.len()..).ok_or(CatalogError::Encoding)?)
+                    .map_err(|_| CatalogError::Encoding)?,
+            )
+            .map_err(|_| CatalogError::Encoding)?;
+            let record = self
+                .database(namespace, &name, cancel)?
+                .ok_or(CatalogError::Encoding)?;
+            if record.scope().database.as_str().as_bytes() != bytes {
+                return Err(CatalogError::Encoding);
+            }
+            entries.push(record);
+        }
+        Ok(CatalogPage {
+            entries,
+            next: page.next,
+        })
+    }
     pub(crate) fn page(
         &self,
         tree: &RootKey,
