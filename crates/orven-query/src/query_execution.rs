@@ -225,7 +225,7 @@ impl BoundScript<'_, '_> {
             let (raw, examined, more) = match plan.scan()? {
                 LogicalScan::Collection { .. } => {
                     let batch = match transaction.as_deref_mut() {
-                        Some(tx) => tx.scan_documents(
+                        Some(tx) => tx.scan_effective_documents(
                             plan.collection(),
                             collection_cursor.as_ref(),
                             batch_limits,

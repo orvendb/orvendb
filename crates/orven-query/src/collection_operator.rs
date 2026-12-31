@@ -18,13 +18,15 @@ impl BoundScript<'_, '_> {
             return Err(failure(ErrorCode::InvalidArgument));
         }
         Ok(
-            DocumentSnapshot::new(catalog.reader(), catalog.selection().pin())?.scan_documents(
-                plan.collection(),
-                cursor,
-                limits,
-                orven_document::ValueLimits::default(),
-                cancel,
-            )?,
+            DocumentSnapshot::new(catalog.reader(), catalog.selection().pin())?
+                .scan_effective_documents(
+                    plan.collection(),
+                    catalog.lifecycle_time(),
+                    cursor,
+                    limits,
+                    orven_document::ValueLimits::default(),
+                    cancel,
+                )?,
         )
     }
 }

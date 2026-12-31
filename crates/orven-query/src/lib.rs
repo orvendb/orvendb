@@ -1,4 +1,5 @@
 mod comparison_diagnostics;
+mod lifecycle_context;
 pub use comparison_diagnostics::{
     CanonicalResultDigest, ComparisonAuthorization, IncrementalComparison, PlanComparison,
 };

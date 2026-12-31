@@ -1,4 +1,5 @@
 mod lifecycle_recovery;
+mod lifecycle_scan;
 pub use lifecycle_recovery::{LifecycleRecoveryPage, LifecycleWorkCursor, LifecycleWorkPage};
 mod lifecycle_processing;
 pub use lifecycle_processing::{LifecycleProcessingLimits, LifecycleProcessingReport};

@@ -63,6 +63,7 @@ pub struct PinnedCatalog<'reader, 'source, R: PageReader + ?Sized> {
     collection: Option<CollectionMetadata>,
     schema: Option<CollectionSchema>,
     indexes: Vec<IndexDefinition>,
+    pub(crate) lifecycle_time: Arc<orven_tx::LifecycleReadTime>,
     session: crate::limits::Budget,
     pub(crate) registry: RootRegistry,
     statement: usize,
@@ -262,6 +263,13 @@ impl<'reader, 'source, R: PageReader + ?Sized> PinnedCatalog<'reader, 'source, R
                     .unwrap_or(0),
             );
         bound.script.arena().budget.charge(bytes, parsed.span())?;
+        let lifecycle_time = Arc::new(
+            orven_tx::DocumentSnapshot::new(reader, selection.pin())?.capture_lifecycle_time(
+                &orven_tx::lifecycle::WallClock,
+                crate::lifecycle_context::wall_tracker(),
+                cancel,
+            )?,
+        );
         Ok(Self {
             reader,
             directory: directory.pin.clone(),
@@ -272,6 +280,7 @@ impl<'reader, 'source, R: PageReader + ?Sized> PinnedCatalog<'reader, 'source, R
             collection,
             schema,
             indexes,
+            lifecycle_time,
             session: bound.script.arena().budget.clone(),
             statement,
         })
@@ -292,6 +301,7 @@ impl<'reader, 'source, R: PageReader + ?Sized> PinnedCatalog<'reader, 'source, R
             collection: self.collection.clone(),
             schema: self.schema.clone(),
             indexes: self.indexes.clone(),
+            lifecycle_time: self.lifecycle_time.clone(),
             session: self.session.clone(),
             registry: self.registry.clone(),
             statement: self.statement,

@@ -1,3 +1,5 @@
+mod wall_clock;
+pub use wall_clock::WallClock;
 mod work;
 pub use work::{LifecycleWork, WorkKind, WorkState};
 mod event;

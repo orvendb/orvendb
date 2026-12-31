@@ -145,10 +145,10 @@ impl BoundScript<'_, '_> {
         let record = match transaction {
             Some(tx) => {
                 catalog.check_transaction(tx)?;
-                tx.document(collection.id(), &id, ValueLimits::default(), cancel)?
+                tx.effective_document(collection.id(), &id, cancel)?
             }
             None => orven_tx::DocumentSnapshot::new(catalog.reader(), catalog.selection().pin())?
-                .document(collection.id(), &id, ValueLimits::default(), cancel)?,
+                .effective_document(collection.id(), &id, catalog.lifecycle_time(), cancel)?,
         };
         let Some(record) = record else {
             return Ok(None);
@@ -262,7 +262,7 @@ impl BoundScript<'_, '_> {
         }
         let id = self.point_id(selection.predicate)?;
         let record = tx
-            .document(collection, &id, ValueLimits::default(), cancel)?
+            .effective_document(collection, &id, cancel)?
             .ok_or_else(|| failure(ErrorCode::PreconditionFailed))?;
         let metadata = RecordMetadata::new(id.clone(), record.revision());
         let body = record

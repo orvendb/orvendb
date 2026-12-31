@@ -49,7 +49,7 @@ impl BoundScript<'_, '_> {
         let mut next = cursor.cloned();
         let mut bytes = 0usize;
         let mut examined = 0;
-        while rows.len() < limits.maximum_records {
+        while examined < limits.maximum_records {
             crate::lexer::check_cancel(cancel, 0)?;
             let page = indexes
                 .scan_bounded(
@@ -85,6 +85,22 @@ impl BoundScript<'_, '_> {
                 != entry.key
             {
                 return Err(orven_tx::TransactionError::Index(IndexError::Mismatch).into());
+            }
+            if !documents
+                .lifecycle_status(
+                    plan.collection(),
+                    &entry.record,
+                    catalog.lifecycle_time(),
+                    cancel,
+                )?
+                .is_some_and(orven_tx::lifecycle::EffectiveValidity::is_active)
+            {
+                examined += 1;
+                next = page.next;
+                if next.is_none() || examined >= limits.maximum_records {
+                    break;
+                }
+                continue;
             }
             let size = record
                 .body()
