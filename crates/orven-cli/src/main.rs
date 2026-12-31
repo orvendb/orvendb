@@ -67,6 +67,7 @@ fn run(cli: Cli) -> Result<Value, CliError> {
             let capabilities = compiled_capabilities();
             Ok(json!({
                 "release_channel": "development",
+                "orvenql":orven_query::language_capabilities(),
                 "database_operations_available": true,
                 "database_operation_scope": "offline_local",
                 "local_embedded_operations_available": true,
@@ -155,12 +156,13 @@ fn main() -> ExitCode {
             })
         );
     let result = run(cli).and_then(|output| {
-        let exit_code =
-            if inspection_requested && output.get("clean").and_then(Value::as_bool) != Some(true) {
-                ExitCode::FAILURE
-            } else {
-                ExitCode::SUCCESS
-            };
+        let exit_code = if output.get("success").and_then(Value::as_bool) == Some(false)
+            || (inspection_requested && output.get("clean").and_then(Value::as_bool) != Some(true))
+        {
+            ExitCode::FAILURE
+        } else {
+            ExitCode::SUCCESS
+        };
         let mut stdout = io::stdout().lock();
         serde_json::to_writer_pretty(&mut stdout, &output).map_err(|_| CliError::Output)?;
         writeln!(stdout).map_err(|_| CliError::Output)?;

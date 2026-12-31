@@ -1,0 +1,32 @@
+use serde_json::{Value, json};
+pub fn language_capabilities() -> Value {
+    let limits = crate::LanguageLimits::default();
+    let operations = [
+        crate::Operation::CollectionCreate,
+        crate::Operation::CollectionDrop,
+        crate::Operation::SchemaDefine,
+        crate::Operation::SchemaAlter,
+        crate::Operation::IndexCreate,
+        crate::Operation::IndexDrop,
+        crate::Operation::IndexRebuild,
+        crate::Operation::DocumentCreate,
+        crate::Operation::DocumentRead,
+        crate::Operation::DocumentUpdate,
+        crate::Operation::DocumentDelete,
+        crate::Operation::DocumentCreateMany,
+        crate::Operation::DocumentExplain,
+        crate::Operation::TransactionBegin,
+        crate::Operation::TransactionCommit,
+        crate::Operation::TransactionRollback,
+        crate::Operation::BranchCreate,
+    ];
+    json!({"grammar_version":crate::GRAMMAR_VERSION,"reference":"orvenql.md","file_extension":"orvenql","transport":"offline_embedded","namespace_default":null,
+        "syntax_operations":operations.iter().map(|o|o.spelling()).collect::<Vec<_>>(),
+        "native_execution":{"catalog":true,"point_documents":true,"atomic_create_many":true,"computed_updates":true,"historical_point_reads":true,"explicit_transactions":true,"transactional_ddl_migrations":true,"general_queries":false,"many_all_mutations":false,"cursor_pagination":false,"physical_explain":false,"array_unset":false,"network_server":false,"published_sdk":false},
+        "schema":{"numeric_bounds":["integer","unsigned","float","decimal"],"string_enums":true,"maximum_enum_members":128,"maximum_native_fields":128,"codec_formats":[1,2]},
+        "limits":{"source_bytes":limits.maximum_source_bytes,"tokens":limits.maximum_tokens,"depth":limits.maximum_depth,"nodes":limits.maximum_nodes,"statements":limits.maximum_statements,"working_bytes":limits.maximum_working_bytes,"parameters":1024,"cli_parameter_file_bytes":1_048_576,"materialized_value_bytes":1_048_576,"bulk_documents":256,"transaction_timeout_millis":limits.maximum_duration_millis},
+        "transactions":{"default_isolation":"validated","default_timeout_millis":30_000,"snapshot":orven_tx::IsolationMode::Snapshot.contract(),"validated":orven_tx::IsolationMode::Validated.contract(),"serializable":false,"script_atomic_by_default":false,"automatic_retry":false,"durable_commit":"synchronous"},
+        "migrations":{"maximum_files":256,"maximum_total_source_bytes":16_777_216,"maximum_file_bytes":1_048_576,"id":"NNNN_lowercase_slug","contents":"catalog_schema_index_ddl_only","atomic_unit":"one_file_with_ledger","fingerprint":"sha256_exact_utf8_source","resume":"verify_and_skip_identical_applied_files","node_required":false},
+        "commands":["local query --file PATH [--check] [--params-file PATH]","local migrate plan --dir PATH --namespace NAME --database NAME [--branch NAME]","local migrate apply --dir PATH --namespace NAME --database NAME [--branch NAME]","local migrate resume --dir PATH --namespace NAME --database NAME [--branch NAME]"],
+        "phase_09_required":["general_filter_selection","many_all_mutation_selection","cursor_pagination","physical_query_plans"]})
+}

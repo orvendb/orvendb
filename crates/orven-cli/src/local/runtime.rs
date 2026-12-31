@@ -48,6 +48,32 @@ pub fn with_store<T>(
     initialize: bool,
     action: impl FnOnce(&AppendAllocator<'_>) -> Result<T, LocalError>,
 ) -> Result<T, LocalError> {
+    let (value, closed) = with_store_session(path, initialize, action)?;
+    closed?;
+    Ok(value)
+}
+pub fn with_store_reporting(
+    path: &Path,
+    initialize: bool,
+    action: impl FnOnce(&AppendAllocator<'_>) -> Result<serde_json::Value, LocalError>,
+) -> Result<serde_json::Value, LocalError> {
+    let (mut value, closed) = with_store_session(path, initialize, action)?;
+    if let Err(error) = closed {
+        let close_error = serde_json::json!({"kind":error.kind().code(),"message":"Store cleanup failed; prior durable receipts remain valid. Reconcile outcomes before retrying.","automatic_retry":false});
+        if let Some(output) = value.as_object_mut() {
+            output.insert("success".into(), serde_json::Value::Bool(false));
+            output.insert("store_close_error".into(), close_error);
+        } else {
+            value = serde_json::json!({"success":false,"prior_result":value,"store_close_error":close_error});
+        }
+    }
+    Ok(value)
+}
+fn with_store_session<T>(
+    path: &Path,
+    initialize: bool,
+    action: impl FnOnce(&AppendAllocator<'_>) -> Result<T, LocalError>,
+) -> Result<(T, Result<(), LocalError>), LocalError> {
     let config = StorageConfig::new(
         path.join("engine"),
         4096,
@@ -97,10 +123,7 @@ pub fn with_store<T>(
         .close()
         .map_err(orven_core::Error::from)
         .map_err(LocalError::from);
-    match (result, closed) {
-        (Err(error), _) | (Ok(_), Err(error)) => Err(error),
-        (Ok(value), Ok(())) => Ok(value),
-    }
+    result.map(|value| (value, closed))
 }
 pub fn checkpoints(allocator: &AppendAllocator<'_>) -> Result<Vec<Checkpoint>, LocalError> {
     let (_, controls) = allocator.control_store().inventory()?;

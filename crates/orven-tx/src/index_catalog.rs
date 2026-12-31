@@ -171,7 +171,11 @@ impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
         if self.access != TransactionAccess::ReadWrite {
             return Err(TransactionError::ReadOnly);
         }
-        if !self.writes.is_empty() || !self.root_removals.is_empty() {
+        if self
+            .writes
+            .iter()
+            .any(|entry| entry.root_key().kind() == orven_catalog::RootKind::Collection)
+        {
             return Err(IndexError::Definition.into());
         }
         let collection = definition.collection()?;
@@ -205,7 +209,14 @@ impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
         };
         progress(state);
         let mut after = None;
+        let existing = self
+            .catalog()
+            .collection(orven_catalog::CollectionSelector::Id(&collection), cancel)?
+            .is_some();
         loop {
+            if !existing {
+                break;
+            }
             let keys = crate::document_scan::document_keys(
                 self.reader,
                 self.snapshot_root(),

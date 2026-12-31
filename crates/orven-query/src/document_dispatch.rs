@@ -1,9 +1,9 @@
 use crate::{
     BinaryOperator as B, BoundScript, ErrorCode, EvaluationContext, ExecutionError, ExprId,
-    ExprKind, MutationMode, ParsedOperation as P, PathRoot, PathSegment, PinnedCatalog, Projection,
+    ExprKind, ParsedOperation as P, PathRoot, PathSegment, PinnedCatalog, Projection,
     RecordContext, RecordMetadata, execution_error::failure,
 };
-use orven_catalog::{CatalogError, RootKind};
+use orven_catalog::CatalogError;
 use orven_core::{
     RecordId, Revision,
     cancellation::CancellationToken,
@@ -22,6 +22,14 @@ pub enum StagedDocumentChange {
     Updated(PendingDocumentWrite),
     Deleted(PendingDocumentWrite),
     CreatedMany(PendingDocumentBatch),
+}
+impl StagedDocumentChange {
+    pub fn writes(&self) -> &[PendingDocumentWrite] {
+        match self {
+            Self::Created(p) | Self::Updated(p) | Self::Deleted(p) => std::slice::from_ref(p),
+            Self::CreatedMany(p) => p.writes(),
+        }
+    }
 }
 pub struct QueryRow {
     pub identity: RecordIdentity,
@@ -78,7 +86,10 @@ impl BoundScript<'_, '_> {
             _ => Ok(None),
         }
     }
-    fn point_id(&self, filter: Option<crate::TypedFilter>) -> Result<RecordId, ExecutionError> {
+    pub(crate) fn point_id(
+        &self,
+        filter: Option<crate::TypedFilter>,
+    ) -> Result<RecordId, ExecutionError> {
         self.point_anchor(
             filter
                 .ok_or_else(|| failure(ErrorCode::ExecutionUnsupported))?
@@ -93,19 +104,27 @@ impl BoundScript<'_, '_> {
     ) -> Result<(), ExecutionError> {
         catalog.check(self, catalog.statement())?;
         self.operation_types(catalog, cancel)?;
+        Ok(())
+    }
+    pub fn read_exact<R: PageReader + ?Sized>(
+        &self,
+        catalog: &PinnedCatalog<'_, '_, R>,
+        cancel: &CancellationToken,
+    ) -> Result<Option<QueryRow>, ExecutionError> {
         if self
             .script
             .statements()
             .get(catalog.statement() - 1)
             .is_some_and(|s| s.using().is_some())
         {
-            return Err(failure(ErrorCode::ExecutionUnsupported));
+            return Err(failure(ErrorCode::InvalidTransactionHandle));
         }
-        Ok(())
+        self.read_exact_owned(catalog, None, cancel)
     }
-    pub fn read_exact<R: PageReader + ?Sized>(
+    pub(crate) fn read_exact_owned<R: PageReader + ?Sized>(
         &self,
         catalog: &PinnedCatalog<'_, '_, R>,
+        transaction: Option<&mut Transaction<'_, '_, R>>,
         cancel: &CancellationToken,
     ) -> Result<Option<QueryRow>, ExecutionError> {
         self.ensure_document_statement(catalog, cancel)?;
@@ -123,10 +142,15 @@ impl BoundScript<'_, '_> {
         }
         let id = self.point_id(read.filter)?;
         let collection = catalog.collection().ok_or(CatalogError::Missing)?;
-        let Some(record) =
-            orven_tx::DocumentSnapshot::new(catalog.reader(), catalog.selection().pin())?
-                .document(collection.id(), &id, ValueLimits::default(), cancel)?
-        else {
+        let record = match transaction {
+            Some(tx) => {
+                catalog.check_transaction(tx)?;
+                tx.document(collection.id(), &id, ValueLimits::default(), cancel)?
+            }
+            None => orven_tx::DocumentSnapshot::new(catalog.reader(), catalog.selection().pin())?
+                .document(collection.id(), &id, ValueLimits::default(), cancel)?,
+        };
+        let Some(record) = record else {
             return Ok(None);
         };
         let identity = record.identity().clone();
@@ -232,7 +256,8 @@ impl BoundScript<'_, '_> {
         selection: &crate::MutationSelection,
         cancel: &CancellationToken,
     ) -> Result<(RecordId, Option<DocumentRevisionToken>), ExecutionError> {
-        if selection.mode != MutationMode::One || selection.all {
+        let cardinality = self.mutation_cardinality(selection)?;
+        if cardinality.maximum_matches != 1 || cardinality.selects_all {
             return Err(failure(ErrorCode::ExecutionUnsupported));
         }
         let id = self.point_id(selection.predicate)?;
@@ -249,6 +274,7 @@ impl BoundScript<'_, '_> {
         {
             return Err(failure(ErrorCode::PreconditionFailed));
         }
+        cardinality.check_actual(1)?;
         let token = selection
             .expect
             .revision
@@ -257,6 +283,9 @@ impl BoundScript<'_, '_> {
                     .string(expected)?
                     .parse()
                     .map_err(|_| self.bad(expected))?;
+                if revision != record.revision() {
+                    return Err(failure(ErrorCode::PreconditionFailed));
+                }
                 Ok::<_, ExecutionError>(DocumentRevisionToken::new(
                     record.identity().clone(),
                     tx.identity().branch().clone(),
@@ -269,18 +298,27 @@ impl BoundScript<'_, '_> {
     pub fn stage_document<'reader, 'source, R: PageReader + ?Sized>(
         &self,
         catalog: &PinnedCatalog<'_, '_, R>,
+        tx: Transaction<'reader, 'source, R>,
+        cancel: &CancellationToken,
+    ) -> Result<(Transaction<'reader, 'source, R>, StagedDocumentChange), ExecutionError> {
+        if self
+            .script
+            .statements()
+            .get(catalog.statement() - 1)
+            .is_some_and(|s| s.using().is_some())
+        {
+            return Err(failure(ErrorCode::InvalidTransactionHandle));
+        }
+        self.stage_document_owned(catalog, tx, cancel)
+    }
+    pub(crate) fn stage_document_owned<'reader, 'source, R: PageReader + ?Sized>(
+        &self,
+        catalog: &PinnedCatalog<'_, '_, R>,
         mut tx: Transaction<'reader, 'source, R>,
         cancel: &CancellationToken,
     ) -> Result<(Transaction<'reader, 'source, R>, StagedDocumentChange), ExecutionError> {
         self.ensure_document_statement(catalog, cancel)?;
         catalog.check_transaction(&tx)?;
-        if tx
-            .write_set()
-            .iter()
-            .any(|entry| entry.root_key().kind() != RootKind::Collection)
-        {
-            return Err(failure(ErrorCode::ExecutionUnsupported));
-        }
         let collection = catalog.collection().ok_or(CatalogError::Missing)?;
         let statement = self
             .script
@@ -303,9 +341,35 @@ impl BoundScript<'_, '_> {
                 let V::Array(values) = self.materialize(request.documents, cancel)? else {
                     return Err(self.bad(request.documents).into());
                 };
+                let batch = DocumentBatchLimits::default();
+                if values.is_empty() || values.len() > batch.maximum_records {
+                    return Err(failure(ErrorCode::Limit));
+                }
+                let schema = tx.active_schema(collection.id(), cancel)?;
                 let mut inputs = Vec::new();
                 inputs.try_reserve_exact(values.len())?;
+                let mut bytes = 0usize;
                 for value in values {
+                    crate::lexer::check_cancel(cancel, 0)?;
+                    let value = match &schema {
+                        Some(schema) => {
+                            schema.definition().prepare(value, ValueLimits::default())?
+                        }
+                        None => value,
+                    };
+                    let footprint = orven_document::measure_value(&value, ValueLimits::default())?;
+                    bytes = bytes
+                        .saturating_add(footprint.estimated_memory_bytes)
+                        .saturating_add(footprint.encoded_bytes)
+                        .saturating_add(1024);
+                    if bytes > batch.maximum_input_bytes
+                        || bytes
+                            > tx.limits()
+                                .maximum_bytes()
+                                .saturating_sub(tx.tracked_bytes())
+                    {
+                        return Err(failure(ErrorCode::Limit));
+                    }
                     inputs.push(DocumentInput { id: None, value });
                 }
                 let (tx, pending) = tx.insert_documents(
@@ -318,13 +382,28 @@ impl BoundScript<'_, '_> {
                 Ok((tx, StagedDocumentChange::CreatedMany(pending)))
             }
             P::DocumentUpdate(request) => {
+                let (id, token) =
+                    self.exact_selection(&mut tx, collection.id(), &request.selection, cancel)?;
+                let record = tx
+                    .document(collection.id(), &id, ValueLimits::default(), cancel)?
+                    .ok_or_else(|| failure(ErrorCode::PreconditionFailed))?;
+                let metadata = RecordMetadata::new(id.clone(), record.revision());
+                let body = record
+                    .body()
+                    .ok_or(orven_document::DocumentError::Missing)?;
+                let context =
+                    RecordContext::new(body.value(), &metadata, self.parameters(), cancel)?;
                 let mut operations = Vec::new();
                 operations
                     .try_reserve_exact(request.set.len().saturating_add(request.unset.len()))?;
                 for assignment in &request.set {
                     operations.push(PatchOperation::Set {
                         path: self.native_path(assignment.path)?,
-                        value: self.materialize(assignment.value, cancel)?,
+                        value: self.materialize_with_context(
+                            assignment.value,
+                            Some(&context),
+                            cancel,
+                        )?,
                     });
                 }
                 for path in &request.unset {
@@ -338,8 +417,6 @@ impl BoundScript<'_, '_> {
                     }
                     operations.push(PatchOperation::Remove { path });
                 }
-                let (id, token) =
-                    self.exact_selection(&mut tx, collection.id(), &request.selection, cancel)?;
                 let (tx, pending) = tx.patch_document_if(
                     collection.id(),
                     &id,

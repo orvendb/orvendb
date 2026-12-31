@@ -1,3 +1,22 @@
+mod script_results;
+pub use script_results::ScriptDocumentOutcome;
+mod capability_report;
+pub use capability_report::language_capabilities;
+mod error_envelope;
+pub use error_envelope::ErrorEnvelope;
+mod capability_validation;
+pub use capability_validation::ExecutionCapability;
+mod migration_ledger;
+pub use migration_ledger::{MigrationRecord, MigrationStage};
+mod migrations;
+pub use migrations::{Migration, MigrationPlan, MigrationSource};
+mod script_session;
+pub use script_session::{
+    ScriptCommitReceipt, ScriptOutcome, ScriptRuntime, StatementFailure, StatementResult,
+    StatementStatus,
+};
+mod transaction_runtime;
+pub use transaction_runtime::{TransactionCompletion, TransactionLease};
 mod aggregate;
 mod arguments;
 mod structured;
@@ -67,8 +86,8 @@ mod bulk_syntax;
 pub use bulk_syntax::{BatchAtomicity, DocumentCreateMany, ExpectationCondition};
 mod mutation_syntax;
 pub use mutation_syntax::{
-    Assignment, DocumentDelete, DocumentUpdate, MutationExpectation, MutationMode,
-    MutationSelection,
+    Assignment, DocumentDelete, DocumentUpdate, MutationCardinality, MutationExpectation,
+    MutationMode, MutationSelection,
 };
 mod index_syntax;
 pub use index_syntax::{IndexAttribute, IndexCreate, IndexMaintenance};

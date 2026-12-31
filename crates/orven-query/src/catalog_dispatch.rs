@@ -71,16 +71,11 @@ impl<'reader, 'source, R: PageReader + ?Sized> PinnedCatalog<'reader, 'source, R
     }
 }
 impl BoundScript<'_, '_> {
-    fn schema_definition(
+    pub(crate) fn schema_definition(
         &self,
         declaration: &crate::SchemaDeclaration,
         cancel: &CancellationToken,
     ) -> Result<SchemaDefinition, ExecutionError> {
-        if declaration.attributes.iter().any(|field| {
-            field.minimum.is_some() || field.maximum.is_some() || !field.enumeration.is_empty()
-        }) {
-            return Err(failure(ErrorCode::ExecutionUnsupported));
-        }
         let version = declaration
             .version
             .map(|id| self.natural(id, true))
@@ -90,6 +85,19 @@ impl BoundScript<'_, '_> {
         for attribute in &declaration.attributes {
             crate::lexer::check_cancel(cancel, attribute.span.start())?;
             let mut rule = FieldRule::new(attribute.kind);
+            rule.minimum = attribute
+                .minimum
+                .map(|id| self.materialize(id, cancel))
+                .transpose()?;
+            rule.maximum = attribute
+                .maximum
+                .map(|id| self.materialize(id, cancel))
+                .transpose()?;
+            rule.enumeration = attribute
+                .enumeration
+                .iter()
+                .map(|id| self.string(*id).map(str::to_owned))
+                .collect::<Result<_, _>>()?;
             rule.required = attribute.required;
             rule.nullable = attribute.nullable;
             rule.default = attribute
@@ -100,11 +108,15 @@ impl BoundScript<'_, '_> {
         }
         Ok(SchemaDefinition::new(version, fields, !declaration.strict)?)
     }
-    fn native_index_fields<R: PageReader + ?Sized>(
+    pub fn native_index_fields<R: PageReader + ?Sized>(
         &self,
         request: &crate::IndexCreate,
         catalog: &PinnedCatalog<'_, '_, R>,
     ) -> Result<Vec<IndexField>, ExecutionError> {
+        catalog.check(self, catalog.statement())?;
+        if request.attributes.is_empty() || request.attributes.len() > 8 {
+            return Err(failure(ErrorCode::Limit));
+        }
         let mut fields = Vec::new();
         fields.try_reserve_exact(request.attributes.len())?;
         for attribute in &request.attributes {
@@ -112,7 +124,7 @@ impl BoundScript<'_, '_> {
             let known = catalog.path_type(path, path.segments().len())?.kind;
             let kind = match attribute.kind {
                 Some(kind) => {
-                    if known.is_some_and(|t| t.label() != kind.label()) {
+                    if known.is_some_and(|t| t != ValueType::Any && t.label() != kind.label()) {
                         return Err(failure(ErrorCode::TypeMismatch));
                     }
                     kind
@@ -156,9 +168,6 @@ impl BoundScript<'_, '_> {
         catalog.check(self, catalog.statement())?;
         catalog.check_transaction(&tx)?;
         self.operation_types(catalog, cancel)?;
-        if !tx.write_set().is_empty() {
-            return Err(failure(ErrorCode::ExecutionUnsupported));
-        }
         let statement = self
             .script
             .statements()
@@ -168,7 +177,7 @@ impl BoundScript<'_, '_> {
             let collection = catalog
                 .collection()
                 .ok_or_else(|| failure(ErrorCode::InvalidTarget))?;
-            let definition = self.schema_definition(declaration, cancel)?;
+            let mut definition = self.schema_definition(declaration, cancel)?;
             return match statement.operation() {
                 crate::Operation::SchemaDefine => {
                     let (tx, schema) = tx.create_schema(collection.id(), definition, cancel)?;
@@ -195,14 +204,7 @@ impl BoundScript<'_, '_> {
                     {
                         return Err(failure(ErrorCode::PreconditionFailed));
                     }
-                    if current
-                        .definition()
-                        .fields()
-                        .values()
-                        .any(|rule| rule.computed.is_some() || rule.reference_target.is_some())
-                    {
-                        return Err(failure(ErrorCode::ExecutionUnsupported));
-                    }
+                    definition = preserve_schema_rules(definition, current.definition())?;
                     let (tx, schema) =
                         tx.update_schema(collection.id(), current.identity(), definition, cancel)?;
                     Ok((tx, StagedCatalogChange::SchemaAltered(schema)))
@@ -348,4 +350,25 @@ impl BoundScript<'_, '_> {
         )?;
         Ok((edit.prepare(allocator, cancel)?, branch))
     }
+}
+
+pub(crate) fn preserve_schema_rules(
+    definition: SchemaDefinition,
+    current: &SchemaDefinition,
+) -> Result<SchemaDefinition, ExecutionError> {
+    let mut fields = definition.fields().clone();
+    for (name, previous) in current.fields() {
+        if previous.computed.is_some() || previous.reference_target.is_some() {
+            let Some(rule) = fields.get_mut(name) else {
+                return Err(failure(ErrorCode::ExecutionUnsupported));
+            };
+            rule.computed = previous.computed.clone();
+            rule.reference_target = previous.reference_target.clone();
+        }
+    }
+    Ok(SchemaDefinition::new(
+        definition.version().get(),
+        fields,
+        definition.allows_unknown(),
+    )?)
 }

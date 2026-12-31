@@ -156,3 +156,12 @@ impl From<std::io::Error> for LocalError {
         Self::new(ErrorKind::Io, "could not read command input")
     }
 }
+
+source_error!(
+    orven_query::ExecutionError,
+    "OrvenQL native execution failed"
+);
+source_error!(
+    orven_query::LanguageError,
+    "OrvenQL input failed validation"
+);

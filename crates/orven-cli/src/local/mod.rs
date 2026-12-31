@@ -3,6 +3,8 @@ mod catalog;
 mod documents;
 mod error;
 mod indexes;
+mod migrate;
+mod query;
 mod runtime;
 pub use args::LocalArgs;
 use args::{LocalCommand, NamespaceCommand};
@@ -14,6 +16,12 @@ use runtime::{
 use serde_json::{Value, json};
 
 pub fn run(arguments: LocalArgs) -> Result<Value, LocalError> {
+    if let LocalCommand::Migrate { ref command } = arguments.command {
+        return migrate::run(&arguments.data_dir, command);
+    }
+    if let LocalCommand::Query(ref query) = arguments.command {
+        return query::run(&arguments.data_dir, query);
+    }
     if let LocalCommand::Init = arguments.command {
         return with_store(&arguments.data_dir, true, |allocator| {
             initialize_scope(allocator, &directory_scope()?)?;
@@ -64,6 +72,12 @@ pub fn run(arguments: LocalArgs) -> Result<Value, LocalError> {
             LocalCommand::Branch { command } => catalog::branch(allocator, command),
             LocalCommand::Document { command } => documents::run(allocator, command),
             LocalCommand::Index { command } => indexes::run(allocator, command),
+            LocalCommand::Migrate { .. } => Err(LocalError::input(
+                "migration input must be validated before execution",
+            )),
+            LocalCommand::Query(_) => Err(LocalError::input(
+                "query input must be prepared before opening the store",
+            )),
             LocalCommand::Init => Err(LocalError::input("store is already open")),
         }
     })?;

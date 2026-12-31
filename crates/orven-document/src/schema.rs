@@ -57,6 +57,9 @@ impl ValueType {
 }
 #[derive(Clone, Debug, PartialEq)]
 pub struct FieldRule {
+    pub enumeration: Vec<String>,
+    pub minimum: Option<DocumentValue>,
+    pub maximum: Option<DocumentValue>,
     pub reference_target: Option<crate::ReferenceTarget>,
     pub computed: Option<crate::PureExpression>,
     pub default: Option<DocumentValue>,
@@ -67,6 +70,9 @@ pub struct FieldRule {
 impl FieldRule {
     pub fn new(kind: ValueType) -> Self {
         Self {
+            enumeration: Vec::new(),
+            minimum: None,
+            maximum: None,
             reference_target: None,
             computed: None,
             default: None,
@@ -81,7 +87,17 @@ impl FieldRule {
         } else if self.kind == ValueType::Reference {
             matches!(value,DocumentValue::Reference(reference) if self.reference_target.as_ref().is_none_or(|target|target.accepts(reference)))
         } else {
-            self.kind == ValueType::Any || self.kind.label() == value.kind()
+            (self.kind == ValueType::Any || self.kind.label() == value.kind())
+                && (self.enumeration.is_empty()
+                    || matches!(value, DocumentValue::String(v) if self.enumeration.contains(v)))
+                && self
+                    .minimum
+                    .as_ref()
+                    .is_none_or(|bound| numeric_order(value, bound).is_some_and(|o| !o.is_lt()))
+                && self
+                    .maximum
+                    .as_ref()
+                    .is_none_or(|bound| numeric_order(value, bound).is_some_and(|o| !o.is_gt()))
         }
     }
     fn to_value(&self) -> DocumentValue {
@@ -93,6 +109,23 @@ impl FieldRule {
             ),
             ("nullable".into(), DocumentValue::Boolean(self.nullable)),
         ]);
+        for (name, bound) in [("minimum", &self.minimum), ("maximum", &self.maximum)] {
+            if let Some(value) = bound {
+                fields.insert(name.into(), value.clone());
+            }
+        }
+        if !self.enumeration.is_empty() {
+            fields.insert(
+                "enum".into(),
+                DocumentValue::Array(
+                    self.enumeration
+                        .iter()
+                        .cloned()
+                        .map(DocumentValue::String)
+                        .collect(),
+                ),
+            );
+        }
         if let Some(value) = &self.default {
             fields.insert("default".into(), value.clone());
         }
@@ -109,11 +142,19 @@ impl FieldRule {
             return Err(DocumentError::Encoding);
         };
         if fields.len() < 2
-            || fields.len() > 6
+            || fields.len() > 9
             || fields.keys().any(|key| {
                 !matches!(
                     key.as_str(),
-                    "type" | "nullable" | "required" | "default" | "computed" | "reference_target"
+                    "type"
+                        | "nullable"
+                        | "required"
+                        | "default"
+                        | "computed"
+                        | "reference_target"
+                        | "minimum"
+                        | "maximum"
+                        | "enum"
                 )
             })
         {
@@ -126,6 +167,24 @@ impl FieldRule {
             return Err(DocumentError::Encoding);
         };
         Ok(Self {
+            enumeration: match fields.get("enum") {
+                None => Vec::new(),
+                Some(DocumentValue::Array(values)) if !values.is_empty() && values.len() <= 128 => {
+                    values
+                        .iter()
+                        .map(|v| {
+                            if let DocumentValue::String(v) = v {
+                                Ok(v.clone())
+                            } else {
+                                Err(DocumentError::Encoding)
+                            }
+                        })
+                        .collect::<Result<_, _>>()?
+                }
+                _ => return Err(DocumentError::Encoding),
+            },
+            minimum: fields.get("minimum").cloned(),
+            maximum: fields.get("maximum").cloned(),
             reference_target: fields
                 .get("reference_target")
                 .map(crate::ReferenceTarget::from_value)
@@ -329,8 +388,51 @@ impl SchemaDefinition {
         if fields.len() > 128 {
             return Err(DocumentError::Limit);
         }
+        let mut constraint_bytes = 0usize;
+        let mut constraint_nodes = 0usize;
+        for rule in fields.values() {
+            constraint_nodes = constraint_nodes.saturating_add(rule.enumeration.len());
+            for value in &rule.enumeration {
+                constraint_bytes = constraint_bytes
+                    .saturating_add(8)
+                    .saturating_add(value.len());
+            }
+            if constraint_bytes > schema_limits().maximum_bytes
+                || constraint_nodes > schema_limits().maximum_nodes
+            {
+                return Err(DocumentError::Limit);
+            }
+        }
         for (name, rule) in &fields {
             check_field_name(name)?;
+            if rule.enumeration.len() > 128
+                || rule
+                    .enumeration
+                    .iter()
+                    .any(|v| v.len() > schema_limits().maximum_string_bytes)
+            {
+                return Err(DocumentError::Limit);
+            }
+            if !rule.enumeration.is_empty()
+                && (rule.kind != ValueType::String
+                    || rule
+                        .enumeration
+                        .iter()
+                        .enumerate()
+                        .any(|(i, v)| rule.enumeration.iter().take(i).any(|p| p == v)))
+            {
+                return Err(DocumentError::TypeMismatch);
+            }
+            for bound in [&rule.minimum, &rule.maximum].into_iter().flatten() {
+                if bound.kind() != rule.kind.label() || numeric_order(bound, bound).is_none() {
+                    return Err(DocumentError::TypeMismatch);
+                }
+            }
+            if let (Some(min), Some(max)) = (&rule.minimum, &rule.maximum)
+                && numeric_order(min, max).is_none_or(|order| order.is_gt())
+            {
+                return Err(DocumentError::TypeMismatch);
+            }
             if rule.reference_target.is_some() && rule.kind != ValueType::Reference {
                 return Err(DocumentError::TypeMismatch);
             }
@@ -373,6 +475,23 @@ impl SchemaDefinition {
             estimated_memory_bytes: 0,
         };
         for (name, rule) in &self.fields {
+            for bound in [&rule.minimum, &rule.maximum].into_iter().flatten() {
+                let size = crate::measure_value(bound, limits)?;
+                projected.encoded_bytes = projected
+                    .encoded_bytes
+                    .saturating_add(16 + size.encoded_bytes);
+                projected.nodes = projected.nodes.saturating_add(size.nodes);
+                projected.depth = projected.depth.max(3 + size.depth);
+            }
+            for value in &rule.enumeration {
+                if value.len() > limits.maximum_string_bytes {
+                    return Err(DocumentError::Limit);
+                }
+                projected.encoded_bytes = projected.encoded_bytes.saturating_add(8 + value.len());
+                projected.nodes = projected.nodes.saturating_add(1);
+                projected.depth = projected.depth.max(5);
+                projected = projected.checked(limits)?;
+            }
             projected.encoded_bytes = projected
                 .encoded_bytes
                 .saturating_add(42 + name.len() + rule.kind.label().len());
@@ -409,25 +528,34 @@ impl SchemaDefinition {
             .iter()
             .map(|(name, rule)| (name.clone(), rule.to_value()))
             .collect();
-        encode_value(
-            &DocumentValue::Object(BTreeMap::from([
-                (
-                    "version".into(),
-                    DocumentValue::Unsigned(self.version.get()),
-                ),
-                (
-                    "allow_unknown".into(),
-                    DocumentValue::Boolean(self.allow_unknown),
-                ),
-                ("fields".into(), DocumentValue::Object(rules)),
-            ])),
-            schema_limits(),
-        )
+        let mut root = BTreeMap::from([
+            (
+                "version".into(),
+                DocumentValue::Unsigned(self.version.get()),
+            ),
+            (
+                "allow_unknown".into(),
+                DocumentValue::Boolean(self.allow_unknown),
+            ),
+            ("fields".into(), DocumentValue::Object(rules)),
+        ]);
+        if self
+            .fields
+            .values()
+            .any(|r| !r.enumeration.is_empty() || r.minimum.is_some() || r.maximum.is_some())
+        {
+            root.insert("format".into(), DocumentValue::Unsigned(2));
+        }
+        encode_value(&DocumentValue::Object(root), schema_limits())
     }
     pub fn decode(bytes: &[u8]) -> Result<Self, DocumentError> {
         let DocumentValue::Object(mut root) = decode_value(bytes, schema_limits())? else {
             return Err(DocumentError::Encoding);
         };
+        let format = root.remove("format");
+        if !matches!(format, None | Some(DocumentValue::Unsigned(2))) {
+            return Err(DocumentError::Encoding);
+        }
         if root.len() != 3 {
             return Err(DocumentError::Encoding);
         }
@@ -444,6 +572,24 @@ impl SchemaDefinition {
         for (name, value) in fields {
             rules.insert(name, FieldRule::from_value(&value)?);
         }
+        if format.is_none()
+            && rules.values().any(|r: &FieldRule| {
+                !r.enumeration.is_empty() || r.minimum.is_some() || r.maximum.is_some()
+            })
+        {
+            return Err(DocumentError::Encoding);
+        }
         Self::new(version, rules, allow_unknown)
     }
+}
+
+pub(crate) fn numeric_order(a: &DocumentValue, b: &DocumentValue) -> Option<std::cmp::Ordering> {
+    use DocumentValue as V;
+    Some(match (a, b) {
+        (V::Integer(a), V::Integer(b)) => a.cmp(b),
+        (V::Unsigned(a), V::Unsigned(b)) => a.cmp(b),
+        (V::Float(a), V::Float(b)) => a.get().partial_cmp(&b.get())?,
+        (V::Decimal(a), V::Decimal(b)) => orven_core::numeric::compare_decimal(*a, *b),
+        _ => return None,
+    })
 }

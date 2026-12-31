@@ -24,6 +24,13 @@ impl LocalArgs {
 }
 #[derive(Subcommand)]
 pub enum LocalCommand {
+    #[command(about = "Plan, apply or resume ordered offline OrvenQL migrations")]
+    Migrate {
+        #[command(subcommand)]
+        command: MigrateCommand,
+    },
+    #[command(about = "Execute a bounded UTF-8 OrvenQL file offline; use --file - for stdin")]
+    Query(QueryArgs),
     #[command(about = "Build, inspect, scan, and verify branch-local transactional indexes")]
     Index {
         #[command(subcommand)]
@@ -244,4 +251,39 @@ pub enum DocumentCommand {
     },
     #[command(about = "Read revision/schema metadata, including a deleted record's tombstone")]
     Revision { path: String, id: String },
+}
+
+#[derive(Args)]
+pub struct QueryArgs {
+    #[arg(
+        long,
+        help = "Validate syntax, bindings, catalog types and capabilities without executing"
+    )]
+    pub check: bool,
+    #[arg(long)]
+    pub file: PathBuf,
+    #[arg(long)]
+    pub namespace: Option<String>,
+    #[arg(long)]
+    pub database: Option<String>,
+    #[arg(long, help = "Separate plain JSON object of named parameter values")]
+    pub params_file: Option<PathBuf>,
+}
+
+#[derive(Subcommand)]
+pub enum MigrateCommand {
+    Plan(MigrateArgs),
+    Apply(MigrateArgs),
+    Resume(MigrateArgs),
+}
+#[derive(Args)]
+pub struct MigrateArgs {
+    #[arg(long)]
+    pub dir: PathBuf,
+    #[arg(long)]
+    pub namespace: String,
+    #[arg(long)]
+    pub database: String,
+    #[arg(long, default_value = "main")]
+    pub branch: String,
 }
