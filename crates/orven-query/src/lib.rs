@@ -1,5 +1,7 @@
 mod aggregate;
 mod arguments;
+mod record_context;
+pub use record_context::{ParameterProvider, RecordContext, RecordMetadata};
 mod evaluation;
 pub use evaluation::{EvaluatedValue, EvaluationContext, EvaluationLimits, TruthValue};
 mod comparison;

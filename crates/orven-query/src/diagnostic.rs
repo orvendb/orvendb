@@ -51,6 +51,7 @@ pub enum ErrorCode {
     NumericOverflow,
     DivisionByZero,
     DecimalInexact,
+    BindingMissing,
     Limit,
     Cancelled,
     Allocation,
@@ -85,6 +86,7 @@ impl ErrorCode {
             Self::NumericOverflow => "orvenql.numeric_overflow",
             Self::DivisionByZero => "orvenql.division_by_zero",
             Self::DecimalInexact => "orvenql.decimal_inexact",
+            Self::BindingMissing => "orvenql.binding_missing",
             Self::Limit => "orvenql.resource_limit",
             Self::Cancelled => "orvenql.cancelled",
             Self::Allocation => "orvenql.allocation",
@@ -229,6 +231,7 @@ impl ErrorCode {
                 "Invalid schema type; choose an explicit native type such as integer, unsigned, float, or decimal."
             }
             Self::Limit => "Language resource limit exceeded.",
+            Self::BindingMissing => "A required named parameter is missing.",
             Self::NumericOverflow => "Arithmetic result is out of range.",
             Self::DivisionByZero => "Division or remainder by zero.",
             Self::DecimalInexact => "Exact decimal result cannot be represented without rounding.",
