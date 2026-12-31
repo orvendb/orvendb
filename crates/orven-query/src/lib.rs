@@ -1,3 +1,5 @@
+mod query_memory;
+pub use query_memory::QueryMemoryUsage;
 mod branch_strategy;
 mod query_deadline;
 pub use branch_strategy::DeltaStrategyDecision;

@@ -1,3 +1,4 @@
+use crate::query_memory::{MemoryClass, QueryMemory, rows_bytes};
 use crate::{
     BoundScript, ErrorCode, ExecutionError, LogicalOperator, LogicalScan, PinnedCatalog, QueryPlan,
     QueryRow, execution_error::failure, index_operator::query_row,
@@ -6,6 +7,7 @@ use orven_core::{cancellation::CancellationToken, page::PageReader};
 use orven_tx::{DocumentScanLimits, Transaction};
 #[derive(Clone, Copy)]
 pub struct QueryExecutionLimits {
+    pub maximum_memory_bytes: usize,
     pub timeout_millis: u64,
     pub maximum_groups: usize,
     pub maximum_group_bytes: usize,
@@ -19,6 +21,7 @@ pub struct QueryExecutionLimits {
 impl Default for QueryExecutionLimits {
     fn default() -> Self {
         Self {
+            maximum_memory_bytes: 67_108_864,
             timeout_millis: 30_000,
             maximum_groups: 1024,
             maximum_group_bytes: 16_777_216,
@@ -33,7 +36,9 @@ impl Default for QueryExecutionLimits {
 }
 impl QueryExecutionLimits {
     pub fn validate(self) -> Result<(), ExecutionError> {
-        if self.timeout_millis == 0
+        if self.maximum_memory_bytes < 1024
+            || self.maximum_memory_bytes > 268_435_456
+            || self.timeout_millis == 0
             || self.timeout_millis > 600_000
             || self.maximum_groups == 0
             || self.maximum_groups > 65536
@@ -58,6 +63,7 @@ impl QueryExecutionLimits {
     }
 }
 pub struct QueryOutput {
+    pub memory: crate::QueryMemoryUsage,
     pub aggregate_sums: Vec<Option<orven_core::value::DocumentValue>>,
     pub aggregate_counts: Vec<u64>,
     pub matched_records: u64,
@@ -127,17 +133,19 @@ impl BoundScript<'_, '_> {
         limits: QueryExecutionLimits,
         cancel: &CancellationToken,
     ) -> Result<QueryOutput, ExecutionError> {
+        let mut memory = QueryMemory::new(limits.maximum_memory_bytes);
         let pagination = self.pagination(plan.statement())?;
         let specs = &self.read_request(plan.statement())?.aggregates;
         let mut aggregate = crate::aggregate_execution::AggregateAccumulator::new(
             specs,
-            limits.maximum_sort_bytes,
+            limits.maximum_sort_bytes.min(limits.maximum_memory_bytes),
         )?;
         let keys = &self.read_request(plan.statement())?.group_by;
         let mut groups = crate::group_execution::GroupAccumulator::new(
             limits.maximum_groups,
-            limits.maximum_group_bytes,
+            limits.maximum_group_bytes.min(limits.maximum_memory_bytes),
         );
+        memory.set(MemoryClass::Aggregate, aggregate.memory_bytes())?;
         let page_mode = self.read_request(plan.statement())?.cursor.is_some();
         let context = if page_mode {
             Some(self.cursor_context(plan, catalog, cancel)?)
@@ -184,7 +192,7 @@ impl BoundScript<'_, '_> {
             }
             let batch_limits = DocumentScanLimits {
                 maximum_records: count,
-                maximum_bytes: limits.batch_bytes,
+                maximum_bytes: limits.batch_bytes.min(memory.available()),
                 maximum_scan_pages: 65536,
             };
             let (raw, examined, more) = match plan.scan()? {
@@ -225,6 +233,7 @@ impl BoundScript<'_, '_> {
                     (batch.rows, batch.examined, index_cursor.is_some())
                 }
             };
+            memory.set(MemoryClass::Batch, rows_bytes(&raw)?)?;
             scanned = scanned.saturating_add(examined);
             if examined == 0 && more {
                 return Err(failure(ErrorCode::Limit));
@@ -237,6 +246,12 @@ impl BoundScript<'_, '_> {
                     } else {
                         groups.observe(self, keys, specs, &row, cancel)?;
                     }
+                    memory.set(
+                        MemoryClass::Aggregate,
+                        aggregate
+                            .memory_bytes()
+                            .saturating_add(groups.memory_bytes()),
+                    )?;
                     matching = matching.saturating_add(1);
                     continue;
                 }
@@ -263,10 +278,12 @@ impl BoundScript<'_, '_> {
                     {
                         return Err(failure(ErrorCode::Limit));
                     }
+                    memory.set(MemoryClass::Sort, retained_bytes)?;
                     rows.try_reserve(1)?;
                     rows.push(row);
                 }
             }
+            memory.set(MemoryClass::Batch, 0)?;
             if !more {
                 break;
             }
@@ -285,7 +302,13 @@ impl BoundScript<'_, '_> {
             {
                 return Err(failure(ErrorCode::Limit));
             }
+            memory.set(
+                MemoryClass::Result,
+                orven_document::measure_value(&value, orven_document::ValueLimits::default())?
+                    .estimated_memory_bytes,
+            )?;
             return Ok(QueryOutput {
+                memory: memory.usage(),
                 aggregate_sums,
                 aggregate_counts,
                 matched_records: matching,
@@ -296,7 +319,16 @@ impl BoundScript<'_, '_> {
             });
         }
         if blocking {
-            rows = self.sort_rows(plan, catalog, rows, limits.maximum_sort_bytes, cancel)?;
+            memory.set(MemoryClass::Sort, 0)?;
+            let (sorted, charged) = self.sort_rows_counted(
+                plan,
+                catalog,
+                rows,
+                limits.maximum_sort_bytes.min(memory.available()),
+                cancel,
+            )?;
+            memory.set(MemoryClass::Sort, charged)?;
+            rows = sorted;
             rows = rows
                 .into_iter()
                 .skip(offset as usize)
@@ -311,6 +343,7 @@ impl BoundScript<'_, '_> {
             if batch.is_empty() {
                 break;
             }
+            memory.set(MemoryClass::Batch, rows_bytes(&batch)?)?;
             let output = self.project_batch(plan, catalog, batch, cancel)?;
             for row in output {
                 bytes = bytes
@@ -325,6 +358,7 @@ impl BoundScript<'_, '_> {
                 if bytes > limits.maximum_result_bytes {
                     return Err(failure(ErrorCode::Limit));
                 }
+                memory.set(MemoryClass::Result, bytes)?;
                 projected.try_reserve(1)?;
                 projected.push(row);
             }
@@ -340,6 +374,7 @@ impl BoundScript<'_, '_> {
             None
         };
         Ok(QueryOutput {
+            memory: memory.usage(),
             aggregate_sums: Vec::new(),
             aggregate_counts: Vec::new(),
             matched_records: matching,

@@ -17,9 +17,26 @@ impl BoundScript<'_, '_> {
         maximum_bytes: usize,
         cancel: &CancellationToken,
     ) -> Result<Vec<QueryRow>, ExecutionError> {
+        Ok(self
+            .sort_rows_counted(plan, catalog, rows, maximum_bytes, cancel)?
+            .0)
+    }
+    pub(crate) fn sort_rows_counted<R: PageReader + ?Sized>(
+        &self,
+        plan: &QueryPlan,
+        catalog: &PinnedCatalog<'_, '_, R>,
+        rows: Vec<QueryRow>,
+        maximum_bytes: usize,
+        cancel: &CancellationToken,
+    ) -> Result<(Vec<QueryRow>, usize), ExecutionError> {
         self.validate_plan(plan, catalog, cancel)?;
         let order = &self.read_request(plan.statement())?.ordering;
-        let mut bytes = rows.len().saturating_mul(64);
+        let mut bytes = rows.len().saturating_mul(
+            size_of::<QueryRow>()
+                .saturating_mul(3)
+                .saturating_add(size_of::<Option<QueryRow>>())
+                .saturating_add(128),
+        );
         let mut types = vec![None; order.len()];
         let mut keys = Vec::new();
         keys.try_reserve_exact(rows.len())?;
@@ -174,7 +191,7 @@ impl BoundScript<'_, '_> {
                     .ok_or_else(|| failure(ErrorCode::InvalidArgument))?,
             );
         }
-        Ok(output)
+        Ok((output, bytes))
     }
 }
 fn cell_order(a: Option<&V>, b: Option<&V>) -> Result<Ordering, ExecutionError> {

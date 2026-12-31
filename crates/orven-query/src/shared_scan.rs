@@ -71,6 +71,7 @@ impl QueryBaseline {
             aggregate_sums.push(sum);
         }
         Ok(QueryOutput {
+            memory: crate::QueryMemoryUsage::default(),
             aggregate: Some(V::Object(values)),
             rows: Vec::new(),
             next: None,

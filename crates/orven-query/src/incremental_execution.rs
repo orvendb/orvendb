@@ -166,10 +166,34 @@ impl BoundScript<'_, '_> {
         cancel: &CancellationToken,
     ) -> Result<IncrementalOutput, ExecutionError> {
         let token = crate::query_deadline::window(limits, cancel)?;
-        crate::query_deadline::finish(
+        let mut output = crate::query_deadline::finish(
             self.execute_incremental_bounded(catalog, baseline, changes, semantics, limits, &token),
             &token,
-        )
+        )?;
+        if !matches!(output.strategy, QueryStrategy::Direct(_)) {
+            let mut memory = crate::query_memory::QueryMemory::new(limits.maximum_memory_bytes);
+            memory.set(
+                crate::query_memory::MemoryClass::Cache,
+                baseline.memory_bytes(),
+            )?;
+            memory.set(
+                crate::query_memory::MemoryClass::Batch,
+                output.output.memory.batch_peak_bytes,
+            )?;
+            memory.set(
+                crate::query_memory::MemoryClass::Aggregate,
+                output.output.memory.aggregate_peak_bytes,
+            )?;
+            if let Some(value) = &output.output.aggregate {
+                memory.set(
+                    crate::query_memory::MemoryClass::Result,
+                    orven_document::measure_value(value, orven_document::ValueLimits::default())?
+                        .estimated_memory_bytes,
+                )?;
+            }
+            output.output.memory = memory.usage();
+        }
+        Ok(output)
     }
     fn execute_incremental_bounded<R: PageReader + ?Sized>(
         &self,
@@ -234,8 +258,19 @@ impl BoundScript<'_, '_> {
             },
             cancel,
         )?;
+        let mut delta_memory = crate::query_memory::QueryMemory::new(limits.maximum_memory_bytes);
+        delta_memory.set(
+            crate::query_memory::MemoryClass::Cache,
+            baseline.memory_bytes(),
+        )?;
         let keys = match composed {
             crate::DeltaComposition::Ready(delta) => {
+                delta_memory.set(
+                    crate::query_memory::MemoryClass::Aggregate,
+                    delta
+                        .memory_bytes
+                        .saturating_add(baseline.seeds.len().saturating_mul(1024)),
+                )?;
                 if !baseline.delta_strategy(&delta)?.prefers_delta {
                     return direct("divergent_change_cost");
                 }
@@ -270,6 +305,7 @@ impl BoundScript<'_, '_> {
             );
         }
         let mut count = 0usize;
+        let mut pair_peak = 0usize;
         for id in &keys {
             crate::lexer::check_cancel(cancel, 0)?;
             let mut sides = Vec::new();
@@ -286,6 +322,13 @@ impl BoundScript<'_, '_> {
                 let rows = self.filter_batch(&plan, catalog, row.into_iter().collect(), cancel)?;
                 sides.push(rows.into_iter().next());
             }
+            let pair_bytes = sides.iter().flatten().try_fold(0usize, |sum, row| {
+                Ok::<_, ExecutionError>(
+                    sum.saturating_add(crate::query_memory::rows_bytes(std::slice::from_ref(row))?),
+                )
+            })?;
+            pair_peak = pair_peak.max(pair_bytes);
+            delta_memory.set(crate::query_memory::MemoryClass::Batch, pair_peak)?;
             for (seed, state) in baseline.seeds.iter().zip(&mut states) {
                 let spec =
                     seed.field
@@ -324,6 +367,9 @@ impl BoundScript<'_, '_> {
         let mut matched_records = 0;
         for (seed, state) in baseline.seeds.iter().zip(states) {
             matched_records = state.matched();
+            if matched_records > 1_000_000 {
+                return Err(failure(ErrorCode::Limit));
+            }
             aggregate_counts.push(if seed.kind == AggregateKind::Count {
                 state.matched()
             } else {
@@ -366,6 +412,7 @@ impl BoundScript<'_, '_> {
         }
         Ok(IncrementalOutput {
             output: QueryOutput {
+                memory: delta_memory.usage(),
                 aggregate_sums,
                 aggregate_counts,
                 matched_records,

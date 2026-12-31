@@ -79,6 +79,9 @@ impl GroupAccumulator {
         }
         Ok(())
     }
+    pub(crate) fn memory_bytes(&self) -> usize {
+        self.memory
+    }
     pub(crate) fn finish(
         self,
         specs: &[AggregateSpec],
