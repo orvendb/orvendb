@@ -1,3 +1,8 @@
+mod script_session;
+pub use script_session::{
+    ScriptCommitReceipt, ScriptOutcome, ScriptRuntime, StatementFailure, StatementResult,
+    StatementStatus,
+};
 mod transaction_runtime;
 pub use transaction_runtime::TransactionLease;
 mod aggregate;

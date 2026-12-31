@@ -168,9 +168,6 @@ impl BoundScript<'_, '_> {
         catalog.check(self, catalog.statement())?;
         catalog.check_transaction(&tx)?;
         self.operation_types(catalog, cancel)?;
-        if !tx.write_set().is_empty() {
-            return Err(failure(ErrorCode::ExecutionUnsupported));
-        }
         let statement = self
             .script
             .statements()

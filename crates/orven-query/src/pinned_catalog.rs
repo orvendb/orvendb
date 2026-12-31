@@ -77,6 +77,45 @@ impl<'reader, 'source, R: PageReader + ?Sized> PinnedCatalog<'reader, 'source, R
         registry: &RootRegistry,
         cancel: &CancellationToken,
     ) -> Result<Self, ExecutionError> {
+        Self::resolve_inner(
+            bound,
+            names,
+            statement,
+            directory,
+            (reader, registry),
+            None,
+            cancel,
+        )
+    }
+    pub fn resolve_staged<D: PageReader + ?Sized>(
+        bound: &BoundScript<'_, '_>,
+        names: &NameResolution<'_, '_>,
+        statement: usize,
+        directory: &DirectoryCatalog<'_, '_, D>,
+        source: (&'reader TreeReader<'source, R>, &RootRegistry),
+        transaction: &mut orven_tx::Transaction<'_, '_, R>,
+        cancel: &CancellationToken,
+    ) -> Result<Self, ExecutionError> {
+        Self::resolve_inner(
+            bound,
+            names,
+            statement,
+            directory,
+            source,
+            Some(transaction),
+            cancel,
+        )
+    }
+    fn resolve_inner<D: PageReader + ?Sized>(
+        bound: &BoundScript<'_, '_>,
+        names: &NameResolution<'_, '_>,
+        statement: usize,
+        directory: &DirectoryCatalog<'_, '_, D>,
+        source: (&'reader TreeReader<'source, R>, &RootRegistry),
+        mut transaction: Option<&mut orven_tx::Transaction<'_, '_, R>>,
+        cancel: &CancellationToken,
+    ) -> Result<Self, ExecutionError> {
+        let (reader, registry) = source;
         crate::lexer::check_cancel(cancel, 0)?;
         if !bound
             .script
@@ -148,23 +187,30 @@ impl<'reader, 'source, R: PageReader + ?Sized> PinnedCatalog<'reader, 'source, R
                 PinnedSelection::live(registry, &branch, cancel)?
             }
         };
-        let collection = name
-            .collection()
-            .map(|name| {
-                CatalogView::new(reader, selection.pin().root())
-                    .collection(CollectionSelector::Name(name), cancel)?
-                    .ok_or(CatalogError::Missing)
-            })
-            .transpose()?;
-        let (schema, indexes) = if let Some(collection) = &collection {
-            let schema = orven_tx::DocumentSnapshot::new(reader, selection.pin())?
-                .active_schema(collection.id(), cancel)?;
-            let indexes = IndexSnapshot::new(reader, selection.pin().root())
-                .definitions(collection.id(), cancel)
-                .map_err(orven_tx::TransactionError::from)?;
-            (schema, indexes)
-        } else {
-            (None, Vec::new())
+        let collection = match name.collection() {
+            Some(name) => Some(
+                match transaction.as_deref_mut() {
+                    Some(tx) => tx.collection(CollectionSelector::Name(name), cancel)?,
+                    None => CatalogView::new(reader, selection.pin().root())
+                        .collection(CollectionSelector::Name(name), cancel)?,
+                }
+                .ok_or(CatalogError::Missing)?,
+            ),
+            None => None,
+        };
+        let (schema, indexes) = match (&collection, transaction) {
+            (Some(collection), Some(tx)) => (
+                tx.active_schema(collection.id(), cancel)?,
+                tx.indexes(collection.id(), cancel)?,
+            ),
+            (Some(collection), None) => (
+                orven_tx::DocumentSnapshot::new(reader, selection.pin())?
+                    .active_schema(collection.id(), cancel)?,
+                IndexSnapshot::new(reader, selection.pin().root())
+                    .definitions(collection.id(), cancel)
+                    .map_err(orven_tx::TransactionError::from)?,
+            ),
+            _ => (None, Vec::new()),
         };
         let bytes = 1024usize
             .saturating_add(

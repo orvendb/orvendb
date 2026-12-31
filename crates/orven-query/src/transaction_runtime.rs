@@ -12,7 +12,7 @@ use orven_tx::{
 use std::time::{Duration, Instant};
 
 pub struct TransactionLease<'reader, 'source, R: PageReader + ?Sized> {
-    transaction: Transaction<'reader, 'source, R>,
+    pub(crate) transaction: Transaction<'reader, 'source, R>,
     handle: TransactionHandleId,
     started: Instant,
     timeout: Duration,
@@ -121,6 +121,26 @@ impl<'reader, 'source, R: PageReader + ?Sized> TransactionLease<'reader, 'source
             },
             change,
         ))
+    }
+    pub fn stage_catalog(
+        mut self,
+        bound: &BoundScript<'_, '_>,
+        catalog: &PinnedCatalog<'_, '_, R>,
+        cancel: &CancellationToken,
+    ) -> Result<(Self, crate::StagedCatalogChange), ExecutionError> {
+        self.check(bound, catalog, cancel)?;
+        let (transaction, change) = bound.stage_catalog(catalog, self.transaction, cancel)?;
+        self.transaction = transaction;
+        Ok((self, change))
+    }
+    pub fn read_exact(
+        &mut self,
+        bound: &BoundScript<'_, '_>,
+        catalog: &PinnedCatalog<'_, '_, R>,
+        cancel: &CancellationToken,
+    ) -> Result<Option<crate::QueryRow>, ExecutionError> {
+        self.check(bound, catalog, cancel)?;
+        bound.read_exact_owned(catalog, Some(&mut self.transaction), cancel)
     }
     pub fn commit<I: JournalIo>(
         self,

@@ -3,7 +3,7 @@ use crate::{
     ExprKind, ParsedOperation as P, PathRoot, PathSegment, PinnedCatalog, Projection,
     RecordContext, RecordMetadata, execution_error::failure,
 };
-use orven_catalog::{CatalogError, RootKind};
+use orven_catalog::CatalogError;
 use orven_core::{
     RecordId, Revision,
     cancellation::CancellationToken,
@@ -78,7 +78,10 @@ impl BoundScript<'_, '_> {
             _ => Ok(None),
         }
     }
-    fn point_id(&self, filter: Option<crate::TypedFilter>) -> Result<RecordId, ExecutionError> {
+    pub(crate) fn point_id(
+        &self,
+        filter: Option<crate::TypedFilter>,
+    ) -> Result<RecordId, ExecutionError> {
         self.point_anchor(
             filter
                 .ok_or_else(|| failure(ErrorCode::ExecutionUnsupported))?
@@ -100,6 +103,22 @@ impl BoundScript<'_, '_> {
         catalog: &PinnedCatalog<'_, '_, R>,
         cancel: &CancellationToken,
     ) -> Result<Option<QueryRow>, ExecutionError> {
+        if self
+            .script
+            .statements()
+            .get(catalog.statement() - 1)
+            .is_some_and(|s| s.using().is_some())
+        {
+            return Err(failure(ErrorCode::InvalidTransactionHandle));
+        }
+        self.read_exact_owned(catalog, None, cancel)
+    }
+    pub(crate) fn read_exact_owned<R: PageReader + ?Sized>(
+        &self,
+        catalog: &PinnedCatalog<'_, '_, R>,
+        transaction: Option<&mut Transaction<'_, '_, R>>,
+        cancel: &CancellationToken,
+    ) -> Result<Option<QueryRow>, ExecutionError> {
         self.ensure_document_statement(catalog, cancel)?;
         let read = match self
             .script
@@ -115,10 +134,15 @@ impl BoundScript<'_, '_> {
         }
         let id = self.point_id(read.filter)?;
         let collection = catalog.collection().ok_or(CatalogError::Missing)?;
-        let Some(record) =
-            orven_tx::DocumentSnapshot::new(catalog.reader(), catalog.selection().pin())?
-                .document(collection.id(), &id, ValueLimits::default(), cancel)?
-        else {
+        let record = match transaction {
+            Some(tx) => {
+                catalog.check_transaction(tx)?;
+                tx.document(collection.id(), &id, ValueLimits::default(), cancel)?
+            }
+            None => orven_tx::DocumentSnapshot::new(catalog.reader(), catalog.selection().pin())?
+                .document(collection.id(), &id, ValueLimits::default(), cancel)?,
+        };
+        let Some(record) = record else {
             return Ok(None);
         };
         let identity = record.identity().clone();
@@ -287,13 +311,6 @@ impl BoundScript<'_, '_> {
     ) -> Result<(Transaction<'reader, 'source, R>, StagedDocumentChange), ExecutionError> {
         self.ensure_document_statement(catalog, cancel)?;
         catalog.check_transaction(&tx)?;
-        if tx
-            .write_set()
-            .iter()
-            .any(|entry| entry.root_key().kind() != RootKind::Collection)
-        {
-            return Err(failure(ErrorCode::ExecutionUnsupported));
-        }
         let collection = catalog.collection().ok_or(CatalogError::Missing)?;
         let statement = self
             .script
