@@ -17,6 +17,7 @@ use crate::{
 #[derive(Clone)]
 pub struct TransactionCoordinator {
     pub(crate) registry: RootRegistry,
+    clock_tracker: Arc<orven_lifecycle::ClockTracker>,
     admission: Arc<Mutex<AdmissionState>>,
 }
 
@@ -118,6 +119,7 @@ impl TransactionCoordinator {
         }
         Ok(Self {
             registry,
+            clock_tracker: Arc::new(orven_lifecycle::ClockTracker::default()),
             admission: Arc::new(Mutex::new(AdmissionState {
                 active: HashSet::new(),
                 maximum: maximum_active,
@@ -201,7 +203,7 @@ impl TransactionCoordinator {
         if !pin.root().same_version(expected.head().root()) {
             return Err(TransactionError::StaleHead);
         }
-        let clock = orven_lifecycle::SampledTime::capture(clock)?.context();
+        let clock = self.clock_tracker.capture(clock, None)?.context();
         let roots = orven_catalog::CatalogRoots::load(reader, pin.root(), cancel)?;
         cancel.check()?;
         Ok(Transaction {

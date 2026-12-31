@@ -3,6 +3,7 @@ use std::{collections::TryReserveError, error::Error as StdError, fmt};
 use orven_core::{Error, ErrorKind};
 
 pub enum TransactionError {
+    Lifecycle(orven_lifecycle::LifecycleError),
     IsolationRequired,
     IsolationConflict(crate::ConflictCategory),
     Index(orven_index::IndexError),
@@ -82,6 +83,7 @@ impl TransactionError {
     }
     pub fn kind(&self) -> ErrorKind {
         match self {
+            Self::Lifecycle(error) => error.kind(),
             Self::IsolationRequired => ErrorKind::InvalidInput,
             Self::IsolationConflict(_) => ErrorKind::Conflict,
             Self::Index(error) => error.kind(),
@@ -110,6 +112,7 @@ impl TransactionError {
 
     pub fn code(&self) -> &'static str {
         match self {
+            Self::Lifecycle(error) => error.code(),
             Self::IsolationRequired => "transaction_validated_mode_required",
             Self::IsolationConflict(category) => match category {
                 crate::ConflictCategory::PointRead => "transaction_point_read_conflict",
@@ -166,6 +169,7 @@ impl fmt::Display for TransactionError {
 impl StdError for TransactionError {
     fn source(&self) -> Option<&(dyn StdError + 'static)> {
         match self {
+            Self::Lifecycle(error) => Some(error),
             Self::Index(error) => Some(error),
             Self::Document(error) => Some(error),
             Self::Cancelled { cleanup, .. } | Self::GroupCancelled { cleanup, .. } => cleanup
@@ -206,3 +210,5 @@ convert!(orven_storage::tree::TreeError, Tree);
 convert!(Error, Source);
 convert!(TryReserveError, Allocation);
 convert!(crate::journal::JournalError, Journal);
+
+convert!(orven_lifecycle::LifecycleError, Lifecycle);

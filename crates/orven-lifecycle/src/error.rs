@@ -1,0 +1,40 @@
+use orven_core::ErrorKind;
+#[derive(Debug)]
+pub enum LifecycleError {
+    ClockRollback,
+    Poisoned,
+    Source(orven_core::Error),
+}
+impl LifecycleError {
+    pub fn code(&self) -> &'static str {
+        match self {
+            Self::ClockRollback => "lifecycle_clock_rollback",
+            Self::Poisoned => "lifecycle_clock_poisoned",
+            Self::Source(_) => "lifecycle_source",
+        }
+    }
+    pub fn kind(&self) -> ErrorKind {
+        match self {
+            Self::ClockRollback | Self::Poisoned => ErrorKind::Conflict,
+            Self::Source(e) => e.kind(),
+        }
+    }
+}
+impl std::fmt::Display for LifecycleError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.code())
+    }
+}
+impl std::error::Error for LifecycleError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Source(e) => Some(e),
+            _ => None,
+        }
+    }
+}
+impl From<orven_core::Error> for LifecycleError {
+    fn from(e: orven_core::Error) -> Self {
+        Self::Source(e)
+    }
+}
