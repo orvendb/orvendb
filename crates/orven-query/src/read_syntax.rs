@@ -13,6 +13,8 @@ pub struct DocumentRead {
     pub filter: Option<crate::TypedFilter>,
     pub ordering: Vec<crate::SortKey>,
     pub pagination: crate::Pagination,
+    pub cursor: Option<ExprId>,
+    pub snapshot: Option<ExprId>,
 }
 impl ExprArena {
     pub(crate) fn field_path(&self, id: ExprId) -> Result<&FieldPath, LanguageError> {
@@ -87,8 +89,25 @@ impl ExprArena {
                 "select", "filter", "sort", "limit", "offset", "cursor", "snapshot",
             ],
         )?;
+        let pagination = self.pagination(root)?;
+        let cursor = self.argument(root, "cursor")?;
+        if let Some(id) = cursor
+            && (!self.binding(id)? || pagination.offset_supplied)
+        {
+            return Err(self.invalid(id));
+        }
+        let snapshot = self.argument(root, "snapshot")?;
+        if let Some(id) = snapshot
+            && !self.binding(id)?
+        {
+            self.string_value(id)?
+                .parse::<orven_core::identifier::SnapshotId>()
+                .map_err(|_| self.invalid(id))?;
+        }
         Ok(DocumentRead {
-            pagination: self.pagination(root)?,
+            cursor,
+            snapshot,
+            pagination,
             ordering: self.ordering(root)?,
             projection: self.projection(self.argument(root, "select")?)?,
             filter: self

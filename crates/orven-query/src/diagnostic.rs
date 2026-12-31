@@ -46,6 +46,7 @@ pub enum ErrorCode {
     InvalidTransactionHandle,
     TransactionScope,
     ExecutionUnsupported,
+    CursorMismatch,
     Limit,
     Cancelled,
     Allocation,
@@ -75,6 +76,7 @@ impl ErrorCode {
             Self::InvalidTransactionHandle => "orvenql.transaction_handle",
             Self::TransactionScope => "orvenql.transaction_scope",
             Self::ExecutionUnsupported => "orvenql.execution_unsupported",
+            Self::CursorMismatch => "orvenql.cursor_mismatch",
             Self::Limit => "orvenql.resource_limit",
             Self::Cancelled => "orvenql.cancelled",
             Self::Allocation => "orvenql.allocation",
@@ -219,6 +221,9 @@ impl ErrorCode {
                 "Invalid schema type; choose an explicit native type such as integer, unsigned, float, or decimal."
             }
             Self::Limit => "Language resource limit exceeded.",
+            Self::CursorMismatch => {
+                "Invalid cursor or mismatched snapshot, query, parameters, or catalog context."
+            }
             Self::ExecutionUnsupported => {
                 "The requested operation requires an unavailable execution capability."
             }

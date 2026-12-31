@@ -1,5 +1,7 @@
 mod aggregate;
 mod arguments;
+mod query_cursor;
+pub use query_cursor::{CursorContext, CursorScope, QueryCursor};
 mod pagination;
 pub use pagination::{
     DEFAULT_QUERY_LIMIT, MAXIMUM_QUERY_LIMIT, MAXIMUM_QUERY_OFFSET, Pagination, QueryCount,
