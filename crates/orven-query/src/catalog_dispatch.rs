@@ -71,7 +71,7 @@ impl<'reader, 'source, R: PageReader + ?Sized> PinnedCatalog<'reader, 'source, R
     }
 }
 impl BoundScript<'_, '_> {
-    fn schema_definition(
+    pub(crate) fn schema_definition(
         &self,
         declaration: &crate::SchemaDeclaration,
         cancel: &CancellationToken,
@@ -176,7 +176,7 @@ impl BoundScript<'_, '_> {
             let collection = catalog
                 .collection()
                 .ok_or_else(|| failure(ErrorCode::InvalidTarget))?;
-            let definition = self.schema_definition(declaration, cancel)?;
+            let mut definition = self.schema_definition(declaration, cancel)?;
             return match statement.operation() {
                 crate::Operation::SchemaDefine => {
                     let (tx, schema) = tx.create_schema(collection.id(), definition, cancel)?;
@@ -203,14 +203,21 @@ impl BoundScript<'_, '_> {
                     {
                         return Err(failure(ErrorCode::PreconditionFailed));
                     }
-                    if current
-                        .definition()
-                        .fields()
-                        .values()
-                        .any(|rule| rule.computed.is_some() || rule.reference_target.is_some())
-                    {
-                        return Err(failure(ErrorCode::ExecutionUnsupported));
+                    let mut fields = definition.fields().clone();
+                    for (name, previous) in current.definition().fields() {
+                        if previous.computed.is_some() || previous.reference_target.is_some() {
+                            let Some(rule) = fields.get_mut(name) else {
+                                return Err(failure(ErrorCode::ExecutionUnsupported));
+                            };
+                            rule.computed = previous.computed.clone();
+                            rule.reference_target = previous.reference_target.clone();
+                        }
                     }
+                    definition = SchemaDefinition::new(
+                        definition.version().get(),
+                        fields,
+                        definition.allows_unknown(),
+                    )?;
                     let (tx, schema) =
                         tx.update_schema(collection.id(), current.identity(), definition, cancel)?;
                     Ok((tx, StagedCatalogChange::SchemaAltered(schema)))
