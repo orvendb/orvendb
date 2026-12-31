@@ -1,3 +1,5 @@
+mod plan_cost;
+pub use plan_cost::{AccessCost, CostEstimates, IndexAccessCost};
 mod index_eligibility;
 pub use index_eligibility::IndexCandidate;
 mod plan;
