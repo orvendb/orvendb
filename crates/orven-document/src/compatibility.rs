@@ -3,6 +3,7 @@ use crate::{SchemaDefinition, ValueType};
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum CompatibilityIssueKind {
     VersionOrder,
+    NumericBoundsNarrowed,
     UnknownFieldsNarrowed,
     FieldRemoved,
     TypeNarrowed,
@@ -45,6 +46,17 @@ impl SchemaDefinition {
                     issue(Some(name), CompatibilityIssueKind::FieldRemoved)
                 }
                 Some(new) => {
+                    if new.minimum.as_ref().is_some_and(|b| {
+                        old.minimum.as_ref().is_none_or(|a| {
+                            crate::schema::numeric_order(a, b).is_none_or(|o| o.is_lt())
+                        })
+                    }) || new.maximum.as_ref().is_some_and(|b| {
+                        old.maximum.as_ref().is_none_or(|a| {
+                            crate::schema::numeric_order(a, b).is_none_or(|o| o.is_gt())
+                        })
+                    }) {
+                        issue(Some(name), CompatibilityIssueKind::NumericBoundsNarrowed);
+                    }
                     if new.kind != old.kind && new.kind != ValueType::Any {
                         issue(Some(name), CompatibilityIssueKind::TypeNarrowed)
                     }

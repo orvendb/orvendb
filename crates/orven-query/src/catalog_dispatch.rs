@@ -76,9 +76,11 @@ impl BoundScript<'_, '_> {
         declaration: &crate::SchemaDeclaration,
         cancel: &CancellationToken,
     ) -> Result<SchemaDefinition, ExecutionError> {
-        if declaration.attributes.iter().any(|field| {
-            field.minimum.is_some() || field.maximum.is_some() || !field.enumeration.is_empty()
-        }) {
+        if declaration
+            .attributes
+            .iter()
+            .any(|field| !field.enumeration.is_empty())
+        {
             return Err(failure(ErrorCode::ExecutionUnsupported));
         }
         let version = declaration
@@ -90,6 +92,14 @@ impl BoundScript<'_, '_> {
         for attribute in &declaration.attributes {
             crate::lexer::check_cancel(cancel, attribute.span.start())?;
             let mut rule = FieldRule::new(attribute.kind);
+            rule.minimum = attribute
+                .minimum
+                .map(|id| self.materialize(id, cancel))
+                .transpose()?;
+            rule.maximum = attribute
+                .maximum
+                .map(|id| self.materialize(id, cancel))
+                .transpose()?;
             rule.required = attribute.required;
             rule.nullable = attribute.nullable;
             rule.default = attribute
