@@ -11,6 +11,7 @@ pub enum Projection {
 pub struct DocumentRead {
     pub projection: Projection,
     pub filter: Option<crate::TypedFilter>,
+    pub ordering: Vec<crate::SortKey>,
 }
 impl ExprArena {
     pub(crate) fn field_path(&self, id: ExprId) -> Result<&FieldPath, LanguageError> {
@@ -86,6 +87,7 @@ impl ExprArena {
             ],
         )?;
         Ok(DocumentRead {
+            ordering: self.ordering(root)?,
             projection: self.projection(self.argument(root, "select")?)?,
             filter: self
                 .argument(root, "filter")?

@@ -1,5 +1,7 @@
 mod aggregate;
 mod arguments;
+mod order_syntax;
+pub use order_syntax::{SortKey, SortPath};
 mod filter_syntax;
 pub use filter_syntax::TypedFilter;
 mod read_syntax;
