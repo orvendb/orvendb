@@ -93,14 +93,6 @@ impl BoundScript<'_, '_> {
     ) -> Result<(), ExecutionError> {
         catalog.check(self, catalog.statement())?;
         self.operation_types(catalog, cancel)?;
-        if self
-            .script
-            .statements()
-            .get(catalog.statement() - 1)
-            .is_some_and(|s| s.using().is_some())
-        {
-            return Err(failure(ErrorCode::ExecutionUnsupported));
-        }
         Ok(())
     }
     pub fn read_exact<R: PageReader + ?Sized>(
@@ -272,6 +264,22 @@ impl BoundScript<'_, '_> {
         Ok((id, token))
     }
     pub fn stage_document<'reader, 'source, R: PageReader + ?Sized>(
+        &self,
+        catalog: &PinnedCatalog<'_, '_, R>,
+        tx: Transaction<'reader, 'source, R>,
+        cancel: &CancellationToken,
+    ) -> Result<(Transaction<'reader, 'source, R>, StagedDocumentChange), ExecutionError> {
+        if self
+            .script
+            .statements()
+            .get(catalog.statement() - 1)
+            .is_some_and(|s| s.using().is_some())
+        {
+            return Err(failure(ErrorCode::InvalidTransactionHandle));
+        }
+        self.stage_document_owned(catalog, tx, cancel)
+    }
+    pub(crate) fn stage_document_owned<'reader, 'source, R: PageReader + ?Sized>(
         &self,
         catalog: &PinnedCatalog<'_, '_, R>,
         mut tx: Transaction<'reader, 'source, R>,
