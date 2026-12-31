@@ -106,6 +106,15 @@ impl<'reader, 'source, R: PageReader + ?Sized> PinnedCatalog<'reader, 'source, R
             cancel,
         )
     }
+    pub(crate) fn resolve_ledger<D: PageReader + ?Sized>(
+        bound: &BoundScript<'_, '_>,
+        names: &NameResolution<'_, '_>,
+        directory: &DirectoryCatalog<'_, '_, D>,
+        source: (&'reader TreeReader<'source, R>, &RootRegistry),
+        cancel: &CancellationToken,
+    ) -> Result<Self, ExecutionError> {
+        Self::resolve_inner(bound, names, 1, directory, source, (None, true), cancel)
+    }
     fn resolve_inner<D: PageReader + ?Sized>(
         bound: &BoundScript<'_, '_>,
         names: &NameResolution<'_, '_>,

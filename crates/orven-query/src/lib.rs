@@ -1,3 +1,5 @@
+mod migration_ledger;
+pub use migration_ledger::{MigrationRecord, MigrationStage};
 mod migrations;
 pub use migrations::{Migration, MigrationPlan, MigrationSource};
 mod script_session;

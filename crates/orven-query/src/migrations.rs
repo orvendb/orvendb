@@ -16,6 +16,11 @@ impl Migration {
     pub fn id(&self) -> &str {
         &self.id
     }
+    pub fn fingerprint(&self) -> String {
+        use sha2::{Digest, Sha256};
+        let digest = Sha256::digest(self.source.as_bytes());
+        digest.iter().map(|b| format!("{b:02x}")).collect()
+    }
     pub fn source(&self) -> &str {
         &self.source
     }
