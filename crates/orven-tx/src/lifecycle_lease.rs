@@ -41,6 +41,23 @@ impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
             Some(&work.record.parse().map_err(|_| LifecycleError::Encoding)?),
             authorize,
         )?;
+        let collection = work
+            .collection
+            .parse()
+            .map_err(|_| LifecycleError::Encoding)?;
+        let record = work.record.parse().map_err(|_| LifecycleError::Encoding)?;
+        let metadata = self
+            .record_lifecycle(&collection, &record, cancel)?
+            .ok_or(LifecycleError::Missing)?;
+        if metadata.revision != work.lifecycle_revision
+            || self
+                .lifecycle_policy(&collection, cancel)?
+                .as_ref()
+                .map(|p| &p.reference)
+                != metadata.policy.as_ref()
+        {
+            return Err(LifecycleError::Conflict.into());
+        }
         let now = self.clock().effective_time().unix_micros();
         if work.due_micros > now
             || !matches!(work.state, WorkState::Pending | WorkState::Leased)
