@@ -1,3 +1,5 @@
+mod policy;
+pub use policy::{LifecycleAction, LifecyclePolicy, PolicyDefinition, ValiditySources};
 mod policy_reference;
 pub use policy_reference::{PolicyId, PolicyReference};
 mod record;

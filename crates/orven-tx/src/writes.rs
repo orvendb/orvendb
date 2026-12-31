@@ -101,6 +101,26 @@ impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
         cancel: &CancellationToken,
     ) -> Result<(), TransactionError> {
         if root.kind() == orven_catalog::RootKind::Collection
+            && (self
+                .roots
+                .get(&crate::lifecycle_storage::lifecycle_root("active_policy")?)
+                .is_some()
+                || self
+                    .writes
+                    .iter()
+                    .any(|e| e.root_key().name() == "lc_active_policy"))
+            && self
+                .read_bytes(
+                    &crate::lifecycle_storage::lifecycle_root("active_policy")?,
+                    root.name().as_bytes(),
+                    65536,
+                    cancel,
+                )?
+                .is_some()
+        {
+            return Err(TransactionError::ScopeMismatch);
+        }
+        if root.kind() == orven_catalog::RootKind::Collection
             && key.len() <= 128
             && (self
                 .roots

@@ -33,6 +33,9 @@ impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
         {
             return Err(orven_document::DocumentError::IncompatibleSchema.into());
         }
+        if let Some(policy) = self.lifecycle_policy(collection, cancel)? {
+            policy.validate_schema(&definition)?;
+        }
         let schema = CollectionSchema::new(&metadata, definition, catalog_revision()?)?;
         self.stage_schema(&schema, true, cancel)?;
         Ok((self, schema))

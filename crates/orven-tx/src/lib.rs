@@ -1,3 +1,4 @@
+mod lifecycle_policy;
 mod lifecycle_records;
 pub use lifecycle_records::{LifecycleOperation, LifecycleRequirement};
 mod lifecycle_clock;

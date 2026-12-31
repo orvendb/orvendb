@@ -11,6 +11,7 @@ use orven_lifecycle::{
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum LifecycleOperation {
     AssignValidity,
+    ConfigurePolicy,
 }
 pub struct LifecycleRequirement {
     pub operation: LifecycleOperation,
@@ -161,17 +162,52 @@ impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
     ) -> Result<(), TransactionError> {
         let collection = document.identity().collection();
         let id = document.identity().record();
-        if let Some(mut metadata) = self.record_lifecycle(collection, id, cancel)? {
-            if metadata.state == LifecycleState::Deleted && !document.is_deleted() {
+        let existing = self.record_lifecycle(collection, id, cancel)?;
+        let policy = match existing.as_ref().and_then(|m| m.policy.as_ref()) {
+            Some(reference) => Some(self.lifecycle_policy_version(collection, reference, cancel)?),
+            None => self.lifecycle_policy(collection, cancel)?,
+        };
+        let mut metadata = match existing {
+            Some(meta) => meta,
+            None => {
+                let Some(policy) = &policy else {
+                    return Ok(());
+                };
+                let mut meta = RecordLifecycle::new(
+                    document.revision(),
+                    crate::catalog::catalog_revision()?,
+                    policy.interval(
+                        document
+                            .body()
+                            .ok_or(orven_lifecycle::LifecycleError::Invalid)?,
+                    )?,
+                );
+                meta.policy = Some(policy.reference.clone());
+                meta
+            }
+        };
+        if metadata.state == LifecycleState::Deleted && !document.is_deleted() {
+            return Err(orven_lifecycle::LifecycleError::Disallowed.into());
+        }
+        if let Some(policy) = &policy
+            && !document.is_deleted()
+        {
+            let derived = policy.interval(
+                document
+                    .body()
+                    .ok_or(orven_lifecycle::LifecycleError::Invalid)?,
+            )?;
+            if derived != metadata.interval {
                 return Err(orven_lifecycle::LifecycleError::Disallowed.into());
             }
-            metadata.document = document.revision().to_bytes();
-            metadata.revision = crate::catalog::catalog_revision()?.to_bytes();
-            if document.is_deleted() {
-                metadata.state = LifecycleState::Deleted;
-            }
-            self.save_lifecycle(collection, id, &metadata, cancel)?;
         }
+        metadata.document = document.revision().to_bytes();
+        metadata.revision = crate::catalog::catalog_revision()?.to_bytes();
+        if document.is_deleted() {
+            metadata.state = LifecycleState::Deleted;
+        }
+        self.save_lifecycle(collection, id, &metadata, cancel)?;
+
         Ok(())
     }
 }
