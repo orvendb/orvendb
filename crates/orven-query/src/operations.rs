@@ -7,6 +7,9 @@ pub struct CollectionCreate {
 pub struct CollectionDrop {
     pub if_revision: ExprId,
 }
+pub struct DocumentCreate {
+    pub document: ExprId,
+}
 pub enum ParsedOperation {
     Pending,
     CollectionCreate(CollectionCreate),
@@ -14,16 +17,23 @@ pub enum ParsedOperation {
     IndexCreate(crate::IndexCreate),
     IndexDrop(crate::IndexMaintenance),
     IndexRebuild(crate::IndexMaintenance),
+    DocumentCreate(DocumentCreate),
 }
 pub(crate) fn describe(
     arena: &ExprArena,
     operation: Operation,
     body: &StatementBody,
+    cancel: &orven_core::cancellation::CancellationToken,
 ) -> Result<ParsedOperation, LanguageError> {
     let Some(root) = body.expression() else {
         return Ok(ParsedOperation::Pending);
     };
+    crate::lexer::check_cancel(cancel, arena.syntax(root)?.span().start())?;
     Ok(match operation {
+        Operation::DocumentCreate => {
+            arena.data_expression(root, true, cancel)?;
+            ParsedOperation::DocumentCreate(DocumentCreate { document: root })
+        }
         Operation::IndexDrop => ParsedOperation::IndexDrop(arena.index_maintenance(root)?),
         Operation::IndexRebuild => ParsedOperation::IndexRebuild(arena.index_maintenance(root)?),
         Operation::CollectionDrop => {

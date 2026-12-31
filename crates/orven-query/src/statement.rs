@@ -260,7 +260,8 @@ impl ExpressionParser<'_, '_> {
             .tokens
             .get(self.cursor.position.saturating_sub(1))
             .map_or(operation_span.end(), |t| t.span().end());
-        let parsed = crate::operations::describe(&self.arena, operation, &body)?;
+        let parsed =
+            crate::operations::describe(&self.arena, operation, &body, self.cursor.cancel)?;
         Ok(Statement {
             target,
             operation,
