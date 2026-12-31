@@ -148,7 +148,7 @@ impl<'reader, 'source, R: PageReader + ?Sized> PinnedCatalog<'reader, 'source, R
             .checked_sub(1)
             .and_then(|i| bound.script.statements().get(i))
             .ok_or_else(|| failure(ErrorCode::InvalidArgument))?;
-        let selection = if let P::BranchCreate(request) = parsed.parsed() {
+        let mut selection = if let P::BranchCreate(request) = parsed.parsed() {
             match request.source {
                 BranchSource::Branch(id) => {
                     let DocumentValue::String(source) = bound.value(id)? else {
@@ -197,6 +197,21 @@ impl<'reader, 'source, R: PageReader + ?Sized> PinnedCatalog<'reader, 'source, R
                 PinnedSelection::live(registry, &branch, cancel)?
             }
         };
+        if matches!(parsed.parsed(), P::DocumentRead(_) | P::DocumentExplain(_))
+            && let Some(cursor) = bound.supplied_cursor(statement)?
+        {
+            let context = cursor
+                .pinned
+                .as_ref()
+                .ok_or_else(|| failure(ErrorCode::CursorMismatch))?;
+            let retained = context.selection(registry, selection.branch())?;
+            if bound.read_request(statement)?.snapshot.is_some()
+                && !retained.pin().root().same_version(selection.pin().root())
+            {
+                return Err(failure(ErrorCode::CursorMismatch));
+            }
+            selection = retained;
+        }
         if let Some(tx) = transaction.as_deref()
             && (!tx.uses_registry(registry)
                 || tx.identity().branch() != selection.branch()

@@ -24,8 +24,8 @@ impl BoundScript<'_, '_> {
             let mut requirement = None;
             let mut anchor = None;
             match statement.parsed() {
-                P::DocumentRead(read) if read.cursor.is_some() => {
-                    requirement = Some("phase_09_query_execution");
+                P::DocumentRead(read) if read.cursor.is_some() && statement.using().is_some() => {
+                    requirement = Some("transactional_cursor_pagination");
                 }
                 P::DocumentExplain(_) => {}
                 P::DocumentUpdate(update) => {
@@ -62,7 +62,7 @@ impl BoundScript<'_, '_> {
                 match self.point_id(filter) {
                     Ok(_) => {}
                     Err(error) if error.kind() == ErrorKind::Unsupported => {
-                        requirement = Some("phase_09_query_execution")
+                        requirement = Some("transactional_cursor_pagination")
                     }
                     Err(error) => return Err(error),
                 }

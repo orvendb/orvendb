@@ -46,6 +46,7 @@ impl QueryExecutionLimits {
     }
 }
 pub struct QueryOutput {
+    pub next: Option<crate::QueryCursor>,
     pub rows: Vec<QueryRow>,
     pub scanned_records: usize,
 }
@@ -84,7 +85,7 @@ impl BoundScript<'_, '_> {
             self.plan_query(catalog, cancel)?
         };
         let read = self.read_request(plan.statement())?;
-        if read.cursor.is_some() {
+        if read.cursor.is_some() && transaction.is_some() {
             return Err(failure(ErrorCode::ExecutionUnsupported));
         }
         self.run_query(&plan, catalog, &mut transaction, limits, cancel)
@@ -98,6 +99,20 @@ impl BoundScript<'_, '_> {
         cancel: &CancellationToken,
     ) -> Result<QueryOutput, ExecutionError> {
         let pagination = self.pagination(plan.statement())?;
+        let page_mode = self.read_request(plan.statement())?.cursor.is_some();
+        let context = if page_mode {
+            Some(self.cursor_context(plan, catalog, cancel)?)
+        } else {
+            None
+        };
+        let rank = match &context {
+            Some(context) => self.cursor_rank(plan, context, cancel)?,
+            None => 0,
+        };
+        let offset = pagination
+            .offset
+            .checked_add(rank)
+            .ok_or_else(|| failure(ErrorCode::Limit))?;
         let mut collection_cursor = None;
         let mut index_cursor = None;
         let mut scanned = 0usize;
@@ -175,8 +190,7 @@ impl BoundScript<'_, '_> {
             let filtered = self.filter_batch(plan, catalog, raw, cancel)?;
             for row in filtered {
                 let keep = blocking
-                    || (matching >= pagination.offset
-                        && matching.saturating_sub(pagination.offset) < pagination.limit);
+                    || (matching >= offset && matching.saturating_sub(offset) < pagination.limit);
                 matching = matching.saturating_add(1);
                 if keep {
                     retained_bytes = retained_bytes
@@ -210,7 +224,7 @@ impl BoundScript<'_, '_> {
             rows = self.sort_rows(plan, catalog, rows, limits.maximum_sort_bytes, cancel)?;
             rows = rows
                 .into_iter()
-                .skip(pagination.offset as usize)
+                .skip(offset as usize)
                 .take(pagination.limit as usize)
                 .collect();
         }
@@ -240,7 +254,18 @@ impl BoundScript<'_, '_> {
                 projected.push(row);
             }
         }
+        let next = if let Some(context) = context {
+            let consumed = rank.saturating_add(projected.len() as u64);
+            if matching > offset.saturating_add(projected.len() as u64) {
+                Some(crate::QueryCursor::new_pinned(context, consumed))
+            } else {
+                None
+            }
+        } else {
+            None
+        };
         Ok(QueryOutput {
+            next,
             rows: projected,
             scanned_records: scanned,
         })

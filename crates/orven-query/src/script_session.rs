@@ -56,6 +56,7 @@ pub struct StatementResult {
     pub status: StatementStatus,
     pub row: Option<QueryRow>,
     pub rows: Vec<QueryRow>,
+    pub next_cursor: Option<crate::QueryCursor>,
     pub explanation: Option<serde_json::Value>,
     pub document: Option<StagedDocumentChange>,
     pub catalog: Option<StagedCatalogChange>,
@@ -159,6 +160,7 @@ impl BoundScript<'_, '_> {
                     status: StatementStatus::Read,
                     row: None,
                     rows: Vec::new(),
+                    next_cursor: None,
                     explanation: None,
                     document: None,
                     catalog: None,
@@ -236,26 +238,21 @@ impl BoundScript<'_, '_> {
                                 None => self.read_exact(&pinned, cancel)?,
                             };
                         } else {
-                            result.rows = match lease.as_mut() {
-                                Some(lease) => {
-                                    lease
-                                        .execute_query(
-                                            self,
-                                            &pinned,
-                                            crate::QueryExecutionLimits::default(),
-                                            cancel,
-                                        )?
-                                        .rows
-                                }
-                                None => {
-                                    self.execute_query(
-                                        &pinned,
-                                        crate::QueryExecutionLimits::default(),
-                                        cancel,
-                                    )?
-                                    .rows
-                                }
+                            let output = match lease.as_mut() {
+                                Some(lease) => lease.execute_query(
+                                    self,
+                                    &pinned,
+                                    crate::QueryExecutionLimits::default(),
+                                    cancel,
+                                )?,
+                                None => self.execute_query(
+                                    &pinned,
+                                    crate::QueryExecutionLimits::default(),
+                                    cancel,
+                                )?,
                             };
+                            result.rows = output.rows;
+                            result.next_cursor = output.next;
                         }
                         result.affected =
                             Some(result.rows.len() + usize::from(result.row.is_some()));
@@ -399,6 +396,7 @@ impl BoundScript<'_, '_> {
                         status,
                         row: None,
                         rows: Vec::new(),
+                        next_cursor: None,
                         explanation: None,
                         document: None,
                         catalog: None,

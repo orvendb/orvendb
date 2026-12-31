@@ -177,16 +177,17 @@ impl BoundScript<'_, '_> {
             natural_collection_order,
         }));
         let pagination = self.pagination(catalog.statement())?;
-        let scan_row_bound = if read.filter.is_none() && natural_collection_order {
-            Some(
-                pagination
-                    .offset
-                    .checked_add(pagination.limit)
-                    .ok_or_else(|| failure(ErrorCode::Limit))?,
-            )
-        } else {
-            None
-        };
+        let scan_row_bound =
+            if read.filter.is_none() && natural_collection_order && read.cursor.is_none() {
+                Some(
+                    pagination
+                        .offset
+                        .checked_add(pagination.limit)
+                        .ok_or_else(|| failure(ErrorCode::Limit))?,
+                )
+            } else {
+                None
+            };
         operators.push(LogicalOperator::Limit(PlannedLimit {
             limit: pagination.limit,
             offset: pagination.offset,

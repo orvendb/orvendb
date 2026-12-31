@@ -1,5 +1,6 @@
 mod bounded_sort;
 mod query_execution;
+mod read_cursor;
 pub use query_execution::{QueryExecutionLimits, QueryOutput};
 mod batch_filter;
 mod batch_projection;

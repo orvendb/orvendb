@@ -56,19 +56,24 @@ impl CursorContext {
     }
 }
 pub struct QueryCursor {
-    context: Arc<CursorContext>,
-    continuation: Vec<u8>,
+    context: Option<Arc<CursorContext>>,
+    pub(crate) pinned: Option<Arc<crate::read_cursor::PinnedReadContext>>,
+    pub(crate) continuation: Vec<u8>,
 }
 impl QueryCursor {
     pub(crate) fn memory_bytes(&self) -> usize {
         size_of::<Self>()
-            + size_of::<CursorContext>()
             + self.continuation.capacity()
-            + self.context.query.capacity()
-            + self.context.parameters.capacity()
-            + self.context.index_generations.capacity() * size_of::<Revision>()
-            + 1024
+            + self.context.as_ref().map_or(0, |c| {
+                size_of::<CursorContext>()
+                    + c.query.capacity()
+                    + c.parameters.capacity()
+                    + c.index_generations.capacity() * size_of::<Revision>()
+            })
+            + self.pinned.as_ref().map_or(0, |c| c.memory_bytes())
+            + 2048
     }
+
     pub fn new(
         context: Arc<CursorContext>,
         continuation: &[u8],
@@ -79,9 +84,20 @@ impl QueryCursor {
             return Err(invalid());
         }
         Ok(Self {
-            context,
+            context: Some(context),
+            pinned: None,
             continuation: copy(continuation)?,
         })
+    }
+    pub(crate) fn new_pinned(
+        context: Arc<crate::read_cursor::PinnedReadContext>,
+        rank: u64,
+    ) -> Self {
+        Self {
+            context: None,
+            pinned: Some(context),
+            continuation: rank.to_be_bytes().to_vec(),
+        }
     }
     pub fn continuation<'a>(
         &'a self,
@@ -89,7 +105,7 @@ impl QueryCursor {
         cancel: &CancellationToken,
     ) -> Result<&'a [u8], LanguageError> {
         crate::lexer::check_cancel(cancel, 0)?;
-        if self.context.as_ref() != current {
+        if self.context.as_deref() != Some(current) {
             return Err(invalid());
         }
         Ok(&self.continuation)
