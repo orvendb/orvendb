@@ -1,3 +1,7 @@
+mod lifecycle_contributions;
+pub use lifecycle_contributions::{
+    LifecycleContribution, LifecycleContributionCursor, LifecycleContributionPage,
+};
 mod lifecycle_audience;
 mod lifecycle_inspection;
 pub use lifecycle_audience::LifecycleEventAudience;
