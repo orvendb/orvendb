@@ -50,6 +50,8 @@ pub enum LogicalOperator {
 }
 pub struct QueryPlan {
     pub(crate) operators: Vec<LogicalOperator>,
+    pub(crate) estimates: Option<crate::CostEstimates>,
+    pub(crate) selection_reason: &'static str,
     pub(crate) registry: orven_branch::RootRegistry,
     pub(crate) session: crate::limits::Budget,
     pub(crate) statement: usize,
@@ -76,6 +78,19 @@ impl QueryPlan {
     }
     pub fn schema_revision(&self) -> Option<Revision> {
         self.schema_revision
+    }
+    pub fn estimates(&self) -> Option<&crate::CostEstimates> {
+        self.estimates.as_ref()
+    }
+    pub fn selection_reason(&self) -> &'static str {
+        self.selection_reason
+    }
+    pub fn blocking_sort(&self) -> bool {
+        matches!(self.scan(), Ok(LogicalScan::Index { .. }))
+            || self
+                .operators
+                .iter()
+                .any(|op| matches!(op,LogicalOperator::Sort(s)if !s.natural_collection_order))
     }
     pub fn scan(&self) -> Result<&LogicalScan, ExecutionError> {
         match self.operators.first() {
@@ -179,6 +194,8 @@ impl BoundScript<'_, '_> {
         }));
         operators.push(LogicalOperator::Project(projection));
         let plan = QueryPlan {
+            estimates: None,
+            selection_reason: "logical_collection_scan",
             registry: catalog.registry.clone(),
             operators,
             session: self.script.arena().budget.clone(),
