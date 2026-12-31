@@ -83,7 +83,7 @@ impl<'reader, 'source, R: PageReader + ?Sized> PinnedCatalog<'reader, 'source, R
             statement,
             directory,
             (reader, registry),
-            None,
+            (None, false),
             cancel,
         )
     }
@@ -102,7 +102,7 @@ impl<'reader, 'source, R: PageReader + ?Sized> PinnedCatalog<'reader, 'source, R
             statement,
             directory,
             source,
-            Some(transaction),
+            (Some(transaction), false),
             cancel,
         )
     }
@@ -112,10 +112,11 @@ impl<'reader, 'source, R: PageReader + ?Sized> PinnedCatalog<'reader, 'source, R
         statement: usize,
         directory: &DirectoryCatalog<'_, '_, D>,
         source: (&'reader TreeReader<'source, R>, &RootRegistry),
-        mut transaction: Option<&mut orven_tx::Transaction<'_, '_, R>>,
+        overlay: (Option<&mut orven_tx::Transaction<'_, '_, R>>, bool),
         cancel: &CancellationToken,
     ) -> Result<Self, ExecutionError> {
         let (reader, registry) = source;
+        let (mut transaction, allow_missing) = overlay;
         crate::lexer::check_cancel(cancel, 0)?;
         if !bound
             .script
@@ -188,14 +189,17 @@ impl<'reader, 'source, R: PageReader + ?Sized> PinnedCatalog<'reader, 'source, R
             }
         };
         let collection = match name.collection() {
-            Some(name) => Some(
-                match transaction.as_deref_mut() {
+            Some(name) => {
+                let found = match transaction.as_deref_mut() {
                     Some(tx) => tx.collection(CollectionSelector::Name(name), cancel)?,
                     None => CatalogView::new(reader, selection.pin().root())
                         .collection(CollectionSelector::Name(name), cancel)?,
+                };
+                if found.is_none() && !allow_missing {
+                    return Err(CatalogError::Missing.into());
                 }
-                .ok_or(CatalogError::Missing)?,
-            ),
+                found
+            }
             None => None,
         };
         let (schema, indexes) = match (&collection, transaction) {
@@ -299,5 +303,125 @@ impl<R: PageReader + ?Sized> BindingTypeResolver for PinnedCatalog<'_, '_, R> {
             .fields()
             .get(name.as_str())
             .map(|r| r.kind)
+    }
+}
+
+impl BoundScript<'_, '_> {
+    pub fn check_script<R: PageReader + ?Sized, D: PageReader + ?Sized>(
+        &self,
+        names: &NameResolution<'_, '_>,
+        directory: &DirectoryCatalog<'_, '_, D>,
+        source: (&TreeReader<'_, R>, &RootRegistry),
+        cancel: &CancellationToken,
+    ) -> Result<usize, ExecutionError> {
+        self.validate_execution(cancel)?;
+        let mut changes: std::collections::BTreeMap<
+            (String, String),
+            (Option<CollectionMetadata>, Option<CollectionSchema>),
+        > = std::collections::BTreeMap::new();
+        for (i, statement) in self.script.statements().iter().enumerate() {
+            let mut pin = PinnedCatalog::resolve_inner(
+                self,
+                names,
+                i + 1,
+                directory,
+                source,
+                (None, true),
+                cancel,
+            )?;
+            let branch = pin.name.branch().unwrap_or("").to_owned();
+            if let Some(name) = pin.name.collection() {
+                if let Some((collection, schema)) =
+                    changes.get(&(branch.clone(), name.as_str().to_owned()))
+                {
+                    pin.collection = collection.clone();
+                    pin.schema = schema.clone();
+                }
+                if pin.collection.is_none() {
+                    return Err(CatalogError::Missing.into());
+                }
+            }
+            self.operation_types(&pin, cancel)?;
+            if let P::CollectionCreate(request) = statement.parsed() {
+                let name = orven_catalog::CatalogName::new(self.string(request.name)?)?;
+                let key = (branch.clone(), name.as_str().to_owned());
+                if changes.get(&key).is_some_and(|(c, _)| c.is_some())
+                    || CatalogView::new(source.0, pin.root())
+                        .collection(CollectionSelector::Name(&name), cancel)?
+                        .is_some()
+                {
+                    return Err(CatalogError::Duplicate.into());
+                }
+                let collection = CollectionMetadata::new(
+                    pin.database.scope().clone(),
+                    format!("cl_{:032x}", i + 1)
+                        .parse()
+                        .map_err(orven_core::Error::from)?,
+                    name,
+                    orven_core::Revision::from_bytes([1; 16]),
+                    orven_core::clock::Timestamp::from_unix_micros(0),
+                )?;
+                changes.insert(key, (Some(collection), None));
+            }
+            if let Some(declaration) = statement.body().schema() {
+                let definition = self.schema_definition(declaration, cancel)?;
+                if statement.operation() == crate::Operation::SchemaDefine {
+                    if pin.schema.is_some() || definition.version().get() != 1 {
+                        return Err(CatalogError::Duplicate.into());
+                    }
+                } else {
+                    let previous = pin.schema().ok_or(CatalogError::Missing)?;
+                    if declaration
+                        .if_version
+                        .map(|id| self.natural(id, true))
+                        .transpose()?
+                        != Some(previous.identity().version().get())
+                        || !definition
+                            .compatibility_from(previous.definition())
+                            .is_compatible()
+                    {
+                        return Err(failure(ErrorCode::PreconditionFailed));
+                    }
+                    if let Some(id) = declaration.if_revision
+                        && self
+                            .string(id)?
+                            .parse::<orven_core::Revision>()
+                            .map_err(|_| self.bad(id))?
+                            != previous.identity().revision()
+                    {
+                        return Err(failure(ErrorCode::PreconditionFailed));
+                    }
+                }
+                let collection = pin.collection.clone().ok_or(CatalogError::Missing)?;
+                let schema = CollectionSchema::new(
+                    &collection,
+                    definition,
+                    orven_core::Revision::from_bytes([1; 16]),
+                )?;
+                changes.insert(
+                    (branch.clone(), collection.name().as_str().to_owned()),
+                    (Some(collection), Some(schema)),
+                );
+            }
+            if let P::IndexCreate(request) = statement.parsed() {
+                self.native_index_fields(request, &pin)?;
+            }
+            if let P::CollectionDrop(request) = statement.parsed() {
+                let collection = pin.collection().ok_or(CatalogError::Missing)?;
+                if self
+                    .string(request.if_revision)?
+                    .parse::<orven_core::Revision>()
+                    .map_err(|_| self.bad(request.if_revision))?
+                    != collection.revision()
+                {
+                    return Err(failure(ErrorCode::PreconditionFailed));
+                }
+                changes.insert(
+                    (branch, collection.name().as_str().to_owned()),
+                    (None, None),
+                );
+            }
+        }
+        Ok(self.script.statements().len())
     }
 }

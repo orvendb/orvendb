@@ -250,6 +250,11 @@ pub enum DocumentCommand {
 
 #[derive(Args)]
 pub struct QueryArgs {
+    #[arg(
+        long,
+        help = "Validate syntax, bindings, catalog types and capabilities without executing"
+    )]
+    pub check: bool,
     #[arg(long)]
     pub file: PathBuf,
     #[arg(long)]

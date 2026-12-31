@@ -150,6 +150,23 @@ pub fn run(path: &Path, args: &QueryArgs) -> Result<Value, LocalError> {
                 .database(first.namespace(), first.database(), &cancel)?
                 .ok_or_else(|| LocalError::missing("query database does not exist"))?;
             with_scope(allocator, database.scope(), |scope| {
+                if args.check {
+                    return Ok(
+                        match bound.check_script(
+                            &names,
+                            &directory,
+                            (scope.reader, &scope.registry),
+                            &cancel,
+                        ) {
+                            Ok(count) => {
+                                json!({"success":true,"checked":true,"executed":false,"statements":count,"runtime_checks_remaining":true})
+                            }
+                            Err(e) => {
+                                json!({"success":false,"checked":true,"executed":false,"error":failure(&e,&source,&cancel)})
+                            }
+                        },
+                    );
+                }
                 let coordinator = scope.coordinator()?;
                 let mut runtime = ScriptRuntime {
                     reader: scope.reader,
