@@ -1,5 +1,7 @@
 mod aggregate;
 mod arguments;
+mod pinned_catalog;
+pub use pinned_catalog::{DirectoryCatalog, PinnedCatalog};
 mod explain;
 pub use explain::{ExplainAvailability, ExplainDescription};
 mod execution_error;
@@ -7,6 +9,8 @@ mod read_selection;
 pub use execution_error::ExecutionError;
 pub use orven_branch as native_branch;
 pub use orven_catalog as native_catalog;
+pub use orven_document as native_document;
+pub use orven_index as native_index;
 pub use orven_storage as native_storage;
 pub use orven_tx as native_tx;
 pub use read_selection::PinnedSelection;
