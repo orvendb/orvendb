@@ -50,6 +50,7 @@ pub enum LogicalOperator {
 }
 pub struct QueryPlan {
     pub(crate) operators: Vec<LogicalOperator>,
+    pub(crate) registry: orven_branch::RootRegistry,
     pub(crate) session: crate::limits::Budget,
     pub(crate) statement: usize,
     pub(crate) branch: BranchIdentity,
@@ -177,7 +178,8 @@ impl BoundScript<'_, '_> {
             scan_row_bound,
         }));
         operators.push(LogicalOperator::Project(projection));
-        Ok(QueryPlan {
+        let plan = QueryPlan {
+            registry: catalog.registry.clone(),
             operators,
             session: self.script.arena().budget.clone(),
             statement: catalog.statement(),
@@ -185,7 +187,9 @@ impl BoundScript<'_, '_> {
             root: catalog.root().clone(),
             collection: collection.id().clone(),
             schema_revision: catalog.schema().map(|s| s.identity().revision()),
-        })
+        };
+        self.validate_plan(&plan, catalog, cancel)?;
+        Ok(plan)
     }
 }
 

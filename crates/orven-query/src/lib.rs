@@ -1,4 +1,5 @@
 mod plan;
+mod plan_validation;
 pub use plan::{
     LogicalOperator, LogicalScan, PlannedField, PlannedLimit, PlannedOrdering, PlannedProjection,
     QueryPlan,
