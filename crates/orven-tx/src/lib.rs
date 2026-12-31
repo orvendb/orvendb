@@ -1,3 +1,5 @@
+mod lifecycle_audience;
+pub use lifecycle_audience::LifecycleEventAudience;
 mod lifecycle_commit;
 mod lifecycle_recovery;
 mod lifecycle_scan;
