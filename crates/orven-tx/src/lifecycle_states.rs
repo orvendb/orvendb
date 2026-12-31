@@ -52,7 +52,7 @@ impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
         meta.state = LifecycleState::Archived;
         meta.reason = Some(reason.into());
         meta.revision = crate::catalog::catalog_revision()?.to_bytes();
-        self.save_lifecycle(&token.collection, &token.record, &meta, cancel)?;
+        self.save_lifecycle(&token.collection, &token.record, &mut meta, cancel)?;
         Ok((self, meta))
     }
     pub fn suspend_lifecycle(
@@ -77,7 +77,7 @@ impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
         meta.state = LifecycleState::Suspended;
         meta.reason = Some(reason.into());
         meta.revision = crate::catalog::catalog_revision()?.to_bytes();
-        self.save_lifecycle(&token.collection, &token.record, &meta, cancel)?;
+        self.save_lifecycle(&token.collection, &token.record, &mut meta, cancel)?;
         Ok((self, meta))
     }
 }

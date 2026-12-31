@@ -1,3 +1,5 @@
+mod lifecycle_events;
+pub use lifecycle_events::LifecycleEventPage;
 mod lifecycle_reactivation;
 mod lifecycle_versions;
 pub use lifecycle_reactivation::LifecycleDependencyEvidence;

@@ -114,10 +114,17 @@ impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
         &mut self,
         collection: &CollectionId,
         id: &RecordId,
-        record: &RecordLifecycle,
+        record: &mut RecordLifecycle,
         cancel: &CancellationToken,
     ) -> Result<(), TransactionError> {
+        let previous = self.record_lifecycle(collection, id, cancel)?;
+        record.event_sequence = previous
+            .as_ref()
+            .map_or(0, |m| m.event_sequence)
+            .checked_add(1)
+            .ok_or(orven_lifecycle::LifecycleError::Limit)?;
         self.persist_lifecycle_clock(cancel)?;
+        self.append_lifecycle_event(collection, id, previous.as_ref(), record, cancel)?;
         self.stage_internal(
             &lifecycle_root("records")?,
             &record_key(collection.as_str(), id.as_str().as_bytes()),
@@ -153,9 +160,9 @@ impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
         {
             return Err(orven_lifecycle::LifecycleError::Conflict.into());
         }
-        let metadata =
+        let mut metadata =
             RecordLifecycle::new(expected, crate::catalog::catalog_revision()?, interval);
-        self.save_lifecycle(collection, id, &metadata, cancel)?;
+        self.save_lifecycle(collection, id, &mut metadata, cancel)?;
         Ok((self, metadata))
     }
     pub(crate) fn sync_lifecycle_document(
@@ -254,7 +261,7 @@ impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
             metadata.state = LifecycleState::Deleted;
             metadata.reason = lifecycle_reason.map(str::to_owned);
         }
-        self.save_lifecycle(collection, id, &metadata, cancel)?;
+        self.save_lifecycle(collection, id, &mut metadata, cancel)?;
 
         Ok(())
     }

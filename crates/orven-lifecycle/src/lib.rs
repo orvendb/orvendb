@@ -1,3 +1,5 @@
+mod event;
+pub use event::{LifecycleCause, LifecycleEvent};
 mod evaluation;
 pub use evaluation::{EffectiveValidity, evaluate_validity};
 mod policy;

@@ -133,7 +133,7 @@ impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
                 {
                     meta.state = orven_lifecycle::LifecycleState::Pending;
                 }
-                self.save_lifecycle(collection, record.identity().record(), &meta, cancel)?;
+                self.save_lifecycle(collection, record.identity().record(), &mut meta, cancel)?;
             }
             cursor = batch.next;
             if cursor.is_none() {

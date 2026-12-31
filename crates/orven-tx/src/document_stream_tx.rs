@@ -25,14 +25,31 @@ impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
         }
         let metadata = self.document_metadata(collection, cancel)?;
         let root = metadata.data_root_key()?;
-        let keys = crate::document_scan::document_keys(
+        let keys = if orven_catalog::CatalogRoots::lookup(
             self.reader(),
             self.snapshot_root(),
             &root,
-            cursor.map(|c| &c.after),
-            limits,
             cancel,
-        )?;
+        )?
+        .is_none()
+        {
+            if self.roots.get(&root).is_none_or(|r| !r.local().is_empty()) {
+                return Err(orven_catalog::CatalogError::Missing.into());
+            }
+            crate::document_scan::DocumentKeys {
+                keys: Vec::new(),
+                more: false,
+            }
+        } else {
+            crate::document_scan::document_keys(
+                self.reader(),
+                self.snapshot_root(),
+                &root,
+                cursor.map(|c| &c.after),
+                limits,
+                cancel,
+            )?
+        };
         let mut selected: BTreeSet<RecordId> = keys.keys.into_iter().collect();
         let mut more = keys.more;
         for entry in self.write_set().iter().filter(|e| e.root_key() == &root) {

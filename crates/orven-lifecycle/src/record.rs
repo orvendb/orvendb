@@ -14,6 +14,8 @@ pub enum LifecycleState {
 #[serde(deny_unknown_fields)]
 pub struct RecordLifecycle {
     #[serde(default)]
+    pub event_sequence: u64,
+    #[serde(default)]
     pub override_interval: Option<ValidityInterval>,
     #[serde(default)]
     pub policy: Option<crate::PolicyReference>,
@@ -29,6 +31,7 @@ impl RecordLifecycle {
     }
     pub fn new(document: Revision, revision: Revision, interval: ValidityInterval) -> Self {
         Self {
+            event_sequence: 0,
             policy: None,
             override_interval: None,
             document: document.to_bytes(),

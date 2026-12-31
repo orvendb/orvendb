@@ -117,7 +117,7 @@ impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
         let mut meta = view.metadata;
         meta.override_interval = interval;
         meta.revision = crate::catalog::catalog_revision()?.to_bytes();
-        self.save_lifecycle(&token.collection, &token.record, &meta, cancel)?;
+        self.save_lifecycle(&token.collection, &token.record, &mut meta, cancel)?;
         Ok((self, meta))
     }
 }

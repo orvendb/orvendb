@@ -33,7 +33,7 @@ impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
         let mut metadata = view.metadata;
         metadata.state = LifecycleState::Expired;
         metadata.revision = crate::catalog::catalog_revision()?.to_bytes();
-        self.save_lifecycle(&token.collection, &token.record, &metadata, cancel)?;
+        self.save_lifecycle(&token.collection, &token.record, &mut metadata, cancel)?;
         Ok((self, metadata))
     }
     pub fn activate_lifecycle(
@@ -59,7 +59,7 @@ impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
         let mut metadata = view.metadata;
         metadata.state = LifecycleState::Enabled;
         metadata.revision = crate::catalog::catalog_revision()?.to_bytes();
-        self.save_lifecycle(&token.collection, &token.record, &metadata, cancel)?;
+        self.save_lifecycle(&token.collection, &token.record, &mut metadata, cancel)?;
         Ok((self, metadata))
     }
 }
