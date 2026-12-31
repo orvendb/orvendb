@@ -1,3 +1,5 @@
+mod index_eligibility;
+pub use index_eligibility::IndexCandidate;
 mod plan;
 mod plan_validation;
 pub use plan::{
