@@ -104,12 +104,27 @@ impl BoundScript<'_, '_> {
                 }
                 continue;
             }
+            let details = documents.lifecycle_inspection(
+                plan.collection(),
+                &entry.record,
+                catalog.lifecycle_time(),
+                cancel,
+            )?;
+            let detail_bytes = details
+                .as_ref()
+                .map(|v| {
+                    orven_document::measure_value(v, orven_document::ValueLimits::default())
+                        .map(|m| m.estimated_memory_bytes)
+                })
+                .transpose()?
+                .unwrap_or(0);
             let size = record
                 .body()
                 .ok_or(orven_document::DocumentError::Missing)?
                 .footprint()
                 .estimated_memory_bytes
-                .saturating_add(1024);
+                .saturating_add(1024)
+                .saturating_add(detail_bytes);
             if bytes.saturating_add(size) > limits.maximum_bytes {
                 if rows.is_empty() {
                     return Err(failure(ErrorCode::Limit));
@@ -118,7 +133,9 @@ impl BoundScript<'_, '_> {
             }
             bytes = bytes.saturating_add(size);
             examined += 1;
-            rows.push(query_row(record)?);
+            let mut row = query_row(record)?;
+            row.lifecycle = details;
+            rows.push(row);
             next = page.next;
             if next.is_none() {
                 break;

@@ -59,7 +59,7 @@ fn run_args(path: &Path, args: &MigrateArgs, apply: bool) -> Result<Value, Local
                     coordinator: &coordinator,
                     journal: scope.journal,
                     allocator,
-                    clock: &WallClock,
+                    clock: std::sync::Arc::new(WallClock),
                 };
                 let mut results = Vec::new();
                 results.try_reserve_exact(plan.migrations().len())?;

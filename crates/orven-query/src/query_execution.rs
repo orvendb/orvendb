@@ -269,6 +269,9 @@ impl BoundScript<'_, '_> {
                 }
             };
             for row in &mut raw {
+                if row.lifecycle.is_some() {
+                    continue;
+                }
                 row.lifecycle = match transaction.as_deref_mut() {
                     Some(tx) => {
                         tx.lifecycle_inspection(plan.collection(), row.identity.record(), cancel)?
