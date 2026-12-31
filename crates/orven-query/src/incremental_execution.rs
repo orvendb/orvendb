@@ -4,7 +4,7 @@ use crate::{
 };
 use orven_branch::{RootPin, RootRegistry};
 use orven_core::{
-    CollectionId, RecordId, Revision,
+    CollectionId, Revision,
     cancellation::CancellationToken,
     page::PageReader,
     value::{Decimal, DocumentValue as V},
@@ -12,10 +12,7 @@ use orven_core::{
 use orven_speculation::{AggregateSpec, ExactDeltaAccumulator, Filter, ScanRow, SumValue};
 use orven_tx::{CommittedChanges, DocumentSnapshot};
 use sha2::{Digest, Sha256};
-use std::{
-    collections::{BTreeMap, BTreeSet},
-    sync::Arc,
-};
+use std::{collections::BTreeMap, sync::Arc};
 #[derive(Clone)]
 pub(crate) struct DeltaSeed {
     pub(crate) alias: String,
@@ -192,49 +189,19 @@ impl BoundScript<'_, '_> {
         {
             return direct("incompatible_scope");
         }
-        if changes.len() > 32 {
-            return direct("ancestor_limit");
-        }
-        let data = catalog
-            .collection()
-            .ok_or(orven_catalog::CatalogError::Missing)?
-            .data_root_key()?;
-        let mut root = baseline.pin.root();
-        let mut sequence = 0u64;
-        let mut keys = BTreeSet::<RecordId>::new();
-        let mut inspected = 0usize;
-        for batch in changes {
-            crate::lexer::check_cancel(cancel, 0)?;
-            if !batch.before_head().root().same_version(root)
-                || batch.commit_sequence().get() <= sequence
-                || batch.identity().branch().store_id() != catalog.root().store_id()
-                || batch.identity().branch().database() != catalog.root().database()
-            {
-                return direct("incomplete_change_chain");
-            }
-            for entry in batch.entries() {
-                inspected = inspected.saturating_add(1);
-                if inspected > limits.maximum_scanned_records {
-                    return direct("change_work_limit");
-                }
-                if entry.root_key() == &data {
-                    let text = std::str::from_utf8(entry.key())
-                        .map_err(|_| failure(ErrorCode::InvalidArgument))?;
-                    keys.insert(
-                        text.parse::<RecordId>()
-                            .map_err(|_| failure(ErrorCode::InvalidArgument))?,
-                    );
-                    if keys.len() > 4096 {
-                        return direct("changed_record_limit");
-                    }
-                }
-            }
-            root = batch.after_head().root();
-            sequence = batch.commit_sequence().get();
-        }
-        if !root.same_version(catalog.root()) {
-            return direct("incomplete_change_chain");
-        }
+        let composed = baseline.compose_changes(
+            catalog,
+            changes,
+            crate::DeltaCompositionLimits {
+                maximum_entries: limits.maximum_scanned_records,
+                ..crate::DeltaCompositionLimits::default()
+            },
+            cancel,
+        )?;
+        let keys = match composed {
+            crate::DeltaComposition::Ready(delta) => delta.keys,
+            crate::DeltaComposition::Direct(reason) => return direct(reason),
+        };
         let plan = self.logical_plan(catalog, cancel)?;
         let before = DocumentSnapshot::new(catalog.reader(), &baseline.pin)?;
         let after = DocumentSnapshot::new(catalog.reader(), catalog.selection().pin())?;

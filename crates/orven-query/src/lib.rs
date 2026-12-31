@@ -1,3 +1,5 @@
+mod delta_composition;
+pub use delta_composition::{ComposedDelta, DeltaComposition, DeltaCompositionLimits};
 mod schema_compatibility;
 pub use schema_compatibility::SchemaCompatibility;
 mod query_semantics;
