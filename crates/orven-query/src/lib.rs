@@ -1,4 +1,5 @@
 mod branch_strategy;
+mod query_deadline;
 pub use branch_strategy::DeltaStrategyDecision;
 mod shared_scan;
 pub use shared_scan::SharedScanEligibility;

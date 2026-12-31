@@ -6,6 +6,7 @@ use orven_core::{cancellation::CancellationToken, page::PageReader};
 use orven_tx::{DocumentScanLimits, Transaction};
 #[derive(Clone, Copy)]
 pub struct QueryExecutionLimits {
+    pub timeout_millis: u64,
     pub maximum_groups: usize,
     pub maximum_group_bytes: usize,
     pub batch_records: usize,
@@ -18,6 +19,7 @@ pub struct QueryExecutionLimits {
 impl Default for QueryExecutionLimits {
     fn default() -> Self {
         Self {
+            timeout_millis: 30_000,
             maximum_groups: 1024,
             maximum_group_bytes: 16_777_216,
             batch_records: 64,
@@ -31,7 +33,9 @@ impl Default for QueryExecutionLimits {
 }
 impl QueryExecutionLimits {
     pub fn validate(self) -> Result<(), ExecutionError> {
-        if self.maximum_groups == 0
+        if self.timeout_millis == 0
+            || self.timeout_millis > 600_000
+            || self.maximum_groups == 0
             || self.maximum_groups > 65536
             || self.maximum_group_bytes < 1024
             || self.maximum_group_bytes > 67_108_864
@@ -72,6 +76,19 @@ impl BoundScript<'_, '_> {
         self.execute_query_in(catalog, None, limits, cancel)
     }
     pub(crate) fn execute_query_in<R: PageReader + ?Sized>(
+        &self,
+        catalog: &PinnedCatalog<'_, '_, R>,
+        transaction: Option<&mut Transaction<'_, '_, R>>,
+        limits: QueryExecutionLimits,
+        cancel: &CancellationToken,
+    ) -> Result<QueryOutput, ExecutionError> {
+        let token = crate::query_deadline::window(limits, cancel)?;
+        crate::query_deadline::finish(
+            self.execute_query_bounded(catalog, transaction, limits, &token),
+            &token,
+        )
+    }
+    fn execute_query_bounded<R: PageReader + ?Sized>(
         &self,
         catalog: &PinnedCatalog<'_, '_, R>,
         mut transaction: Option<&mut Transaction<'_, '_, R>>,

@@ -165,6 +165,21 @@ impl BoundScript<'_, '_> {
         limits: QueryExecutionLimits,
         cancel: &CancellationToken,
     ) -> Result<IncrementalOutput, ExecutionError> {
+        let token = crate::query_deadline::window(limits, cancel)?;
+        crate::query_deadline::finish(
+            self.execute_incremental_bounded(catalog, baseline, changes, semantics, limits, &token),
+            &token,
+        )
+    }
+    fn execute_incremental_bounded<R: PageReader + ?Sized>(
+        &self,
+        catalog: &PinnedCatalog<'_, '_, R>,
+        baseline: &QueryBaseline,
+        changes: &[&CommittedChanges],
+        semantics: QuerySemantics,
+        limits: QueryExecutionLimits,
+        cancel: &CancellationToken,
+    ) -> Result<IncrementalOutput, ExecutionError> {
         limits.validate()?;
         semantics.validate()?;
         let direct = |reason| {
