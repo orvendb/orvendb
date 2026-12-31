@@ -1,3 +1,8 @@
+mod reference_traversal;
+mod related_encoding;
+mod related_scope;
+pub use reference_traversal::{ReferenceLink, ReferenceTraversalOutput, RelatedExecutionLimits};
+pub use related_scope::RelatedReadAuthorization;
 mod plan_cache;
 pub use plan_cache::{CachedQueryOutput, PlanCache, PlanCacheLimits, PlanCacheUsage};
 mod plan_cache_key;

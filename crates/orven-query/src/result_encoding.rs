@@ -1,13 +1,37 @@
 use crate::{ErrorCode, ExecutionError, QueryOutput, execution_error::failure};
 use orven_core::cancellation::CancellationToken;
 use std::io::Write;
-struct BoundedWriter<W> {
+pub(crate) struct BoundedWriter<W> {
     writer: W,
     bytes: usize,
     maximum: usize,
 }
 impl<W: Write> BoundedWriter<W> {
-    fn raw(&mut self, bytes: &[u8]) -> Result<(), ExecutionError> {
+    pub(crate) fn new(writer: W, maximum: usize) -> Self {
+        Self {
+            writer,
+            bytes: 0,
+            maximum,
+        }
+    }
+    pub(crate) fn bytes(&self) -> usize {
+        self.bytes
+    }
+    pub(crate) fn output(
+        &mut self,
+        output: &QueryOutput,
+        cancel: &CancellationToken,
+    ) -> Result<(), ExecutionError> {
+        let bytes = output.write_canonical_result(
+            &mut self.writer,
+            self.maximum.saturating_sub(self.bytes),
+            cancel,
+        )?;
+        self.bytes = self.bytes.saturating_add(bytes);
+        Ok(())
+    }
+
+    pub(crate) fn raw(&mut self, bytes: &[u8]) -> Result<(), ExecutionError> {
         let next = self
             .bytes
             .checked_add(bytes.len())
@@ -19,7 +43,7 @@ impl<W: Write> BoundedWriter<W> {
         self.bytes = next;
         Ok(())
     }
-    fn part(&mut self, bytes: &[u8]) -> Result<(), ExecutionError> {
+    pub(crate) fn part(&mut self, bytes: &[u8]) -> Result<(), ExecutionError> {
         self.raw(&(bytes.len() as u64).to_be_bytes())?;
         self.raw(bytes)
     }
@@ -49,27 +73,7 @@ impl QueryOutput {
         out.raw(&(self.rows.len() as u64).to_be_bytes())?;
         for row in &self.rows {
             crate::lexer::check_cancel(cancel, 0)?;
-            for field in [
-                row.identity.store().as_str(),
-                row.identity.database().namespace.as_str(),
-                row.identity.database().database.as_str(),
-                row.identity.collection().as_str(),
-                row.identity.record().as_str(),
-            ] {
-                out.part(field.as_bytes())?;
-            }
-            out.raw(&row.revision.to_bytes())?;
-            if let Some(schema) = row.schema {
-                out.raw(&[1])?;
-                out.raw(&schema.version().get().to_be_bytes())?;
-                out.raw(&schema.revision().to_bytes())?;
-            } else {
-                out.raw(&[0])?;
-            }
-            out.part(&orven_document::encode_value(
-                &row.body,
-                orven_document::ValueLimits::default(),
-            )?)?;
+            write_row(&mut out, row)?;
         }
         out.raw(&[u8::from(self.next.is_some())])?;
         crate::lexer::check_cancel(cancel, 0)?;
@@ -119,4 +123,32 @@ pub(crate) fn json_size(
     let mut writer = JsonCounter { bytes: 0, maximum };
     serde_json::to_writer(&mut writer, value).map_err(|_| failure(ErrorCode::Limit))?;
     Ok(writer.bytes)
+}
+
+pub(crate) fn write_row<W: Write>(
+    out: &mut BoundedWriter<W>,
+    row: &crate::QueryRow,
+) -> Result<(), ExecutionError> {
+    for field in [
+        row.identity.store().as_str(),
+        row.identity.database().namespace.as_str(),
+        row.identity.database().database.as_str(),
+        row.identity.collection().as_str(),
+        row.identity.record().as_str(),
+    ] {
+        out.part(field.as_bytes())?;
+    }
+    out.raw(&row.revision.to_bytes())?;
+    if let Some(schema) = row.schema {
+        out.raw(&[1])?;
+        out.raw(&schema.version().get().to_be_bytes())?;
+        out.raw(&schema.revision().to_bytes())?;
+    } else {
+        out.raw(&[0])?;
+    }
+    out.part(&orven_document::encode_value(
+        &row.body,
+        orven_document::ValueLimits::default(),
+    )?)?;
+    Ok(())
 }
