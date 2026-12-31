@@ -17,6 +17,32 @@ impl LifecycleReadTime {
     }
 }
 impl<R: PageReader + ?Sized> DocumentSnapshot<'_, '_, R> {
+    pub fn capture_historical_lifecycle_time(
+        &self,
+        cancel: &CancellationToken,
+    ) -> Result<LifecycleReadTime, TransactionError> {
+        let at = match self.branch_clock(cancel)? {
+            Some(clock) => clock.time(),
+            None => orven_branch::BranchCatalog::open(
+                self.reader,
+                self.pin.reference().catalog_root(),
+                cancel,
+            )?
+            .lookup(
+                self.branch().database(),
+                orven_branch::BranchSelector::Id(self.branch()),
+                cancel,
+            )?
+            .ok_or(orven_branch::BranchError::BranchMissing)?
+            .metadata()
+            .created_at(),
+        };
+        Ok(LifecycleReadTime {
+            root: self.root().clone(),
+            branch: self.branch().clone(),
+            context: ClockContext::Pinned(at),
+        })
+    }
     pub fn capture_lifecycle_time(
         &self,
         clock: &dyn AuthoritativeClock,

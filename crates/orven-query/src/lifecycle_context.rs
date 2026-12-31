@@ -10,6 +10,9 @@ impl<R: PageReader + ?Sized> PinnedCatalog<'_, '_, R> {
         tracker: &orven_tx::lifecycle::ClockTracker,
         cancel: &CancellationToken,
     ) -> Result<Self, ExecutionError> {
+        if self.selection().historical() {
+            return Ok(self);
+        }
         self.lifecycle_time = std::sync::Arc::new(
             orven_tx::DocumentSnapshot::new(self.reader(), self.selection().pin())?
                 .capture_lifecycle_time(clock, tracker, cancel)?,

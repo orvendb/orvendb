@@ -157,7 +157,7 @@ impl MigrationPlan {
             pin.selection().branch(),
             orven_tx::TransactionAccess::ReadOnly,
             orven_tx::TransactionLimits::default(),
-            runtime.clock,
+            runtime.clock.as_ref(),
             cancel,
         )?;
         if !tx.snapshot_root().same_version(pin.root()) {
@@ -218,7 +218,7 @@ impl MigrationPlan {
         let mut tx = pin.begin_write(
             runtime.coordinator,
             orven_tx::TransactionLimits::default(),
-            runtime.clock,
+            runtime.clock.as_ref(),
             cancel,
         )?;
         if let Some(record) = read_record(&mut tx, migration, cancel)? {

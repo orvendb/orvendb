@@ -263,13 +263,28 @@ impl<'reader, 'source, R: PageReader + ?Sized> PinnedCatalog<'reader, 'source, R
                     .unwrap_or(0),
             );
         bound.script.arena().budget.charge(bytes, parsed.span())?;
-        let lifecycle_time = Arc::new(
-            orven_tx::DocumentSnapshot::new(reader, selection.pin())?.capture_lifecycle_time(
-                &orven_tx::lifecycle::WallClock,
-                crate::lifecycle_context::wall_tracker(),
-                cancel,
-            )?,
-        );
+        let snapshot = orven_tx::DocumentSnapshot::new(reader, selection.pin())?;
+        let retained_time = if matches!(parsed.parsed(), P::DocumentRead(_) | P::DocumentExplain(_))
+        {
+            bound
+                .supplied_cursor(statement)?
+                .and_then(|c| c.pinned.as_ref())
+                .map(|p| p.lifecycle_time.clone())
+        } else {
+            None
+        };
+        let lifecycle_time = match retained_time {
+            Some(time) => time,
+            None => Arc::new(if selection.historical() {
+                snapshot.capture_historical_lifecycle_time(cancel)?
+            } else {
+                snapshot.capture_lifecycle_time(
+                    &orven_tx::lifecycle::WallClock,
+                    crate::lifecycle_context::wall_tracker(),
+                    cancel,
+                )?
+            }),
+        };
         Ok(Self {
             reader,
             directory: directory.pin.clone(),
