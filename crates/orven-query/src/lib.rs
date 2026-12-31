@@ -1,7 +1,9 @@
 mod diagnostic;
 mod grammar;
 mod lexer;
+mod number;
 mod resource;
+pub use number::{NumericLiteral, parse_numeric};
 mod token;
 pub use diagnostic::{ErrorCode, LanguageError, Span};
 pub use grammar::{GRAMMAR_VERSION, Operation, TargetKind};

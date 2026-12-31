@@ -260,7 +260,8 @@ impl<'source, 'cancel> Scanner<'source, 'cancel> {
                 TokenKind::Identifier
             }
             Some(c) if c.is_ascii_digit() => {
-                return Err(failure(ErrorCode::InvalidNumber, start, start + 1));
+                self.number()?;
+                TokenKind::Number
             }
             Some('$') => return Err(failure(ErrorCode::InvalidParameter, start, start + 1)),
             Some('"' | '\'') => return Err(failure(ErrorCode::InvalidString, start, start + 1)),
@@ -270,6 +271,39 @@ impl<'source, 'cancel> Scanner<'source, 'cancel> {
             kind,
             span: Span::at(start, self.position),
         })
+    }
+    fn number(&mut self) -> Result<(), LanguageError> {
+        let start = self.position;
+        while let Some(c) = self.peek() {
+            self.tick()?;
+            let exponent_sign = matches!(c, '+' | '-')
+                && self
+                    .source
+                    .get(start..self.position)
+                    .is_some_and(|s| s.ends_with(['e', 'E']));
+            if c.is_ascii_alphanumeric() || c == '_' || c == '.' || exponent_sign {
+                self.advance();
+            } else {
+                break;
+            }
+            if self.position - start > 128 {
+                return Err(failure(ErrorCode::Limit, start, self.position));
+            }
+        }
+        let raw = self
+            .source
+            .get(start..self.position)
+            .ok_or_else(|| failure(ErrorCode::InvalidNumber, start, self.position))?;
+        if let Err(error) = crate::parse_numeric(raw) {
+            let negative = format!("-{raw}");
+            if !matches!(
+                crate::parse_numeric(&negative),
+                Ok(crate::NumericLiteral::Integer(i64::MIN) | crate::NumericLiteral::Decimal(_))
+            ) {
+                return Err(failure(error.category(), start, self.position));
+            }
+        }
+        Ok(())
     }
 }
 pub fn lex<'source>(
