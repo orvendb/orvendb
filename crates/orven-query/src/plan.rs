@@ -1,0 +1,99 @@
+use crate::{
+    BoundScript, ErrorCode, ExecutionError, ParsedOperation, PinnedCatalog,
+    execution_error::failure,
+};
+use orven_branch::BranchIdentity;
+use orven_catalog::RootKey;
+use orven_core::{CollectionId, Revision, cancellation::CancellationToken, page::PageReader};
+use orven_index::{IndexBounds, IndexDefinition};
+use orven_storage::tree::TreeRoot;
+#[derive(Clone)]
+pub enum LogicalScan {
+    Collection {
+        collection: CollectionId,
+        root: RootKey,
+    },
+    Index {
+        definition: IndexDefinition,
+        bounds: IndexBounds,
+    },
+}
+pub enum LogicalOperator {
+    Scan(LogicalScan),
+}
+pub struct QueryPlan {
+    pub(crate) operators: Vec<LogicalOperator>,
+    pub(crate) session: crate::limits::Budget,
+    pub(crate) statement: usize,
+    pub(crate) branch: BranchIdentity,
+    pub(crate) root: TreeRoot,
+    pub(crate) collection: CollectionId,
+    pub(crate) schema_revision: Option<Revision>,
+}
+impl QueryPlan {
+    pub fn operators(&self) -> &[LogicalOperator] {
+        &self.operators
+    }
+    pub fn statement(&self) -> usize {
+        self.statement
+    }
+    pub fn branch(&self) -> &BranchIdentity {
+        &self.branch
+    }
+    pub fn collection(&self) -> &CollectionId {
+        &self.collection
+    }
+    pub fn root(&self) -> &TreeRoot {
+        &self.root
+    }
+    pub fn schema_revision(&self) -> Option<Revision> {
+        self.schema_revision
+    }
+    pub fn scan(&self) -> Result<&LogicalScan, ExecutionError> {
+        match self.operators.first() {
+            Some(LogicalOperator::Scan(scan)) => Ok(scan),
+            _ => Err(failure(ErrorCode::InvalidArgument)),
+        }
+    }
+    pub fn belongs_to(&self, bound: &BoundScript<'_, '_>) -> bool {
+        self.session.same_session(&bound.script.arena().budget)
+    }
+}
+impl BoundScript<'_, '_> {
+    pub fn logical_plan<R: PageReader + ?Sized>(
+        &self,
+        catalog: &PinnedCatalog<'_, '_, R>,
+        cancel: &CancellationToken,
+    ) -> Result<QueryPlan, ExecutionError> {
+        catalog.check(self, catalog.statement())?;
+        crate::lexer::check_cancel(cancel, 0)?;
+        if !matches!(
+            self.script
+                .statements()
+                .get(catalog.statement() - 1)
+                .map(|s| s.parsed()),
+            Some(ParsedOperation::DocumentRead(_) | ParsedOperation::DocumentExplain(_))
+        ) {
+            return Err(failure(ErrorCode::InvalidArgument));
+        }
+        let collection = catalog
+            .collection()
+            .ok_or(orven_catalog::CatalogError::Missing)?;
+        self.script
+            .arena()
+            .budget
+            .charge(2048, crate::Span::at(0, 0))?;
+        Ok(QueryPlan {
+            operators: vec![LogicalOperator::Scan(LogicalScan::Collection {
+                collection: collection.id().clone(),
+                root: collection.data_root_key()?,
+            })],
+            session: self.script.arena().budget.clone(),
+            statement: catalog.statement(),
+            branch: catalog.selection().branch().clone(),
+            root: catalog.root().clone(),
+            collection: collection.id().clone(),
+            schema_revision: catalog.schema().map(|s| s.identity().revision()),
+        })
+    }
+}
