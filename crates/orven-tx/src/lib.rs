@@ -1,3 +1,5 @@
+mod lifecycle_processing;
+pub use lifecycle_processing::{LifecycleProcessingLimits, LifecycleProcessingReport};
 mod lifecycle_lease;
 pub use lifecycle_lease::LifecycleLease;
 mod lifecycle_work;
