@@ -204,21 +204,7 @@ impl BoundScript<'_, '_> {
                     {
                         return Err(failure(ErrorCode::PreconditionFailed));
                     }
-                    let mut fields = definition.fields().clone();
-                    for (name, previous) in current.definition().fields() {
-                        if previous.computed.is_some() || previous.reference_target.is_some() {
-                            let Some(rule) = fields.get_mut(name) else {
-                                return Err(failure(ErrorCode::ExecutionUnsupported));
-                            };
-                            rule.computed = previous.computed.clone();
-                            rule.reference_target = previous.reference_target.clone();
-                        }
-                    }
-                    definition = SchemaDefinition::new(
-                        definition.version().get(),
-                        fields,
-                        definition.allows_unknown(),
-                    )?;
+                    definition = preserve_schema_rules(definition, current.definition())?;
                     let (tx, schema) =
                         tx.update_schema(collection.id(), current.identity(), definition, cancel)?;
                     Ok((tx, StagedCatalogChange::SchemaAltered(schema)))
@@ -364,4 +350,25 @@ impl BoundScript<'_, '_> {
         )?;
         Ok((edit.prepare(allocator, cancel)?, branch))
     }
+}
+
+pub(crate) fn preserve_schema_rules(
+    definition: SchemaDefinition,
+    current: &SchemaDefinition,
+) -> Result<SchemaDefinition, ExecutionError> {
+    let mut fields = definition.fields().clone();
+    for (name, previous) in current.fields() {
+        if previous.computed.is_some() || previous.reference_target.is_some() {
+            let Some(rule) = fields.get_mut(name) else {
+                return Err(failure(ErrorCode::ExecutionUnsupported));
+            };
+            rule.computed = previous.computed.clone();
+            rule.reference_target = previous.reference_target.clone();
+        }
+    }
+    Ok(SchemaDefinition::new(
+        definition.version().get(),
+        fields,
+        definition.allows_unknown(),
+    )?)
 }

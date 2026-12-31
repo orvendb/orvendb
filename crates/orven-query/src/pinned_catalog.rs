@@ -380,13 +380,17 @@ impl BoundScript<'_, '_> {
                 changes.insert(key, (Some(collection), None));
             }
             if let Some(declaration) = statement.body().schema() {
-                let definition = self.schema_definition(declaration, cancel)?;
+                let mut definition = self.schema_definition(declaration, cancel)?;
                 if statement.operation() == crate::Operation::SchemaDefine {
                     if pin.schema.is_some() || definition.version().get() != 1 {
                         return Err(CatalogError::Duplicate.into());
                     }
                 } else {
                     let previous = pin.schema().ok_or(CatalogError::Missing)?;
+                    definition = crate::catalog_dispatch::preserve_schema_rules(
+                        definition,
+                        previous.definition(),
+                    )?;
                     if declaration
                         .if_version
                         .map(|id| self.natural(id, true))
