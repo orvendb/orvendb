@@ -264,7 +264,11 @@ impl<'source, 'cancel> Scanner<'source, 'cancel> {
                 TokenKind::Number
             }
             Some('$') => return Err(failure(ErrorCode::InvalidParameter, start, start + 1)),
-            Some('"' | '\'') => return Err(failure(ErrorCode::InvalidString, start, start + 1)),
+            Some('"') => {
+                self.string()?;
+                TokenKind::String
+            }
+            Some('\'') => return Err(failure(ErrorCode::InvalidString, start, start + 1)),
             _ => TokenKind::Symbol(self.symbol()?),
         };
         Ok(Token {
@@ -304,6 +308,34 @@ impl<'source, 'cancel> Scanner<'source, 'cancel> {
             }
         }
         Ok(())
+    }
+    fn string(&mut self) -> Result<(), LanguageError> {
+        let start = self.position;
+        self.advance();
+        loop {
+            self.tick()?;
+            match self.advance() {
+                Some('"') => {
+                    let raw = self
+                        .source
+                        .get(start..self.position)
+                        .ok_or_else(|| failure(ErrorCode::InvalidString, start, self.position))?;
+                    crate::decode_string(raw)
+                        .map_err(|e| failure(e.category(), start, self.position))?;
+                    return Ok(());
+                }
+                Some('\\') => {
+                    if self.advance().is_none() {
+                        return Err(failure(ErrorCode::UnterminatedString, start, self.position));
+                    }
+                }
+                Some(c) if c.is_control() => {
+                    return Err(failure(ErrorCode::InvalidString, start, self.position));
+                }
+                Some(_) => (),
+                None => return Err(failure(ErrorCode::UnterminatedString, start, self.position)),
+            }
+        }
     }
 }
 pub fn lex<'source>(

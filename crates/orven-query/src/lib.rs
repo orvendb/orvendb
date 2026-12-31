@@ -1,7 +1,12 @@
+mod cursor;
 mod diagnostic;
 mod grammar;
 mod lexer;
+mod literal;
 mod number;
+mod string;
+pub use literal::parse_literal;
+pub use string::decode_string;
 mod resource;
 pub use number::{NumericLiteral, parse_numeric};
 mod token;
