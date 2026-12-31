@@ -1,7 +1,9 @@
 mod aggregate;
 mod arguments;
 mod operations;
+mod schema_syntax;
 pub use operations::{CollectionCreate, ParsedOperation};
+pub use schema_syntax::{SchemaAttribute, SchemaDeclaration};
 mod cursor;
 mod diagnostic;
 mod expression;

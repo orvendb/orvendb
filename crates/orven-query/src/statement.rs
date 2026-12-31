@@ -15,8 +15,15 @@ pub enum BodyKind {
     Branch,
 }
 pub enum StatementBody {
-    Expression { kind: BodyKind, root: ExprId },
-    SchemaSyntax { tokens: Range<usize>, span: Span },
+    Expression {
+        kind: BodyKind,
+        root: ExprId,
+    },
+    SchemaSyntax {
+        tokens: Range<usize>,
+        span: Span,
+        declaration: crate::SchemaDeclaration,
+    },
 }
 impl StatementBody {
     pub fn expression(&self) -> Option<ExprId> {
@@ -63,12 +70,6 @@ pub struct Script<'source> {
     tokens: Vec<Token>,
     arena: ExprArena,
     statements: Vec<Statement>,
-}
-struct SchemaFrame {
-    close: Symbol,
-    fields: usize,
-    entries: usize,
-    next_entry: bool,
 }
 impl Script<'_> {
     pub fn source(&self) -> &str {
@@ -214,7 +215,7 @@ impl ExpressionParser<'_, '_> {
             None
         };
         let body = if matches!(operation, Operation::SchemaDefine | Operation::SchemaAlter) {
-            self.schema_syntax()?
+            self.schema_declaration(operation)?
         } else {
             let root = self.expression(0, 1)?;
             let node = self
@@ -269,99 +270,5 @@ impl ExpressionParser<'_, '_> {
             parsed,
             span: Span::at(target_token.span().start(), end),
         })
-    }
-    fn schema_syntax(&mut self) -> Result<StatementBody, LanguageError> {
-        let start = self.cursor.position;
-        let opening = self.cursor.expect(Symbol::LeftBrace)?;
-        self.cursor.lexed.budget.node(1, opening.span())?;
-        let mut stack = Vec::new();
-        self.cursor.lexed.budget.reserve(
-            &mut stack,
-            1,
-            self.cursor.lexed.limits().maximum_depth,
-            opening.span(),
-        )?;
-        stack.push(SchemaFrame {
-            close: Symbol::RightBrace,
-            fields: 0,
-            entries: 0,
-            next_entry: true,
-        });
-        while let Some(expected) = stack.last().map(|frame| frame.close) {
-            let token = self.cursor.bump()?;
-            if let Some(frame) = stack.last_mut() {
-                if frame.close == Symbol::RightBrace
-                    && token.kind() == TokenKind::Symbol(Symbol::Colon)
-                {
-                    frame.fields += 1;
-                    if frame.fields > self.cursor.lexed.limits().maximum_fields {
-                        return Err(LanguageError::new(ErrorCode::Limit, token.span()));
-                    }
-                }
-                if frame.close == Symbol::RightBracket {
-                    if token.kind() == TokenKind::Symbol(Symbol::Comma) {
-                        frame.next_entry = true;
-                    } else if token.kind() != TokenKind::Symbol(Symbol::RightBracket)
-                        && frame.next_entry
-                    {
-                        frame.entries += 1;
-                        frame.next_entry = false;
-                        if frame.entries > self.cursor.lexed.limits().maximum_array_entries {
-                            return Err(LanguageError::new(ErrorCode::Limit, token.span()));
-                        }
-                    }
-                }
-            }
-            match token.kind() {
-                TokenKind::End => {
-                    return Err(LanguageError::new(ErrorCode::UnexpectedToken, token.span()));
-                }
-                TokenKind::Symbol(Symbol::LeftBrace | Symbol::LeftBracket | Symbol::LeftParen) => {
-                    if stack.len() >= self.cursor.lexed.limits().maximum_depth {
-                        return Err(LanguageError::new(ErrorCode::Limit, token.span()));
-                    }
-                    let close = match token.kind() {
-                        TokenKind::Symbol(Symbol::LeftBrace) => Symbol::RightBrace,
-                        TokenKind::Symbol(Symbol::LeftBracket) => Symbol::RightBracket,
-                        _ => Symbol::RightParen,
-                    };
-                    self.cursor.lexed.budget.reserve(
-                        &mut stack,
-                        1,
-                        self.cursor.lexed.limits().maximum_depth,
-                        opening.span(),
-                    )?;
-                    self.cursor
-                        .lexed
-                        .budget
-                        .depth(stack.len() + 1, token.span())?;
-                    stack.push(SchemaFrame {
-                        close,
-                        fields: 0,
-                        entries: 0,
-                        next_entry: true,
-                    });
-                }
-                TokenKind::Symbol(
-                    Symbol::RightBrace | Symbol::RightBracket | Symbol::RightParen,
-                ) => {
-                    if token.kind() != TokenKind::Symbol(expected) {
-                        return Err(LanguageError::new(ErrorCode::UnexpectedToken, token.span()));
-                    }
-                    stack.pop();
-                    if stack.is_empty() {
-                        return Ok(StatementBody::SchemaSyntax {
-                            tokens: start..self.cursor.position,
-                            span: Span::at(opening.span().start(), token.span().end()),
-                        });
-                    }
-                }
-                _ => (),
-            }
-        }
-        Err(LanguageError::new(
-            ErrorCode::UnexpectedToken,
-            opening.span(),
-        ))
     }
 }

@@ -2,6 +2,56 @@ use crate::{ErrorCode, ExprArena, ExprId, ExprKind, LanguageError, ObjectField, 
 use orven_core::value::DocumentValue;
 
 impl ExprArena {
+    pub(crate) fn boolean(&self, id: ExprId) -> Result<bool, LanguageError> {
+        match self.syntax(id)?.kind() {
+            ExprKind::Literal(DocumentValue::Boolean(value)) => Ok(*value),
+            _ => Err(self.invalid(id)),
+        }
+    }
+    pub(crate) fn natural(&self, id: ExprId, positive: bool) -> Result<Option<u64>, LanguageError> {
+        let value = match self.syntax(id)?.kind() {
+            ExprKind::Binding(_) => return Ok(None),
+            ExprKind::Literal(DocumentValue::Integer(n)) => u64::try_from(*n).ok(),
+            ExprKind::Literal(DocumentValue::Unsigned(n)) => Some(*n),
+            _ => None,
+        }
+        .filter(|n| !positive || *n > 0)
+        .ok_or_else(|| self.invalid(id))?;
+        Ok(Some(value))
+    }
+    pub(crate) fn revision(&self, id: ExprId) -> Result<(), LanguageError> {
+        if !self.binding(id)? {
+            self.string_value(id)?
+                .parse::<orven_core::Revision>()
+                .map_err(|_| self.invalid(id))?;
+        }
+        Ok(())
+    }
+    pub(crate) fn data_expression(
+        &self,
+        id: ExprId,
+        bindings: bool,
+        cancel: &orven_core::cancellation::CancellationToken,
+    ) -> Result<(), LanguageError> {
+        crate::lexer::check_cancel(cancel, self.syntax(id)?.span().start())?;
+        match self.syntax(id)?.kind() {
+            ExprKind::Literal(_) => Ok(()),
+            ExprKind::Binding(_) if bindings => Ok(()),
+            ExprKind::Array(values) => {
+                for value in values {
+                    self.data_expression(*value, bindings, cancel)?;
+                }
+                Ok(())
+            }
+            ExprKind::Object(fields) => {
+                for field in fields {
+                    self.data_expression(field.value(), bindings, cancel)?;
+                }
+                Ok(())
+            }
+            _ => Err(self.invalid(id)),
+        }
+    }
     pub(crate) fn syntax(&self, id: ExprId) -> Result<&crate::ExprNode, LanguageError> {
         self.node(id)
             .ok_or_else(|| LanguageError::new(ErrorCode::InvalidArgument, Span::at(0, 0)))

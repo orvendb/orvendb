@@ -41,6 +41,7 @@ pub enum ErrorCode {
     InvalidTarget,
     InvalidClause,
     InvalidArgument,
+    InvalidSchemaType,
     Limit,
     Cancelled,
     Allocation,
@@ -65,6 +66,7 @@ impl ErrorCode {
             Self::InvalidTarget => "orvenql.target",
             Self::InvalidClause => "orvenql.clause",
             Self::InvalidArgument => "orvenql.argument",
+            Self::InvalidSchemaType => "orvenql.schema_type",
             Self::Limit => "orvenql.resource_limit",
             Self::Cancelled => "orvenql.cancelled",
             Self::Allocation => "orvenql.allocation",
@@ -205,6 +207,9 @@ impl ErrorCode {
             Self::InvalidTarget => "Resource path does not match the operation's target level.",
             Self::InvalidClause => "Invalid alias or transaction clause.",
             Self::InvalidArgument => "Missing, unknown, or invalid operation argument.",
+            Self::InvalidSchemaType => {
+                "Invalid schema type; choose an explicit native type such as integer, unsigned, float, or decimal."
+            }
             Self::Limit => "Language resource limit exceeded.",
             Self::Cancelled => "Language processing was cancelled.",
             Self::Allocation => "Language processing could not reserve memory.",
