@@ -1,3 +1,5 @@
+mod lifecycle_work;
+pub use lifecycle_work::LifecycleWorkId;
 mod lifecycle_deadlines;
 pub use lifecycle_deadlines::{DeadlineCursor, DeadlineEntry, DeadlineKind, DeadlinePage};
 mod lifecycle_events;

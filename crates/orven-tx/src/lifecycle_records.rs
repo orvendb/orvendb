@@ -139,6 +139,7 @@ impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
             record,
             cancel,
         )?;
+        self.schedule_lifecycle(collection, id, previous.as_ref(), record, cancel)?;
         self.persist_lifecycle_clock(cancel)?;
         self.append_lifecycle_event(collection, id, previous.as_ref(), record, cancel)?;
         self.stage_internal(

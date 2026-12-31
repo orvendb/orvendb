@@ -1,3 +1,5 @@
+mod work;
+pub use work::{LifecycleWork, WorkKind, WorkState};
 mod event;
 pub use event::{LifecycleCause, LifecycleEvent};
 mod evaluation;
