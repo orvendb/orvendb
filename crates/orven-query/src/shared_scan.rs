@@ -32,6 +32,10 @@ impl QueryBaseline {
                 != <[u8; 32]>::from(Sha256::digest(bound.parameters().canonical_data(cancel)?))
         {
             Some("semantic_context_changed")
+        } else if self.lifecycle_context != catalog.lifecycle_cache_key(cancel)?
+            || bound.time_dependent_query(catalog.statement(), cancel)?
+        {
+            Some("lifecycle_time_or_policy_changed")
         } else if !self.schema_compatibility(catalog, cancel)?.compatible {
             Some("schema_changed")
         } else {

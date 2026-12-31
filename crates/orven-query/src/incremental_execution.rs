@@ -23,6 +23,7 @@ pub(crate) struct DeltaSeed {
     pub(crate) numeric_type: Option<crate::ValueType>,
 }
 pub struct QueryBaseline {
+    pub(crate) lifecycle_context: crate::LifecycleCacheKey,
     pub(crate) data_root: Option<orven_storage::tree::TreeRoot>,
     pub(crate) registry: RootRegistry,
     pub(crate) pin: Arc<RootPin>,
@@ -130,6 +131,7 @@ impl BoundScript<'_, '_> {
             });
         }
         Ok(QueryBaseline {
+            lifecycle_context: catalog.lifecycle_cache_key(cancel)?,
             data_root: orven_catalog::CatalogRoots::lookup(
                 catalog.reader(),
                 catalog.root(),

@@ -1,3 +1,5 @@
+mod lifecycle_cache;
+pub use lifecycle_cache::LifecycleCacheKey;
 mod comparison_diagnostics;
 mod lifecycle_context;
 pub use comparison_diagnostics::{
