@@ -55,6 +55,11 @@ pub struct StatementResult {
     pub operation: Operation,
     pub status: StatementStatus,
     pub row: Option<QueryRow>,
+    pub rows: Vec<QueryRow>,
+    pub next_cursor: Option<crate::QueryCursor>,
+    pub aggregate: Option<orven_core::value::DocumentValue>,
+    pub statistics: Option<crate::QueryStatistics>,
+    pub explanation: Option<serde_json::Value>,
     pub document: Option<StagedDocumentChange>,
     pub catalog: Option<StagedCatalogChange>,
     pub receipt: Option<ScriptCommitReceipt>,
@@ -92,6 +97,22 @@ impl BoundScript<'_, '_> {
         names: &NameResolution<'_, '_>,
         directory: &DirectoryCatalog<'_, '_, D>,
         runtime: &mut ScriptRuntime<'reader, 'source, '_, '_, R, I>,
+        cancel: &CancellationToken,
+    ) -> Result<ScriptOutcome, ExecutionError> {
+        self.execute_script_authorized(names, directory, runtime, &mut |_| false, cancel)
+    }
+    pub fn execute_script_authorized<
+        'reader,
+        'source,
+        R: PageReader + ?Sized,
+        D: PageReader + ?Sized,
+        I: JournalIo,
+    >(
+        &self,
+        names: &NameResolution<'_, '_>,
+        directory: &DirectoryCatalog<'_, '_, D>,
+        runtime: &mut ScriptRuntime<'reader, 'source, '_, '_, R, I>,
+        authorize_analyze: &mut dyn FnMut(&crate::AuthorizationRequirement) -> bool,
         cancel: &CancellationToken,
     ) -> Result<ScriptOutcome, ExecutionError> {
         let ScriptRuntime {
@@ -156,6 +177,11 @@ impl BoundScript<'_, '_> {
                     operation: statement.operation(),
                     status: StatementStatus::Read,
                     row: None,
+                    rows: Vec::new(),
+                    next_cursor: None,
+                    aggregate: None,
+                    statistics: None,
+                    explanation: None,
                     document: None,
                     catalog: None,
                     receipt: None,
@@ -218,12 +244,76 @@ impl BoundScript<'_, '_> {
                         }
                         result.mark(StatementStatus::RolledBack);
                     }
-                    P::DocumentRead(_) => {
-                        result.row = match lease.as_mut() {
-                            Some(lease) => lease.read_exact(self, &pinned, cancel)?,
-                            None => self.read_exact(&pinned, cancel)?,
-                        };
-                        result.affected = Some(usize::from(result.row.is_some()));
+                    P::DocumentExplain(read) => {
+                        result.explanation = Some(if read.analyze {
+                            let permit =
+                                self.authorize_explain(&pinned, authorize_analyze, cancel)?;
+                            self.explain_analyze(
+                                &pinned,
+                                &permit,
+                                crate::QueryExecutionLimits::default(),
+                                cancel,
+                            )?
+                        } else {
+                            self.explain_plan(&pinned, cancel)?
+                        });
+                    }
+                    P::DocumentRead(read) => {
+                        let pagination = self.pagination(number)?;
+                        if self.point_id(read.filter).is_ok()
+                            && pagination.offset == 0
+                            && read.cursor.is_none()
+                            && read.aggregates.is_empty()
+                        {
+                            result.row = match lease.as_mut() {
+                                Some(lease) => lease.read_exact(self, &pinned, cancel)?,
+                                None => self.read_exact(&pinned, cancel)?,
+                            };
+                        } else {
+                            let output = match lease.as_mut() {
+                                Some(lease) => lease.execute_query(
+                                    self,
+                                    &pinned,
+                                    crate::QueryExecutionLimits::default(),
+                                    cancel,
+                                )?,
+                                None => self.execute_query(
+                                    &pinned,
+                                    crate::QueryExecutionLimits::default(),
+                                    cancel,
+                                )?,
+                            };
+                            result.statistics = Some(output.statistics);
+                            result.rows = output.rows;
+                            result.next_cursor = output.next;
+                            result.aggregate = output.aggregate;
+                        }
+                        result.affected = Some(
+                            result.rows.len()
+                                + usize::from(result.row.is_some())
+                                + usize::from(result.aggregate.is_some()),
+                        );
+                        if let Some(value) = &result.aggregate {
+                            self.script.arena().budget.charge(
+                                orven_document::measure_value(
+                                    value,
+                                    orven_document::ValueLimits::default(),
+                                )?
+                                .estimated_memory_bytes,
+                                statement.span(),
+                            )?;
+                        }
+                        for row in &result.rows {
+                            self.script.arena().budget.charge(
+                                orven_document::measure_value(
+                                    &row.body,
+                                    orven_document::ValueLimits::default(),
+                                )?
+                                .estimated_memory_bytes
+                                .saturating_add(1024),
+                                statement.span(),
+                            )?;
+                        }
                         if let Some(row) = &result.row {
                             self.script.arena().budget.charge(
                                 orven_document::measure_value(
@@ -352,6 +442,11 @@ impl BoundScript<'_, '_> {
                         operation: statement.operation(),
                         status,
                         row: None,
+                        rows: Vec::new(),
+                        next_cursor: None,
+                        aggregate: None,
+                        statistics: None,
+                        explanation: None,
                         document: None,
                         catalog: None,
                         receipt: None,

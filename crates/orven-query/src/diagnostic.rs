@@ -60,6 +60,7 @@ pub enum ErrorCode {
     PreconditionFailed,
     Limit,
     Cancelled,
+    QueryTimeout,
     Allocation,
 }
 impl ErrorCode {
@@ -101,6 +102,7 @@ impl ErrorCode {
             Self::PreconditionFailed => "orvenql.precondition_failed",
             Self::Limit => "orvenql.resource_limit",
             Self::Cancelled => "orvenql.cancelled",
+            Self::QueryTimeout => "orvenql.query_timeout",
             Self::Allocation => "orvenql.allocation",
         }
     }
@@ -163,7 +165,7 @@ impl LanguageError {
     }
     pub const fn kind(&self) -> ErrorKind {
         match self.code {
-            ErrorCode::Cancelled => ErrorKind::Cancelled,
+            ErrorCode::Cancelled | ErrorCode::QueryTimeout => ErrorKind::Cancelled,
             ErrorCode::Limit | ErrorCode::Allocation => ErrorKind::ResourceExhausted,
             ErrorCode::UnsupportedFunction | ErrorCode::ExecutionUnsupported => {
                 ErrorKind::Unsupported
@@ -277,6 +279,7 @@ impl ErrorCode {
                 "Transaction targets must use the same namespace, database, and branch."
             }
             Self::Cancelled => "Language processing was cancelled.",
+            Self::QueryTimeout => "Query deadline exceeded.",
             Self::Allocation => "Language processing could not reserve memory.",
         }
     }

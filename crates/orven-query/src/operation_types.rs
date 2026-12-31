@@ -8,6 +8,8 @@ use orven_document::ValueType;
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ResultType {
     Rows,
+    Aggregate,
+    GroupedAggregate,
     Mutation,
     Catalog,
     Branch,
@@ -330,6 +332,65 @@ impl BoundScript<'_, '_> {
                         }
                         pending |= kind.is_none();
                     }
+                }
+                for key in &read.group_by {
+                    let kind =
+                        self.typed_expression(key.expression, catalog, &mut pending, cancel)?;
+                    if kind.is_some_and(|k| matches!(k, ValueType::Array | ValueType::Object)) {
+                        return Err(self.bad(key.expression).into());
+                    }
+                }
+                if !read.aggregates.is_empty() {
+                    if !matches!(statement.parsed(), P::DocumentExplain(_)) {
+                        result.result = ResultType::Aggregate;
+                    }
+                    result.fields.clear();
+                    result.open_fields = false;
+                    for spec in &read.aggregates {
+                        let input = spec
+                            .field
+                            .map(|field| {
+                                self.typed_expression(field, catalog, &mut pending, cancel)
+                            })
+                            .transpose()?
+                            .flatten();
+                        let output = spec.kind.output_type(input)?;
+                        result.fields.push(OutputField {
+                            name: self
+                                .script
+                                .arena()
+                                .budget
+                                .copy(&spec.alias, statement.span())?,
+                            value: InferredType {
+                                kind: output,
+                                nullable: spec.kind != crate::AggregateKind::Count,
+                                may_be_missing: false,
+                            },
+                        });
+                    }
+                }
+                if !read.group_by.is_empty() {
+                    if !matches!(statement.parsed(), P::DocumentExplain(_)) {
+                        result.result = ResultType::GroupedAggregate;
+                    }
+                    result.fields = vec![
+                        OutputField {
+                            name: "key".into(),
+                            value: InferredType {
+                                kind: Some(ValueType::Object),
+                                nullable: false,
+                                may_be_missing: false,
+                            },
+                        },
+                        OutputField {
+                            name: "values".into(),
+                            value: InferredType {
+                                kind: Some(ValueType::Object),
+                                nullable: false,
+                                may_be_missing: false,
+                            },
+                        },
+                    ];
                 }
             }
             P::DocumentCreate(request) => {

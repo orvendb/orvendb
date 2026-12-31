@@ -277,7 +277,10 @@ impl<'a, C: EvaluationContext + ?Sized> Evaluator<'a, '_, C> {
         }
     }
 }
-fn numeric_error(error: orven_core::arithmetic::ArithmeticError, span: Span) -> LanguageError {
+pub(crate) fn numeric_error(
+    error: orven_core::arithmetic::ArithmeticError,
+    span: Span,
+) -> LanguageError {
     use orven_core::arithmetic::ArithmeticError as E;
     LanguageError::new(
         match error {

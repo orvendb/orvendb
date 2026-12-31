@@ -2,8 +2,9 @@ use crate::{BoundScript, ErrorCode, ExecutionError, ParsedOperation, execution_e
 use orven_branch::{BranchIdentity, RootPin, RootPinKind, RootRegistry};
 use orven_core::{cancellation::CancellationToken, identifier::SnapshotId, value::DocumentValue};
 
+#[derive(Clone)]
 pub struct PinnedSelection {
-    pin: RootPin,
+    pin: std::sync::Arc<RootPin>,
     branch: BranchIdentity,
     historical: bool,
 }
@@ -24,13 +25,23 @@ impl PinnedSelection {
             Ok(())
         }
     }
+    pub(crate) fn shared_pin(&self) -> std::sync::Arc<RootPin> {
+        self.pin.clone()
+    }
+    pub(crate) fn retained(pin: std::sync::Arc<RootPin>, branch: BranchIdentity) -> Self {
+        Self {
+            pin,
+            branch,
+            historical: true,
+        }
+    }
     pub fn live(
         registry: &RootRegistry,
         branch: &BranchIdentity,
         cancel: &CancellationToken,
     ) -> Result<Self, ExecutionError> {
         Ok(Self {
-            pin: registry.pin_reader(branch, cancel)?,
+            pin: std::sync::Arc::new(registry.pin_reader(branch, cancel)?),
             branch: branch.clone(),
             historical: false,
         })
@@ -62,7 +73,7 @@ impl PinnedSelection {
             return Err(failure(ErrorCode::SnapshotMismatch));
         }
         Ok(Self {
-            pin,
+            pin: std::sync::Arc::new(pin),
             branch: branch.clone(),
             historical: true,
         })

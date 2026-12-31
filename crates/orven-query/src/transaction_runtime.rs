@@ -146,6 +146,19 @@ impl<'reader, 'source, R: PageReader + ?Sized> TransactionLease<'reader, 'source
         self.check(bound, catalog, cancel)?;
         bound.read_exact_owned(catalog, Some(&mut self.transaction), cancel)
     }
+    pub fn execute_query(
+        &mut self,
+        bound: &BoundScript<'_, '_>,
+        catalog: &PinnedCatalog<'_, '_, R>,
+        limits: crate::QueryExecutionLimits,
+        cancel: &CancellationToken,
+    ) -> Result<crate::QueryOutput, ExecutionError> {
+        self.check(bound, catalog, cancel)?;
+        let output =
+            bound.execute_query_in(catalog, Some(&mut self.transaction), limits, cancel)?;
+        self.check(bound, catalog, cancel)?;
+        Ok(output)
+    }
     pub fn finish<I: JournalIo>(
         self,
         bound: &BoundScript<'_, '_>,

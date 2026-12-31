@@ -54,23 +54,48 @@ pub fn failure(
 ) -> Value {
     json!(error.envelope(source, cancel))
 }
+fn row_json(row: orven_query::QueryRow) -> Result<Value, LocalError> {
+    let body = DocumentBody::new(row.body, ValueLimits::default())?;
+    let mut bytes = Vec::new();
+    write_json_document(
+        &mut bytes,
+        Some(row.identity.record()),
+        &body,
+        ValueLimits::default(),
+        8_388_608,
+    )?;
+    Ok(
+        json!({"identity":{"store":row.identity.store().as_str(),"namespace":row.identity.database().namespace.as_str(),"database":row.identity.database().database.as_str(),"collection":row.identity.collection().as_str(),"record":row.identity.record().as_str()},"revision":row.revision.to_string(),"schema_version":row.schema.map(|s|s.version().get()),"document":({let mut decoder=serde_json::Deserializer::from_slice(&bytes);decoder.disable_recursion_limit();let value=Value::deserialize(&mut decoder).map_err(|_|LocalError::input("result encoding failed"))?;decoder.end().map_err(|_|LocalError::input("result encoding failed"))?;value})}),
+    )
+}
+fn aggregate_json(value: orven_core::value::DocumentValue) -> Result<Value, LocalError> {
+    let body = DocumentBody::new(
+        V::Object(BTreeMap::from([("value".into(), value)])),
+        ValueLimits::default(),
+    )?;
+    let mut bytes = Vec::new();
+    write_json_document(&mut bytes, None, &body, ValueLimits::default(), 8_388_608)?;
+    let mut decoder = serde_json::Deserializer::from_slice(&bytes);
+    decoder.disable_recursion_limit();
+    let mut value = Value::deserialize(&mut decoder)
+        .map_err(|_| LocalError::input("aggregate output encoding failed"))?;
+    value
+        .as_object_mut()
+        .and_then(|v| v.get_mut("body"))
+        .and_then(Value::as_object_mut)
+        .and_then(|v| v.get_mut("value"))
+        .and_then(Value::as_object_mut)
+        .and_then(|v| v.remove("value"))
+        .ok_or_else(|| LocalError::input("aggregate output encoding failed"))
+}
 pub fn result_json(result: StatementResult) -> Result<Value, LocalError> {
-    let row = if let Some(row) = result.row {
-        let body = DocumentBody::new(row.body, ValueLimits::default())?;
-        let mut bytes = Vec::new();
-        write_json_document(
-            &mut bytes,
-            Some(row.identity.record()),
-            &body,
-            ValueLimits::default(),
-            8_388_608,
-        )?;
-        Some(
-            json!({"identity":{"store":row.identity.store().as_str(),"namespace":row.identity.database().namespace.as_str(),"database":row.identity.database().database.as_str(),"collection":row.identity.collection().as_str(),"record":row.identity.record().as_str()},"revision":row.revision.to_string(),"schema_version":row.schema.map(|s|s.version().get()),"document":({let mut decoder=serde_json::Deserializer::from_slice(&bytes);decoder.disable_recursion_limit();let value=Value::deserialize(&mut decoder).map_err(|_|LocalError::input("result encoding failed"))?;decoder.end().map_err(|_|LocalError::input("result encoding failed"))?;value})}),
-        )
-    } else {
-        None
-    };
+    let row = result.row.map(row_json).transpose()?;
+    let rows = result
+        .rows
+        .into_iter()
+        .map(row_json)
+        .collect::<Result<Vec<_>, _>>()?;
+    let aggregate = result.aggregate.map(aggregate_json).transpose()?;
     let catalog = match result.catalog {
         Some(C::CollectionCreated(c) | C::CollectionRetired(c)) => {
             Some(super::catalog::collection_json(&c))
@@ -87,12 +112,12 @@ pub fn result_json(result: StatementResult) -> Result<Value, LocalError> {
         None => None,
     };
     Ok(
-        json!({"statement":result.statement,"operation":result.operation.spelling(),"status":result.status,"row":row,"documents":result.documents,"affected":result.affected,"transaction":result.transaction,"branch":result.branch.map(|b|b.id().as_str().to_owned()),"catalog":catalog,"receipt":result.receipt}),
+        json!({"statement":result.statement,"operation":result.operation.spelling(),"status":result.status,"row":row,"rows":rows,"aggregate":aggregate,"has_more":result.next_cursor.is_some(),"explain":result.explanation,"statistics":result.statistics,"documents":result.documents,"affected":result.affected,"transaction":result.transaction,"branch":result.branch.map(|b|b.id().as_str().to_owned()),"catalog":catalog,"receipt":result.receipt}),
     )
 }
 pub fn run(path: &Path, args: &QueryArgs) -> Result<Value, LocalError> {
     match run_inner(path, args) {
-        Ok(value) => Ok(value),
+        Ok(value) => bounded_response(value),
         Err(error) => Ok(
             json!({"success":false,"results":[],"error":{"code":"orvenql.local","kind":error.kind().code(),"message":"Local query input, context or storage could not be opened.","automatic_retry":false,"durability":"unreported; reconcile any prior execution outcomes before retrying"}}),
         ),
@@ -183,8 +208,23 @@ fn run_inner(path: &Path, args: &QueryArgs) -> Result<Value, LocalError> {
                     allocator,
                     clock: &WallClock,
                 };
-                let outcome = match bound.execute_script(&names, &directory, &mut runtime, &cancel)
-                {
+                let outcome = match bound.execute_script_authorized(
+                    &names,
+                    &directory,
+                    &mut runtime,
+                    &mut |requirement| {
+                        requirement.resource.store == *allocator.store_id()
+                            && requirement.resource.database == *database.scope()
+                            && matches!(
+                                requirement.action,
+                                orven_query::AuthorizationAction::Operation(
+                                    orven_query::Operation::DocumentRead
+                                        | orven_query::Operation::DocumentExplain
+                                )
+                            )
+                    },
+                    &cancel,
+                ) {
                     Ok(out) => out,
                     Err(e) => {
                         return Ok(
@@ -203,4 +243,44 @@ fn run_inner(path: &Path, args: &QueryArgs) -> Result<Value, LocalError> {
             })
         })
     })
+}
+
+struct ResponseCounter {
+    bytes: usize,
+}
+impl io::Write for ResponseCounter {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        let next = self
+            .bytes
+            .checked_add(bytes.len())
+            .filter(|n| *n <= 16_777_216)
+            .ok_or_else(|| io::Error::other("query response limit"))?;
+        self.bytes = next;
+        Ok(bytes.len())
+    }
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+fn bounded_response(mut value: Value) -> Result<Value, LocalError> {
+    if serde_json::to_writer_pretty(&mut ResponseCounter { bytes: 0 }, &value).is_ok() {
+        return Ok(value);
+    }
+    if let Some(results) = value.get_mut("results").and_then(Value::as_array_mut) {
+        for result in results {
+            if let Some(fields) = result.as_object_mut() {
+                for name in ["row", "rows", "aggregate", "explain", "documents"] {
+                    fields.remove(name);
+                }
+                fields.insert("output_omitted".into(), Value::Bool(true));
+            }
+        }
+    }
+    if let Some(fields) = value.as_object_mut() {
+        fields.insert("success".into(), Value::Bool(false));
+        fields.insert("output_error".into(),json!({"code":"orvenql.response_limit","maximum_bytes":16_777_216,"message":"Query output exceeded its response limit. Statement outcomes and commit receipts are retained; document payloads are omitted.","automatic_retry":false}));
+    }
+    serde_json::to_writer_pretty(&mut ResponseCounter { bytes: 0 }, &value)
+        .map_err(|_| LocalError::input("query outcome metadata exceeds response limit"))?;
+    Ok(value)
 }

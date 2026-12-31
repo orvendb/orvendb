@@ -1,0 +1,30 @@
+use crate::{
+    BoundScript, ErrorCode, ExecutionError, LogicalScan, PinnedCatalog, QueryPlan,
+    execution_error::failure,
+};
+use orven_core::{cancellation::CancellationToken, page::PageReader};
+use orven_tx::{DocumentScanBatch, DocumentScanCursor, DocumentScanLimits, DocumentSnapshot};
+impl BoundScript<'_, '_> {
+    pub fn scan_collection_batch<R: PageReader + ?Sized>(
+        &self,
+        plan: &QueryPlan,
+        catalog: &PinnedCatalog<'_, '_, R>,
+        cursor: Option<&DocumentScanCursor>,
+        limits: DocumentScanLimits,
+        cancel: &CancellationToken,
+    ) -> Result<DocumentScanBatch, ExecutionError> {
+        self.validate_plan(plan, catalog, cancel)?;
+        if !matches!(plan.scan()?, LogicalScan::Collection { .. }) {
+            return Err(failure(ErrorCode::InvalidArgument));
+        }
+        Ok(
+            DocumentSnapshot::new(catalog.reader(), catalog.selection().pin())?.scan_documents(
+                plan.collection(),
+                cursor,
+                limits,
+                orven_document::ValueLimits::default(),
+                cancel,
+            )?,
+        )
+    }
+}

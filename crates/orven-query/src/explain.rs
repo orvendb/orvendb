@@ -3,6 +3,7 @@ use crate::{BoundScript, ErrorCode, LanguageError, ParsedOperation, Projection, 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ExplainAvailability {
     RequiresPhase09,
+    RequiresPinnedCatalog,
 }
 pub struct ExplainDescription {
     pub selected_fields: Option<usize>,
@@ -47,7 +48,7 @@ impl BoundScript<'_, '_> {
             offset: pagination.offset,
             has_filter: read.filter.is_some(),
             historical_requested: read.snapshot.is_some(),
-            physical_plan: ExplainAvailability::RequiresPhase09,
+            physical_plan: ExplainAvailability::RequiresPinnedCatalog,
         })
     }
 }

@@ -10,4 +10,6 @@ pub use definition::{
 };
 pub use encoding::{component, prefix_successor};
 pub use error::IndexError;
-pub use snapshot::{IndexCursor, IndexEntry, IndexPage, IndexSnapshot, MAXIMUM_INDEXES};
+pub use snapshot::{
+    IndexCursor, IndexEntry, IndexPage, IndexScanLimits, IndexSnapshot, MAXIMUM_INDEXES,
+};

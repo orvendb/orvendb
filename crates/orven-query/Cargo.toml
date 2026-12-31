@@ -9,6 +9,7 @@ repository.workspace = true
 publish.workspace = true
 
 [dependencies]
+orven-speculation.workspace = true
 orven-branch.workspace = true
 orven-catalog.workspace = true
 orven-storage.workspace = true

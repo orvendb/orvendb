@@ -24,18 +24,15 @@ impl BoundScript<'_, '_> {
             let mut requirement = None;
             let mut anchor = None;
             match statement.parsed() {
-                P::DocumentRead(read) => {
-                    anchor = Some(read.filter);
-                    if read.cursor.is_some() || self.pagination(index + 1)?.offset != 0 {
-                        requirement = Some("phase_09_query_execution");
-                    }
+                P::DocumentRead(read) if read.cursor.is_some() && statement.using().is_some() => {
+                    requirement = Some("transactional_cursor_pagination");
                 }
-                P::DocumentExplain(_) => requirement = Some("phase_09_physical_plans"),
+                P::DocumentExplain(_) => {}
                 P::DocumentUpdate(update) => {
                     anchor = Some(update.selection.predicate);
                     let cardinality = self.mutation_cardinality(&update.selection)?;
                     if cardinality.maximum_matches != 1 || cardinality.selects_all {
-                        requirement = Some("phase_09_bounded_selection");
+                        requirement = Some("bounded_many_all_mutation_execution");
                     }
                     for path in &update.unset {
                         if self
@@ -54,7 +51,7 @@ impl BoundScript<'_, '_> {
                     anchor = Some(delete.selection.predicate);
                     let cardinality = self.mutation_cardinality(&delete.selection)?;
                     if cardinality.maximum_matches != 1 || cardinality.selects_all {
-                        requirement = Some("phase_09_bounded_selection");
+                        requirement = Some("bounded_many_all_mutation_execution");
                     }
                 }
                 _ => {}
@@ -65,7 +62,7 @@ impl BoundScript<'_, '_> {
                 match self.point_id(filter) {
                     Ok(_) => {}
                     Err(error) if error.kind() == ErrorKind::Unsupported => {
-                        requirement = Some("phase_09_query_execution")
+                        requirement = Some("transactional_cursor_pagination")
                     }
                     Err(error) => return Err(error),
                 }
