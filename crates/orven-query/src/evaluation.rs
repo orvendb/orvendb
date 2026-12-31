@@ -201,7 +201,74 @@ impl<'a, C: EvaluationContext + ?Sized> Evaluator<'a, '_, C> {
                     .computed(),
                 )
             }
+            ExprKind::Unary { operator, operand } => {
+                let value = self.evaluate(*operand, depth + 1)?;
+                let Some(value) = value.value() else {
+                    return Ok(EvaluatedValue::Missing);
+                };
+                if matches!(value, V::Null) {
+                    return Ok(EvaluatedValue::Computed(V::Null));
+                }
+                let result = match operator {
+                    U::Negate => orven_core::arithmetic::negate(value),
+                    U::Positive => orven_core::arithmetic::positive(value),
+                    _ => return Err(LanguageError::new(ErrorCode::TypeMismatch, span)),
+                };
+                Ok(EvaluatedValue::Computed(
+                    result.map_err(|e| numeric_error(e, span))?,
+                ))
+            }
+            ExprKind::Binary {
+                operator,
+                left,
+                right,
+            } => {
+                use orven_core::arithmetic::{ArithmeticOperator as O, arithmetic};
+                let operator = match operator {
+                    B::Add => O::Add,
+                    B::Subtract => O::Subtract,
+                    B::Multiply => O::Multiply,
+                    B::Divide => O::Divide,
+                    B::Remainder => O::Remainder,
+                    _ => return Err(LanguageError::new(ErrorCode::TypeMismatch, span)),
+                };
+                let left = self.evaluate(*left, depth + 1)?;
+                let right = self.evaluate(*right, depth + 1)?;
+                let (Some(left), Some(right)) = (left.value(), right.value()) else {
+                    return Ok(EvaluatedValue::Missing);
+                };
+                if matches!(left, V::Null) || matches!(right, V::Null) {
+                    return Ok(EvaluatedValue::Computed(V::Null));
+                }
+                if matches!(left, V::Decimal(_)) {
+                    let cost = if matches!(operator, O::Divide | O::Remainder) {
+                        512
+                    } else {
+                        64
+                    };
+                    self.steps = self
+                        .steps
+                        .checked_add(cost)
+                        .filter(|n| *n <= self.limits.maximum_steps)
+                        .ok_or_else(|| LanguageError::new(ErrorCode::Limit, span))?;
+                }
+                Ok(EvaluatedValue::Computed(
+                    arithmetic(operator, left, right).map_err(|e| numeric_error(e, span))?,
+                ))
+            }
             _ => Err(LanguageError::new(ErrorCode::ExecutionUnsupported, span)),
         }
     }
+}
+fn numeric_error(error: orven_core::arithmetic::ArithmeticError, span: Span) -> LanguageError {
+    use orven_core::arithmetic::ArithmeticError as E;
+    LanguageError::new(
+        match error {
+            E::Type => ErrorCode::TypeMismatch,
+            E::Overflow => ErrorCode::NumericOverflow,
+            E::DivisionByZero => ErrorCode::DivisionByZero,
+            E::Inexact => ErrorCode::DecimalInexact,
+        },
+        span,
+    )
 }

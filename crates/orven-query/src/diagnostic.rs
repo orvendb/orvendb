@@ -48,6 +48,9 @@ pub enum ErrorCode {
     ExecutionUnsupported,
     CursorMismatch,
     TypeMismatch,
+    NumericOverflow,
+    DivisionByZero,
+    DecimalInexact,
     Limit,
     Cancelled,
     Allocation,
@@ -79,6 +82,9 @@ impl ErrorCode {
             Self::ExecutionUnsupported => "orvenql.execution_unsupported",
             Self::CursorMismatch => "orvenql.cursor_mismatch",
             Self::TypeMismatch => "orvenql.type_mismatch",
+            Self::NumericOverflow => "orvenql.numeric_overflow",
+            Self::DivisionByZero => "orvenql.division_by_zero",
+            Self::DecimalInexact => "orvenql.decimal_inexact",
             Self::Limit => "orvenql.resource_limit",
             Self::Cancelled => "orvenql.cancelled",
             Self::Allocation => "orvenql.allocation",
@@ -223,6 +229,9 @@ impl ErrorCode {
                 "Invalid schema type; choose an explicit native type such as integer, unsigned, float, or decimal."
             }
             Self::Limit => "Language resource limit exceeded.",
+            Self::NumericOverflow => "Arithmetic result is out of range.",
+            Self::DivisionByZero => "Division or remainder by zero.",
+            Self::DecimalInexact => "Exact decimal result cannot be represented without rounding.",
             Self::TypeMismatch => "Incompatible value types; implicit coercion is not supported.",
             Self::CursorMismatch => {
                 "Invalid cursor or mismatched snapshot, query, parameters, or catalog context."
