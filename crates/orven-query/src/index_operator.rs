@@ -22,6 +22,7 @@ pub(crate) fn query_row(
         .ok_or(orven_document::DocumentError::Missing)?
         .into_value();
     Ok(QueryRow {
+        lifecycle: None,
         identity,
         revision,
         schema,
@@ -86,14 +87,15 @@ impl BoundScript<'_, '_> {
             {
                 return Err(orven_tx::TransactionError::Index(IndexError::Mismatch).into());
             }
-            if !documents
-                .lifecycle_status(
-                    plan.collection(),
-                    &entry.record,
-                    catalog.lifecycle_time(),
-                    cancel,
-                )?
-                .is_some_and(orven_tx::lifecycle::EffectiveValidity::is_active)
+            if !self.read_request(plan.statement())?.include_invalid
+                && !documents
+                    .lifecycle_status(
+                        plan.collection(),
+                        &entry.record,
+                        catalog.lifecycle_time(),
+                        cancel,
+                    )?
+                    .is_some_and(orven_tx::lifecycle::EffectiveValidity::is_active)
             {
                 examined += 1;
                 next = page.next;

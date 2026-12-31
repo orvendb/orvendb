@@ -22,3 +22,14 @@ pub(crate) fn wall_tracker() -> &'static orven_tx::lifecycle::ClockTracker {
         std::sync::OnceLock::new();
     TRACKER.get_or_init(Default::default)
 }
+
+pub(crate) fn metadata_type(path: &crate::FieldPath) -> orven_document::ValueType {
+    match path.segments().first() {
+        Some(crate::PathSegment::Field(n)) => match n.as_str() {
+            "VALID" | "valid" => orven_document::ValueType::Boolean,
+            "lifecycle" => orven_document::ValueType::Object,
+            _ => orven_document::ValueType::String,
+        },
+        _ => orven_document::ValueType::String,
+    }
+}

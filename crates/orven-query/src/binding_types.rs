@@ -42,7 +42,7 @@ impl BoundScript<'_, '_> {
             ExprKind::Path(path) => {
                 arena.field_path(id)?;
                 if path.root() == PathRoot::Metadata {
-                    Some(if path.segments().first().is_some_and(|s| matches!(s,PathSegment::Field(n) if matches!(n.as_str(),"VALID"|"valid"))) {T::Boolean}else{T::String})
+                    Some(crate::lifecycle_context::metadata_type(path))
                 } else {
                     match types.field_type(statement, path) {
                         Some(T::Any) | None => {

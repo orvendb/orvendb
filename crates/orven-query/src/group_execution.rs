@@ -27,7 +27,8 @@ impl GroupAccumulator {
         row: &QueryRow,
         cancel: &CancellationToken,
     ) -> Result<(), ExecutionError> {
-        let metadata = RecordMetadata::new(row.identity.record().clone(), row.revision);
+        let metadata = RecordMetadata::new(row.identity.record().clone(), row.revision)
+            .with_lifecycle(row.lifecycle.as_ref());
         let context = RecordContext::new(&row.body, &metadata, bound.parameters(), cancel)?;
         let mut values = BTreeMap::new();
         for key in keys {

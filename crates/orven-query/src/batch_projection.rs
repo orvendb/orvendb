@@ -57,7 +57,8 @@ impl BoundScript<'_, '_> {
                     }
                 }
             } else {
-                let metadata = RecordMetadata::new(row.identity.record().clone(), row.revision);
+                let metadata = RecordMetadata::new(row.identity.record().clone(), row.revision)
+                    .with_lifecycle(row.lifecycle.as_ref());
                 let context = RecordContext::new(&row.body, &metadata, self.parameters(), cancel)?;
                 for field in fields {
                     if let FieldValue::Present(value) =

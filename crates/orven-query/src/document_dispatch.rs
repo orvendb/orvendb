@@ -32,6 +32,7 @@ impl StagedDocumentChange {
     }
 }
 pub struct QueryRow {
+    pub lifecycle: Option<V>,
     pub identity: RecordIdentity,
     pub revision: Revision,
     pub schema: Option<SchemaIdentity>,
@@ -124,7 +125,7 @@ impl BoundScript<'_, '_> {
     pub(crate) fn read_exact_owned<R: PageReader + ?Sized>(
         &self,
         catalog: &PinnedCatalog<'_, '_, R>,
-        transaction: Option<&mut Transaction<'_, '_, R>>,
+        mut transaction: Option<&mut Transaction<'_, '_, R>>,
         cancel: &CancellationToken,
     ) -> Result<Option<QueryRow>, ExecutionError> {
         self.ensure_document_statement(catalog, cancel)?;
@@ -142,13 +143,34 @@ impl BoundScript<'_, '_> {
         }
         let id = self.point_id(read.filter)?;
         let collection = catalog.collection().ok_or(CatalogError::Missing)?;
+        let lifecycle = match transaction.as_deref_mut() {
+            Some(tx) => tx.lifecycle_inspection(collection.id(), &id, cancel)?,
+            None => orven_tx::DocumentSnapshot::new(catalog.reader(), catalog.selection().pin())?
+                .lifecycle_inspection(collection.id(), &id, catalog.lifecycle_time(), cancel)?,
+        };
         let record = match transaction {
             Some(tx) => {
                 catalog.check_transaction(tx)?;
-                tx.effective_document(collection.id(), &id, cancel)?
+                if read.include_invalid {
+                    tx.document(collection.id(), &id, ValueLimits::default(), cancel)?
+                } else {
+                    tx.effective_document(collection.id(), &id, cancel)?
+                }
             }
-            None => orven_tx::DocumentSnapshot::new(catalog.reader(), catalog.selection().pin())?
-                .effective_document(collection.id(), &id, catalog.lifecycle_time(), cancel)?,
+            None => {
+                let snapshot =
+                    orven_tx::DocumentSnapshot::new(catalog.reader(), catalog.selection().pin())?;
+                if read.include_invalid {
+                    snapshot.document(collection.id(), &id, ValueLimits::default(), cancel)?
+                } else {
+                    snapshot.effective_document(
+                        collection.id(),
+                        &id,
+                        catalog.lifecycle_time(),
+                        cancel,
+                    )?
+                }
+            }
         };
         let Some(record) = record else {
             return Ok(None);
@@ -160,7 +182,8 @@ impl BoundScript<'_, '_> {
             let body = record
                 .body()
                 .ok_or(orven_document::DocumentError::Missing)?;
-            let metadata = RecordMetadata::new(identity.record().clone(), revision);
+            let metadata = RecordMetadata::new(identity.record().clone(), revision)
+                .with_lifecycle(lifecycle.as_ref());
             let context = RecordContext::new(body.value(), &metadata, self.parameters(), cancel)?;
             if let Some(filter) = read.filter
                 && !filter.matches(self.script.arena(), &context, cancel)?
@@ -226,6 +249,7 @@ impl BoundScript<'_, '_> {
                 .into_value(),
         };
         Ok(Some(QueryRow {
+            lifecycle,
             identity,
             revision,
             schema,

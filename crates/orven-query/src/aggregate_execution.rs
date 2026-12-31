@@ -47,7 +47,8 @@ impl AggregateAccumulator {
         row: &QueryRow,
         cancel: &CancellationToken,
     ) -> Result<(), ExecutionError> {
-        let metadata = RecordMetadata::new(row.identity.record().clone(), row.revision);
+        let metadata = RecordMetadata::new(row.identity.record().clone(), row.revision)
+            .with_lifecycle(row.lifecycle.as_ref());
         let context = RecordContext::new(&row.body, &metadata, bound.parameters(), cancel)?;
         for (spec, slot) in specs.iter().zip(&mut self.slots) {
             crate::lexer::check_cancel(cancel, 0)?;

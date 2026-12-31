@@ -17,16 +17,24 @@ impl BoundScript<'_, '_> {
         if !matches!(plan.scan()?, LogicalScan::Collection { .. }) {
             return Err(failure(ErrorCode::InvalidArgument));
         }
-        Ok(
-            DocumentSnapshot::new(catalog.reader(), catalog.selection().pin())?
-                .scan_effective_documents(
-                    plan.collection(),
-                    catalog.lifecycle_time(),
-                    cursor,
-                    limits,
-                    orven_document::ValueLimits::default(),
-                    cancel,
-                )?,
-        )
+        let snapshot = DocumentSnapshot::new(catalog.reader(), catalog.selection().pin())?;
+        Ok(if self.read_request(plan.statement())?.include_invalid {
+            snapshot.scan_documents(
+                plan.collection(),
+                cursor,
+                limits,
+                orven_document::ValueLimits::default(),
+                cancel,
+            )?
+        } else {
+            snapshot.scan_effective_documents(
+                plan.collection(),
+                catalog.lifecycle_time(),
+                cursor,
+                limits,
+                orven_document::ValueLimits::default(),
+                cancel,
+            )?
+        })
     }
 }

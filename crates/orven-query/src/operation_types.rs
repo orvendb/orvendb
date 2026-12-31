@@ -46,7 +46,7 @@ impl<R: PageReader + ?Sized> PinnedCatalog<'_, '_, R> {
                 return Err(failure(ErrorCode::TypeMismatch));
             }
             return Ok(InferredType {
-                kind: Some(if path.segments().first().is_some_and(|s|matches!(s,PathSegment::Field(n) if matches!(n.as_str(),"VALID"|"valid"))) {ValueType::Boolean}else{ValueType::String}),
+                kind: Some(crate::lifecycle_context::metadata_type(path)),
                 nullable: false,
                 may_be_missing: false,
             });

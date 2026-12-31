@@ -222,9 +222,17 @@ impl BoundScript<'_, '_> {
                 maximum_bytes: limits.batch_bytes.min(memory.available()),
                 maximum_scan_pages: 65536,
             };
-            let (raw, examined, more) = match plan.scan()? {
+            let (mut raw, examined, more) = match plan.scan()? {
                 LogicalScan::Collection { .. } => {
                     let batch = match transaction.as_deref_mut() {
+                        Some(tx) if self.read_request(plan.statement())?.include_invalid => tx
+                            .scan_documents(
+                                plan.collection(),
+                                collection_cursor.as_ref(),
+                                batch_limits,
+                                orven_document::ValueLimits::default(),
+                                cancel,
+                            )?,
                         Some(tx) => tx.scan_effective_documents(
                             plan.collection(),
                             collection_cursor.as_ref(),
@@ -260,6 +268,23 @@ impl BoundScript<'_, '_> {
                     (batch.rows, batch.examined, index_cursor.is_some())
                 }
             };
+            for row in &mut raw {
+                row.lifecycle = match transaction.as_deref_mut() {
+                    Some(tx) => {
+                        tx.lifecycle_inspection(plan.collection(), row.identity.record(), cancel)?
+                    }
+                    None => orven_tx::DocumentSnapshot::new(
+                        catalog.reader(),
+                        catalog.selection().pin(),
+                    )?
+                    .lifecycle_inspection(
+                        plan.collection(),
+                        row.identity.record(),
+                        catalog.lifecycle_time(),
+                        cancel,
+                    )?,
+                };
+            }
             memory.set(MemoryClass::Batch, rows_bytes(&raw)?)?;
             scanned = scanned.saturating_add(examined);
             if examined == 0 && more {

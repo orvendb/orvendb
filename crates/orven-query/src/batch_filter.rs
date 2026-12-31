@@ -18,7 +18,8 @@ impl BoundScript<'_, '_> {
         output.try_reserve_exact(rows.len())?;
         for row in rows {
             crate::lexer::check_cancel(cancel, 0)?;
-            let metadata = RecordMetadata::new(row.identity.record().clone(), row.revision);
+            let metadata = RecordMetadata::new(row.identity.record().clone(), row.revision)
+                .with_lifecycle(row.lifecycle.as_ref());
             let context = RecordContext::new(&row.body, &metadata, self.parameters(), cancel)?;
             if filter
                 .map(|f| f.matches(self.script.arena(), &context, cancel))

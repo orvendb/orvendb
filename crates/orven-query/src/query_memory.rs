@@ -72,7 +72,17 @@ pub(crate) fn rows_bytes(rows: &[QueryRow]) -> Result<usize, ExecutionError> {
     rows.iter().try_fold(
         rows.len().saturating_mul(size_of::<QueryRow>()),
         |sum, row| {
+            let extra = row
+                .lifecycle
+                .as_ref()
+                .map(|v| {
+                    orven_document::measure_value(v, orven_document::ValueLimits::default())
+                        .map(|m| m.estimated_memory_bytes)
+                })
+                .transpose()?
+                .unwrap_or(0);
             Ok(sum
+                .saturating_add(extra)
                 .saturating_add(
                     orven_document::measure_value(
                         &row.body,

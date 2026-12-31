@@ -8,7 +8,7 @@ use orven_lifecycle::{
     RecordLifecycle,
 };
 use orven_storage::tree::{KeyRange, TraversalLimits};
-fn event_key(collection: &CollectionId, id: &RecordId, sequence: u64) -> Vec<u8> {
+pub(crate) fn event_key(collection: &CollectionId, id: &RecordId, sequence: u64) -> Vec<u8> {
     let mut key = record_key(collection.as_str(), id.as_str().as_bytes());
     key.push(0);
     key.extend_from_slice(&sequence.to_be_bytes());
