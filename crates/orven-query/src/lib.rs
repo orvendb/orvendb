@@ -1,3 +1,5 @@
+mod branch_strategy;
+pub use branch_strategy::DeltaStrategyDecision;
 mod shared_scan;
 pub use shared_scan::SharedScanEligibility;
 mod delta_composition;

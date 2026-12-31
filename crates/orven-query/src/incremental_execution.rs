@@ -220,7 +220,12 @@ impl BoundScript<'_, '_> {
             cancel,
         )?;
         let keys = match composed {
-            crate::DeltaComposition::Ready(delta) => delta.keys,
+            crate::DeltaComposition::Ready(delta) => {
+                if !baseline.delta_strategy(&delta)?.prefers_delta {
+                    return direct("divergent_change_cost");
+                }
+                delta.keys
+            }
             crate::DeltaComposition::Direct(reason) => return direct(reason),
         };
         let plan = self.logical_plan(catalog, cancel)?;
