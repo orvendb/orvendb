@@ -386,3 +386,18 @@ impl crate::BoundScript<'_, '_> {
         })
     }
 }
+
+impl MutationCardinality {
+    pub fn check_actual(self, matched: u64) -> Result<(), crate::ExecutionError> {
+        if matched > self.maximum_matches as u64
+            || self
+                .expected_matches
+                .is_some_and(|expected| expected != matched)
+        {
+            return Err(crate::execution_error::failure(
+                crate::ErrorCode::PreconditionFailed,
+            ));
+        }
+        Ok(())
+    }
+}

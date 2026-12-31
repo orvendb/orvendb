@@ -250,6 +250,7 @@ impl BoundScript<'_, '_> {
         {
             return Err(failure(ErrorCode::PreconditionFailed));
         }
+        cardinality.check_actual(1)?;
         let token = selection
             .expect
             .revision
@@ -258,6 +259,9 @@ impl BoundScript<'_, '_> {
                     .string(expected)?
                     .parse()
                     .map_err(|_| self.bad(expected))?;
+                if revision != record.revision() {
+                    return Err(failure(ErrorCode::PreconditionFailed));
+                }
                 Ok::<_, ExecutionError>(DocumentRevisionToken::new(
                     record.identity().clone(),
                     tx.identity().branch().clone(),
