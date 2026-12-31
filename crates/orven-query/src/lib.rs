@@ -1,3 +1,5 @@
+mod capability_report;
+pub use capability_report::language_capabilities;
 mod error_envelope;
 pub use error_envelope::ErrorEnvelope;
 mod capability_validation;

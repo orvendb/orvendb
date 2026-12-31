@@ -67,6 +67,7 @@ fn run(cli: Cli) -> Result<Value, CliError> {
             let capabilities = compiled_capabilities();
             Ok(json!({
                 "release_channel": "development",
+                "orvenql":orven_query::language_capabilities(),
                 "database_operations_available": true,
                 "database_operation_scope": "offline_local",
                 "local_embedded_operations_available": true,
