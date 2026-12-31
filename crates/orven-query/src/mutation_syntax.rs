@@ -38,7 +38,20 @@ pub struct DocumentUpdate {
     pub set: Vec<Assignment>,
     pub unset: Vec<ExprId>,
 }
+pub struct DocumentDelete {
+    pub selection: MutationSelection,
+}
 impl ExprArena {
+    pub(crate) fn document_delete(
+        &self,
+        root: ExprId,
+        cancel: &CancellationToken,
+    ) -> Result<DocumentDelete, LanguageError> {
+        self.arguments(root, &["filter", "all", "mode", "expect"])?;
+        Ok(DocumentDelete {
+            selection: self.mutation_selection(root, cancel)?,
+        })
+    }
     fn constant_boolean(&self, id: ExprId) -> Option<bool> {
         match self.node(id)?.kind() {
             ExprKind::Literal(DocumentValue::Boolean(value)) => Some(*value),

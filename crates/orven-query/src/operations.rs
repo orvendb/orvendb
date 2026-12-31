@@ -19,6 +19,7 @@ pub enum ParsedOperation {
     IndexRebuild(crate::IndexMaintenance),
     DocumentCreate(DocumentCreate),
     DocumentUpdate(crate::DocumentUpdate),
+    DocumentDelete(crate::DocumentDelete),
 }
 pub(crate) fn describe(
     arena: &ExprArena,
@@ -31,6 +32,9 @@ pub(crate) fn describe(
     };
     crate::lexer::check_cancel(cancel, arena.syntax(root)?.span().start())?;
     Ok(match operation {
+        Operation::DocumentDelete => {
+            ParsedOperation::DocumentDelete(arena.document_delete(root, cancel)?)
+        }
         Operation::DocumentUpdate => {
             ParsedOperation::DocumentUpdate(arena.document_update(root, cancel)?)
         }

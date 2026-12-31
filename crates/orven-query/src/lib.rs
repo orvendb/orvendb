@@ -2,7 +2,8 @@ mod aggregate;
 mod arguments;
 mod mutation_syntax;
 pub use mutation_syntax::{
-    Assignment, DocumentUpdate, MutationExpectation, MutationMode, MutationSelection,
+    Assignment, DocumentDelete, DocumentUpdate, MutationExpectation, MutationMode,
+    MutationSelection,
 };
 mod index_syntax;
 pub use index_syntax::{IndexAttribute, IndexCreate, IndexMaintenance};
