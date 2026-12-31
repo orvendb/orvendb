@@ -82,13 +82,29 @@ impl ExprArena {
         &self,
         root: ExprId,
         cancel: &orven_core::cancellation::CancellationToken,
+        explain: bool,
     ) -> Result<DocumentRead, LanguageError> {
         self.arguments(
             root,
-            &[
-                "select", "filter", "sort", "limit", "offset", "cursor", "snapshot",
-            ],
+            if explain {
+                &[
+                    "select", "filter", "sort", "limit", "offset", "cursor", "snapshot", "analyze",
+                ]
+            } else {
+                &[
+                    "select", "filter", "sort", "limit", "offset", "cursor", "snapshot",
+                ]
+            },
         )?;
+        if explain
+            && let Some(id) = self.argument(root, "analyze")?
+            && self.boolean(id)?
+        {
+            return Err(crate::LanguageError::new(
+                crate::ErrorCode::ExecutionUnsupported,
+                self.syntax(id)?.span(),
+            ));
+        }
         let pagination = self.pagination(root)?;
         let cursor = self.argument(root, "cursor")?;
         if let Some(id) = cursor

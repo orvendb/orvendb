@@ -41,10 +41,10 @@ pub(crate) fn describe(
     Ok(match operation {
         Operation::BranchCreate => ParsedOperation::BranchCreate(arena.branch_create(root)?),
         Operation::DocumentRead => {
-            ParsedOperation::DocumentRead(arena.document_read(root, cancel)?)
+            ParsedOperation::DocumentRead(arena.document_read(root, cancel, false)?)
         }
         Operation::DocumentExplain => {
-            ParsedOperation::DocumentExplain(arena.document_read(root, cancel)?)
+            ParsedOperation::DocumentExplain(arena.document_read(root, cancel, true)?)
         }
         Operation::TransactionBegin => {
             ParsedOperation::TransactionBegin(arena.transaction_begin(root)?)

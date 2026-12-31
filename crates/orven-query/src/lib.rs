@@ -1,5 +1,7 @@
 mod aggregate;
 mod arguments;
+mod explain;
+pub use explain::{ExplainAvailability, ExplainDescription};
 mod execution_error;
 mod read_selection;
 pub use execution_error::ExecutionError;
