@@ -1,3 +1,5 @@
+mod error_envelope;
+pub use error_envelope::ErrorEnvelope;
 mod capability_validation;
 pub use capability_validation::ExecutionCapability;
 mod migration_ledger;

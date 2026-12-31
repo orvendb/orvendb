@@ -51,12 +51,7 @@ pub fn failure(
     source: &str,
     cancel: &CancellationToken,
 ) -> Value {
-    match error {
-        orven_query::ExecutionError::Language(e) => json!(e.diagnostic(source, cancel)),
-        _ => {
-            json!({"code":"orvenql.native","kind":error.kind().code(),"message":"Native operation failed; inspect the operation and retry guidance."})
-        }
-    }
+    json!(error.envelope(source, cancel))
 }
 pub fn result_json(result: StatementResult) -> Result<Value, LocalError> {
     let row = if let Some(row) = result.row {
@@ -96,6 +91,14 @@ pub fn result_json(result: StatementResult) -> Result<Value, LocalError> {
     )
 }
 pub fn run(path: &Path, args: &QueryArgs) -> Result<Value, LocalError> {
+    match run_inner(path, args) {
+        Ok(value) => Ok(value),
+        Err(error) => Ok(
+            json!({"success":false,"results":[],"error":{"code":"orvenql.local","kind":error.kind().code(),"message":"Local query input, context or storage could not be opened.","automatic_retry":false,"durability":"no_commit_acknowledged"}}),
+        ),
+    }
+}
+fn run_inner(path: &Path, args: &QueryArgs) -> Result<Value, LocalError> {
     if args.file.as_os_str() == "-"
         && args
             .params_file
@@ -112,7 +115,9 @@ pub fn run(path: &Path, args: &QueryArgs) -> Result<Value, LocalError> {
     let script = match orven_query::parse_script(&source, &cancel) {
         Ok(s) => s,
         Err(e) => {
-            return Ok(json!({"success":false,"error":e.diagnostic(&source,&cancel),"results":[]}));
+            return Ok(
+                json!({"success":false,"error":failure(&e.into(),&source,&cancel),"results":[]}),
+            );
         }
     };
     let bindings: Vec<_> = values
@@ -125,7 +130,9 @@ pub fn run(path: &Path, args: &QueryArgs) -> Result<Value, LocalError> {
     let bound = match script.bind(&bindings, &cancel) {
         Ok(b) => b,
         Err(e) => {
-            return Ok(json!({"success":false,"error":e.diagnostic(&source,&cancel),"results":[]}));
+            return Ok(
+                json!({"success":false,"error":failure(&e.into(),&source,&cancel),"results":[]}),
+            );
         }
     };
     if let Err(error) = bound.validate_execution(&cancel) {
@@ -191,7 +198,7 @@ pub fn run(path: &Path, args: &QueryArgs) -> Result<Value, LocalError> {
                     .map(result_json)
                     .collect::<Result<Vec<_>, _>>()?;
                 Ok(
-                    json!({"success":outcome.failure.is_none(),"error":outcome.failure.map(|f|json!({"statement":f.statement,"diagnostic":failure(&f.error,&source,&cancel)})),"results":results}),
+                    json!({"success":outcome.failure.is_none(),"error":outcome.failure.map(|f|json!(bound.failure_envelope(&f,&source,&cancel))),"results":results}),
                 )
             })
         })

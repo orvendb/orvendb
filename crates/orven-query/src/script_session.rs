@@ -21,6 +21,7 @@ pub enum StatementStatus {
     Committed,
     RolledBack,
     Superseded,
+    Indeterminate,
     Begun,
 }
 #[derive(Clone, Serialize)]
@@ -290,6 +291,15 @@ impl BoundScript<'_, '_> {
             match result {
                 Ok(result) => results.push(result),
                 Err(error) => {
+                    if error.commit_indeterminate() {
+                        let handle = statement.transaction_handle();
+                        for previous in results
+                            .iter_mut()
+                            .filter(|r| r.handle == handle && r.handle.is_some())
+                        {
+                            previous.status = StatementStatus::Indeterminate;
+                        }
+                    }
                     failure_result = Some(StatementFailure {
                         statement: number,
                         error,
