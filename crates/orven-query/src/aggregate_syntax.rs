@@ -5,6 +5,8 @@ pub enum AggregateKind {
     Count,
     Sum,
     Average,
+    Minimum,
+    Maximum,
 }
 impl AggregateKind {
     pub fn label(self) -> &'static str {
@@ -12,6 +14,8 @@ impl AggregateKind {
             Self::Count => "count",
             Self::Sum => "sum",
             Self::Average => "avg",
+            Self::Minimum => "min",
+            Self::Maximum => "max",
         }
     }
 }
@@ -48,6 +52,8 @@ impl ExprArena {
                 "count" => AggregateKind::Count,
                 "sum" => AggregateKind::Sum,
                 "avg" => AggregateKind::Average,
+                "min" => AggregateKind::Minimum,
+                "max" => AggregateKind::Maximum,
                 _ => {
                     return Err(LanguageError::new(
                         ErrorCode::ExecutionUnsupported,
@@ -101,6 +107,16 @@ impl AggregateKind {
     ) -> Result<Option<crate::ValueType>, crate::ExecutionError> {
         if self == Self::Count {
             return Ok(Some(crate::ValueType::Unsigned));
+        }
+        if matches!(self, Self::Minimum | Self::Maximum) {
+            if input.is_some_and(|kind| {
+                matches!(kind, crate::ValueType::Object | crate::ValueType::Array)
+            }) {
+                return Err(crate::execution_error::failure(
+                    crate::ErrorCode::TypeMismatch,
+                ));
+            }
+            return Ok(input.filter(|k| *k != crate::ValueType::Any));
         }
         if input.is_some_and(|kind| {
             !matches!(

@@ -14,10 +14,23 @@ struct AggregateSlot {
 }
 pub(crate) struct AggregateAccumulator {
     slots: Vec<AggregateSlot>,
+    memory_bytes: usize,
+    maximum_bytes: usize,
+    comparison_work: usize,
 }
 impl AggregateAccumulator {
-    pub(crate) fn new(specs: &[AggregateSpec]) -> Self {
-        Self {
+    pub(crate) fn new(
+        specs: &[AggregateSpec],
+        maximum_bytes: usize,
+    ) -> Result<Self, ExecutionError> {
+        let base = specs.len().saturating_mul(size_of::<AggregateSlot>() + 128);
+        if base > maximum_bytes {
+            return Err(failure(ErrorCode::Limit));
+        }
+        Ok(Self {
+            memory_bytes: base,
+            maximum_bytes,
+            comparison_work: 0,
             slots: specs
                 .iter()
                 .map(|_| AggregateSlot {
@@ -25,7 +38,7 @@ impl AggregateAccumulator {
                     value: None,
                 })
                 .collect(),
-        }
+        })
     }
     pub(crate) fn observe(
         &mut self,
@@ -52,6 +65,65 @@ impl AggregateAccumulator {
                 .ok_or_else(|| failure(ErrorCode::NumericOverflow))?;
             match spec.kind {
                 AggregateKind::Count => {}
+                AggregateKind::Minimum | AggregateKind::Maximum => {
+                    let value = value.ok_or_else(|| failure(ErrorCode::TypeMismatch))?;
+                    if matches!(value, V::Object(_) | V::Array(_)) {
+                        return Err(failure(ErrorCode::TypeMismatch));
+                    }
+                    let size = orven_document::measure_value(
+                        value,
+                        orven_document::ValueLimits::default(),
+                    )?;
+                    let previous_bytes = slot
+                        .value
+                        .as_ref()
+                        .map(|v| {
+                            orven_document::measure_value(v, orven_document::ValueLimits::default())
+                                .map(|s| s.estimated_memory_bytes)
+                        })
+                        .transpose()?
+                        .unwrap_or(0);
+                    self.comparison_work = self.comparison_work.saturating_add(
+                        size.encoded_bytes
+                            .saturating_add(previous_bytes)
+                            .saturating_mul(2),
+                    );
+                    if self.comparison_work > 67_108_864 {
+                        return Err(failure(ErrorCode::Limit));
+                    }
+                    let replace = match &slot.value {
+                        None => true,
+                        Some(previous) => {
+                            crate::compare_values(
+                                if spec.kind == AggregateKind::Minimum {
+                                    crate::BinaryOperator::Less
+                                } else {
+                                    crate::BinaryOperator::Greater
+                                },
+                                value,
+                                previous,
+                            )? == Some(true)
+                        }
+                    };
+                    if replace {
+                        let next = self
+                            .memory_bytes
+                            .saturating_sub(previous_bytes)
+                            .saturating_add(size.estimated_memory_bytes);
+                        if next > self.maximum_bytes {
+                            return Err(failure(ErrorCode::Limit));
+                        }
+                        let copied = orven_document::decode_value(
+                            &orven_document::encode_value(
+                                value,
+                                orven_document::ValueLimits::default(),
+                            )?,
+                            orven_document::ValueLimits::default(),
+                        )?;
+                        slot.value = Some(copied);
+                        self.memory_bytes = next;
+                    }
+                }
                 AggregateKind::Sum | AggregateKind::Average => {
                     let value = value.ok_or_else(|| failure(ErrorCode::TypeMismatch))?;
                     if !matches!(
@@ -77,7 +149,9 @@ impl AggregateAccumulator {
         for (spec, slot) in specs.iter().zip(self.slots) {
             let value = match spec.kind {
                 AggregateKind::Count => V::Unsigned(slot.count),
-                AggregateKind::Sum => slot.value.unwrap_or(V::Null),
+                AggregateKind::Sum | AggregateKind::Minimum | AggregateKind::Maximum => {
+                    slot.value.unwrap_or(V::Null)
+                }
                 AggregateKind::Average => average(slot.value, slot.count)?,
             };
             values.insert(spec.alias.clone(), value);

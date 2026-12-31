@@ -101,7 +101,10 @@ impl BoundScript<'_, '_> {
     ) -> Result<QueryOutput, ExecutionError> {
         let pagination = self.pagination(plan.statement())?;
         let specs = &self.read_request(plan.statement())?.aggregates;
-        let mut aggregate = crate::aggregate_execution::AggregateAccumulator::new(specs);
+        let mut aggregate = crate::aggregate_execution::AggregateAccumulator::new(
+            specs,
+            limits.maximum_sort_bytes,
+        )?;
         let page_mode = self.read_request(plan.statement())?.cursor.is_some();
         let context = if page_mode {
             Some(self.cursor_context(plan, catalog, cancel)?)
