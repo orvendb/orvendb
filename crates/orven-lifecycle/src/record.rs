@@ -13,6 +13,8 @@ pub enum LifecycleState {
 #[serde(deny_unknown_fields)]
 pub struct RecordLifecycle {
     #[serde(default)]
+    pub override_interval: Option<ValidityInterval>,
+    #[serde(default)]
     pub policy: Option<crate::PolicyReference>,
     pub document: [u8; 16],
     pub revision: [u8; 16],
@@ -21,9 +23,13 @@ pub struct RecordLifecycle {
     pub reason: Option<String>,
 }
 impl RecordLifecycle {
+    pub fn effective_interval(&self) -> ValidityInterval {
+        self.override_interval.unwrap_or(self.interval)
+    }
     pub fn new(document: Revision, revision: Revision, interval: ValidityInterval) -> Self {
         Self {
             policy: None,
+            override_interval: None,
             document: document.to_bytes(),
             revision: revision.to_bytes(),
             interval,
@@ -41,6 +47,12 @@ impl RecordLifecycle {
 impl LifecycleValue for RecordLifecycle {
     const FORMAT: &'static str = "ORVLCRECORD1";
     fn validate(&self) -> Result<(), LifecycleError> {
+        if self
+            .override_interval
+            .is_some_and(|v| !v.is_subset_of(self.interval))
+        {
+            return Err(LifecycleError::Disallowed);
+        }
         if let Some(policy) = &self.policy {
             policy.validate()?;
         }
