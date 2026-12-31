@@ -1,4 +1,5 @@
 mod batch_filter;
+mod batch_projection;
 mod index_operator;
 pub use index_operator::IndexDocumentBatch;
 mod collection_operator;
