@@ -4,9 +4,13 @@ use orven_core::CollectionId;
 pub struct CollectionCreate {
     pub name: ExprId,
 }
+pub struct CollectionDrop {
+    pub if_revision: ExprId,
+}
 pub enum ParsedOperation {
     Pending,
     CollectionCreate(CollectionCreate),
+    CollectionDrop(CollectionDrop),
     IndexCreate(crate::IndexCreate),
 }
 pub(crate) fn describe(
@@ -18,6 +22,12 @@ pub(crate) fn describe(
         return Ok(ParsedOperation::Pending);
     };
     Ok(match operation {
+        Operation::CollectionDrop => {
+            arena.arguments(root, &["ifRevision"])?;
+            let if_revision = arena.required(root, "ifRevision")?;
+            arena.revision(if_revision)?;
+            ParsedOperation::CollectionDrop(CollectionDrop { if_revision })
+        }
         Operation::IndexCreate => ParsedOperation::IndexCreate(arena.index_create(root)?),
         Operation::CollectionCreate => {
             arena.arguments(root, &["name"])?;

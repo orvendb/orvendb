@@ -4,7 +4,7 @@ mod index_syntax;
 pub use index_syntax::{IndexAttribute, IndexCreate};
 mod operations;
 mod schema_syntax;
-pub use operations::{CollectionCreate, ParsedOperation};
+pub use operations::{CollectionCreate, CollectionDrop, ParsedOperation};
 pub use schema_syntax::{SchemaAttribute, SchemaDeclaration};
 mod cursor;
 mod diagnostic;
