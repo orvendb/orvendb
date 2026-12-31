@@ -1,5 +1,7 @@
 mod aggregate;
 mod arguments;
+mod authorization;
+pub use authorization::{AuthorizationAction, AuthorizationRequirement, AuthorizationResource};
 mod operation_types;
 pub use operation_types::{InferredType, OperationTypes, OutputField, ResultType};
 mod pinned_catalog;
