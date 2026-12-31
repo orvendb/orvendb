@@ -1,3 +1,5 @@
+mod lifecycle_retention;
+pub use lifecycle_retention::{LifecyclePruneReport, LifecycleRetentionOptions};
 mod lifecycle_history;
 pub use lifecycle_history::{LifecycleHistoryEntry, LifecycleHistoryPage};
 mod lifecycle_contributions;

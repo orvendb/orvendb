@@ -11,6 +11,7 @@ use orven_lifecycle::{
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum LifecycleOperation {
     Schedule,
+    RetainHistory,
     AssignValidity,
     ConfigurePolicy,
     MigratePolicy,

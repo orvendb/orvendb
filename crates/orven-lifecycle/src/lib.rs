@@ -1,3 +1,5 @@
+mod retention;
+pub use retention::LifecycleRetention;
 mod history;
 pub use history::LifecycleHistoryRecord;
 mod wall_clock;
