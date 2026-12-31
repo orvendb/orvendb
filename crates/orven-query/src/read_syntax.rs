@@ -9,6 +9,7 @@ pub enum Projection {
     Fields(Vec<ProjectionField>),
 }
 pub struct DocumentRead {
+    pub group_by: Vec<crate::GroupKey>,
     pub aggregates: Vec<crate::AggregateSpec>,
     pub projection: Projection,
     pub filter: Option<crate::TypedFilter>,
@@ -97,6 +98,7 @@ impl ExprArena {
                     "cursor",
                     "snapshot",
                     "aggregate",
+                    "groupBy",
                     "analyze",
                 ]
             } else {
@@ -109,6 +111,7 @@ impl ExprArena {
                     "cursor",
                     "snapshot",
                     "aggregate",
+                    "groupBy",
                 ]
             },
         )?;
@@ -145,7 +148,12 @@ impl ExprArena {
         {
             return Err(self.invalid(root));
         }
+        let group_by = self.group_keys(root)?;
+        if !group_by.is_empty() && aggregates.is_empty() {
+            return Err(self.invalid(root));
+        }
         Ok(DocumentRead {
+            group_by,
             aggregates,
             cursor,
             snapshot,

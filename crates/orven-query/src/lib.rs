@@ -1,3 +1,5 @@
+mod group_syntax;
+pub use group_syntax::GroupKey;
 mod aggregate_execution;
 mod aggregate_syntax;
 pub use aggregate_syntax::{AggregateKind, AggregateSpec};

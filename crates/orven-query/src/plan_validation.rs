@@ -59,7 +59,8 @@ impl BoundScript<'_, '_> {
             index += 1;
         }
         if !read.aggregates.is_empty() {
-            if !matches!(plan.operators().get(index),Some(O::Aggregate(specs))if specs==&read.aggregates)
+            if !(matches!(plan.operators().get(index),Some(O::Aggregate(specs))if specs==&read.aggregates && read.group_by.is_empty())
+                || matches!(plan.operators().get(index),Some(O::GroupedAggregate{keys,aggregates})if keys==&read.group_by && aggregates==&read.aggregates))
             {
                 return Err(failure(ErrorCode::InvalidArgument));
             }

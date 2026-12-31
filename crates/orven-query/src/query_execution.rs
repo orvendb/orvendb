@@ -68,6 +68,9 @@ impl BoundScript<'_, '_> {
         cancel: &CancellationToken,
     ) -> Result<QueryOutput, ExecutionError> {
         limits.validate()?;
+        if !self.read_request(catalog.statement())?.group_by.is_empty() {
+            return Err(failure(ErrorCode::ExecutionUnsupported));
+        }
         if transaction.is_none()
             && self
                 .script

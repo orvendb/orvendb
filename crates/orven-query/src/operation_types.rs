@@ -332,6 +332,13 @@ impl BoundScript<'_, '_> {
                         pending |= kind.is_none();
                     }
                 }
+                for key in &read.group_by {
+                    let kind =
+                        self.typed_expression(key.expression, catalog, &mut pending, cancel)?;
+                    if kind.is_some_and(|k| matches!(k, ValueType::Array | ValueType::Object)) {
+                        return Err(self.bad(key.expression).into());
+                    }
+                }
                 if !read.aggregates.is_empty() {
                     if !matches!(statement.parsed(), P::DocumentExplain(_)) {
                         result.result = ResultType::Aggregate;

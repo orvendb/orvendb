@@ -41,6 +41,10 @@ pub struct PlannedLimit {
 pub enum LogicalOperator {
     Scan(LogicalScan),
     Aggregate(Vec<crate::AggregateSpec>),
+    GroupedAggregate {
+        keys: Vec<crate::GroupKey>,
+        aggregates: Vec<crate::AggregateSpec>,
+    },
     Limit(PlannedLimit),
     Sort(PlannedOrdering),
     Project(PlannedProjection),
@@ -173,7 +177,14 @@ impl BoundScript<'_, '_> {
         keys.try_reserve_exact(read.ordering.len())?;
         keys.extend(read.ordering.iter().cloned());
         if !read.aggregates.is_empty() {
-            operators.push(LogicalOperator::Aggregate(read.aggregates.clone()));
+            if read.group_by.is_empty() {
+                operators.push(LogicalOperator::Aggregate(read.aggregates.clone()));
+            } else {
+                operators.push(LogicalOperator::GroupedAggregate {
+                    keys: read.group_by.clone(),
+                    aggregates: read.aggregates.clone(),
+                });
+            }
         }
         operators.push(LogicalOperator::Sort(PlannedOrdering {
             keys,
