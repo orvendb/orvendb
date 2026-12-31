@@ -55,6 +55,9 @@ impl Drop for Admission {
 }
 
 impl TransactionCoordinator {
+    pub fn lifecycle_clock_tracker(&self) -> &orven_lifecycle::ClockTracker {
+        &self.clock_tracker
+    }
     pub fn uses_registry(&self, registry: &RootRegistry) -> bool {
         self.registry.same_authority(registry)
     }

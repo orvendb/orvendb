@@ -1,0 +1,137 @@
+use crate::{DocumentSnapshot, Transaction, TransactionError};
+use orven_core::{
+    CollectionId, RecordId,
+    cancellation::CancellationToken,
+    clock::{AuthoritativeClock, ClockContext},
+    page::PageReader,
+};
+use orven_lifecycle::{ClockTracker, EffectiveValidity, LifecycleError};
+pub struct LifecycleReadTime {
+    root: orven_storage::tree::TreeRoot,
+    branch: orven_branch::BranchIdentity,
+    context: ClockContext,
+}
+impl LifecycleReadTime {
+    pub fn context(&self) -> ClockContext {
+        self.context
+    }
+}
+impl<R: PageReader + ?Sized> DocumentSnapshot<'_, '_, R> {
+    pub fn capture_lifecycle_time(
+        &self,
+        clock: &dyn AuthoritativeClock,
+        tracker: &ClockTracker,
+        cancel: &CancellationToken,
+    ) -> Result<LifecycleReadTime, TransactionError> {
+        cancel.check()?;
+        let context = match self.branch_clock(cancel)? {
+            Some(clock_record) => clock_record.capture(tracker, clock)?,
+            None => tracker.capture(clock, None)?.context(),
+        };
+        Ok(LifecycleReadTime {
+            root: self.root().clone(),
+            branch: self.branch().clone(),
+            context,
+        })
+    }
+    fn evaluated_lifecycle(
+        &self,
+        collection: &CollectionId,
+        id: &RecordId,
+        time: &LifecycleReadTime,
+        cancel: &CancellationToken,
+    ) -> Result<Option<(orven_document::StoredDocument, EffectiveValidity)>, TransactionError> {
+        if &time.branch != self.branch() || !time.root.same_version(self.root()) {
+            return Err(LifecycleError::Denied.into());
+        }
+        let Some(doc) = self.record(
+            collection,
+            id,
+            orven_document::ValueLimits::default(),
+            cancel,
+        )?
+        else {
+            return Ok(None);
+        };
+        let meta = self.record_lifecycle(collection, id, cancel)?;
+        let policy = match meta.as_ref().and_then(|m| m.policy.as_ref()) {
+            Some(reference) => Some(self.lifecycle_policy_version(collection, reference, cancel)?),
+            None => self.lifecycle_policy(collection, cancel)?,
+        };
+        let status =
+            orven_lifecycle::evaluate_validity(&doc, meta.as_ref(), policy.as_ref(), time.context)?;
+        Ok(Some((doc, status)))
+    }
+    pub fn lifecycle_status(
+        &self,
+        collection: &CollectionId,
+        id: &RecordId,
+        time: &LifecycleReadTime,
+        cancel: &CancellationToken,
+    ) -> Result<Option<EffectiveValidity>, TransactionError> {
+        Ok(self
+            .evaluated_lifecycle(collection, id, time, cancel)?
+            .map(|(_, status)| status))
+    }
+    pub fn effective_document(
+        &self,
+        collection: &CollectionId,
+        id: &RecordId,
+        time: &LifecycleReadTime,
+        cancel: &CancellationToken,
+    ) -> Result<Option<orven_document::StoredDocument>, TransactionError> {
+        Ok(self
+            .evaluated_lifecycle(collection, id, time, cancel)?
+            .and_then(|(doc, status)| status.is_active().then_some(doc)))
+    }
+}
+impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
+    pub fn lifecycle_status(
+        &mut self,
+        collection: &CollectionId,
+        id: &RecordId,
+        cancel: &CancellationToken,
+    ) -> Result<Option<EffectiveValidity>, TransactionError> {
+        let collection_meta = self.document_metadata(collection, cancel)?;
+        let Some(doc) = self.read_stored_document(
+            &collection_meta,
+            id,
+            orven_document::ValueLimits::default(),
+            cancel,
+        )?
+        else {
+            return Ok(None);
+        };
+        let meta = self.record_lifecycle(collection, id, cancel)?;
+        let policy = match meta.as_ref().and_then(|m| m.policy.as_ref()) {
+            Some(reference) => Some(self.lifecycle_policy_version(collection, reference, cancel)?),
+            None => self.lifecycle_policy(collection, cancel)?,
+        };
+        Ok(Some(orven_lifecycle::evaluate_validity(
+            &doc,
+            meta.as_ref(),
+            policy.as_ref(),
+            self.clock(),
+        )?))
+    }
+    pub fn effective_document(
+        &mut self,
+        collection: &CollectionId,
+        id: &RecordId,
+        cancel: &CancellationToken,
+    ) -> Result<Option<orven_document::StoredDocument>, TransactionError> {
+        if self
+            .lifecycle_status(collection, id, cancel)?
+            .is_some_and(EffectiveValidity::is_active)
+        {
+            self.document(
+                collection,
+                id,
+                orven_document::ValueLimits::default(),
+                cancel,
+            )
+        } else {
+            Ok(None)
+        }
+    }
+}

@@ -1,3 +1,5 @@
+mod evaluation;
+pub use evaluation::{EffectiveValidity, evaluate_validity};
 mod policy;
 pub use policy::{LifecycleAction, LifecyclePolicy, PolicyDefinition, ValiditySources};
 mod policy_reference;
