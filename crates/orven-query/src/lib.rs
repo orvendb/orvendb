@@ -67,8 +67,8 @@ mod bulk_syntax;
 pub use bulk_syntax::{BatchAtomicity, DocumentCreateMany, ExpectationCondition};
 mod mutation_syntax;
 pub use mutation_syntax::{
-    Assignment, DocumentDelete, DocumentUpdate, MutationExpectation, MutationMode,
-    MutationSelection,
+    Assignment, DocumentDelete, DocumentUpdate, MutationCardinality, MutationExpectation,
+    MutationMode, MutationSelection,
 };
 mod index_syntax;
 pub use index_syntax::{IndexAttribute, IndexCreate, IndexMaintenance};

@@ -351,3 +351,38 @@ impl ExpressionParser<'_, '_> {
         )
     }
 }
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct MutationCardinality {
+    pub maximum_matches: usize,
+    pub expected_matches: Option<u64>,
+    pub selects_all: bool,
+}
+impl crate::BoundScript<'_, '_> {
+    pub fn mutation_cardinality(
+        &self,
+        selection: &MutationSelection,
+    ) -> Result<MutationCardinality, crate::LanguageError> {
+        let expected = selection
+            .expect
+            .matched
+            .map(|id| self.natural(id, false))
+            .transpose()?
+            .or(selection.default_expected_matches());
+        if selection.mode == MutationMode::One && expected != Some(1) {
+            return Err(crate::LanguageError::new(
+                crate::ErrorCode::InvalidArgument,
+                crate::Span::at(0, 0),
+            ));
+        }
+        Ok(MutationCardinality {
+            maximum_matches: if selection.mode == MutationMode::One {
+                1
+            } else {
+                256
+            },
+            expected_matches: expected,
+            selects_all: selection.all,
+        })
+    }
+}

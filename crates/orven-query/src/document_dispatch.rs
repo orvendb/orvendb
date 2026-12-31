@@ -1,6 +1,6 @@
 use crate::{
     BinaryOperator as B, BoundScript, ErrorCode, EvaluationContext, ExecutionError, ExprId,
-    ExprKind, MutationMode, ParsedOperation as P, PathRoot, PathSegment, PinnedCatalog, Projection,
+    ExprKind, ParsedOperation as P, PathRoot, PathSegment, PinnedCatalog, Projection,
     RecordContext, RecordMetadata, execution_error::failure,
 };
 use orven_catalog::{CatalogError, RootKind};
@@ -232,7 +232,8 @@ impl BoundScript<'_, '_> {
         selection: &crate::MutationSelection,
         cancel: &CancellationToken,
     ) -> Result<(RecordId, Option<DocumentRevisionToken>), ExecutionError> {
-        if selection.mode != MutationMode::One || selection.all {
+        let cardinality = self.mutation_cardinality(selection)?;
+        if cardinality.maximum_matches != 1 || cardinality.selects_all {
             return Err(failure(ErrorCode::ExecutionUnsupported));
         }
         let id = self.point_id(selection.predicate)?;
