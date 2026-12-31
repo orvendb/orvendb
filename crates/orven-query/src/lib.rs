@@ -1,5 +1,13 @@
 mod aggregate;
 mod arguments;
+mod execution_error;
+mod read_selection;
+pub use execution_error::ExecutionError;
+pub use orven_branch as native_branch;
+pub use orven_catalog as native_catalog;
+pub use orven_storage as native_storage;
+pub use orven_tx as native_tx;
+pub use read_selection::PinnedSelection;
 mod execution_context;
 pub use execution_context::{ExecutionContext, NameResolution, ResourceName};
 mod branch_syntax;

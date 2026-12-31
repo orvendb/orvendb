@@ -55,6 +55,8 @@ pub enum ErrorCode {
     BindingExtra,
     BindingType,
     ContextMissing,
+    ReadOnlySnapshot,
+    SnapshotMismatch,
     Limit,
     Cancelled,
     Allocation,
@@ -93,6 +95,8 @@ impl ErrorCode {
             Self::BindingExtra => "orvenql.binding_extra",
             Self::BindingType => "orvenql.binding_type",
             Self::ContextMissing => "orvenql.context_missing",
+            Self::ReadOnlySnapshot => "orvenql.snapshot_read_only",
+            Self::SnapshotMismatch => "orvenql.snapshot_mismatch",
             Self::Limit => "orvenql.resource_limit",
             Self::Cancelled => "orvenql.cancelled",
             Self::Allocation => "orvenql.allocation",
@@ -237,6 +241,10 @@ impl ErrorCode {
                 "Invalid schema type; choose an explicit native type such as integer, unsigned, float, or decimal."
             }
             Self::Limit => "Language resource limit exceeded.",
+            Self::ReadOnlySnapshot => "Historical selections cannot be mutated.",
+            Self::SnapshotMismatch => {
+                "Snapshot is missing or belongs to another store, database, or branch."
+            }
             Self::ContextMissing => "An explicit namespace or default database is required.",
             Self::BindingExtra => "A supplied named parameter is not used by this script.",
             Self::BindingType => {
