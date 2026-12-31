@@ -1,5 +1,7 @@
 mod aggregate;
 mod arguments;
+mod evaluation;
+pub use evaluation::{EvaluatedValue, EvaluationContext, EvaluationLimits, TruthValue};
 mod comparison;
 pub use comparison::{compare_values, comparison_types, value_type};
 mod query_cursor;
