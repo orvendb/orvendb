@@ -136,7 +136,7 @@ impl BoundScript<'_, '_> {
                     .saturating_add(size.encoded_bytes)
                     .saturating_add(1024);
             }
-            target_bytes = target_bytes.saturating_add(512);
+            target_bytes = target_bytes.saturating_add(1024);
             encoded = encoded.saturating_add(512);
             if encoded > related.maximum_bytes.min(limits.maximum_response_bytes) {
                 return Err(failure(ErrorCode::Limit));

@@ -8,6 +8,7 @@ use orven_tx::CommittedChanges;
 use sha2::{Digest, Sha256};
 use std::io::Write;
 pub struct ComparisonAuthorization {
+    collection: orven_core::CollectionId,
     session: crate::limits::Budget,
     registry: orven_branch::RootRegistry,
     root: orven_storage::tree::TreeRoot,
@@ -89,6 +90,11 @@ impl BoundScript<'_, '_> {
             return Err(orven_core::Error::new(orven_core::ErrorKind::PermissionDenied).into());
         }
         Ok(ComparisonAuthorization {
+            collection: catalog
+                .collection()
+                .ok_or(orven_catalog::CatalogError::Missing)?
+                .id()
+                .clone(),
             session: self.script.arena().budget.clone(),
             registry: catalog.registry.clone(),
             root: catalog.root().clone(),
@@ -104,7 +110,9 @@ impl BoundScript<'_, '_> {
         cancel: &CancellationToken,
     ) -> Result<(), ExecutionError> {
         catalog.check(self, catalog.statement())?;
-        if !permit.session.same_session(&self.script.arena().budget)
+        if catalog.collection().map(|c| c.id()) != Some(&permit.collection)
+            || !permit.registry.same_authority(&catalog.registry)
+            || !permit.session.same_session(&self.script.arena().budget)
             || !permit.registry.same_authority(&catalog.registry)
             || !permit.root.same_version(catalog.root())
             || &permit.branch != catalog.selection().branch()

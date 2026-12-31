@@ -5,6 +5,8 @@ use crate::{
 use orven_core::{cancellation::CancellationToken, page::PageReader};
 use sha2::{Digest, Sha256};
 pub struct AnalyzeAuthorization {
+    collection: orven_core::CollectionId,
+    registry: orven_branch::RootRegistry,
     session: crate::limits::Budget,
     root: orven_storage::tree::TreeRoot,
     branch: orven_branch::BranchIdentity,
@@ -28,6 +30,12 @@ impl BoundScript<'_, '_> {
             }
         }
         Ok(AnalyzeAuthorization {
+            collection: catalog
+                .collection()
+                .ok_or(orven_catalog::CatalogError::Missing)?
+                .id()
+                .clone(),
+            registry: catalog.registry.clone(),
             session: self.script.arena().budget.clone(),
             root: catalog.root().clone(),
             branch: catalog.selection().branch().clone(),
@@ -43,7 +51,9 @@ impl BoundScript<'_, '_> {
         cancel: &CancellationToken,
     ) -> Result<serde_json::Value, ExecutionError> {
         let token = crate::query_deadline::window(limits, cancel)?;
-        if !permit.session.same_session(&self.script.arena().budget)
+        if catalog.collection().map(|c| c.id()) != Some(&permit.collection)
+            || !permit.registry.same_authority(&catalog.registry)
+            || !permit.session.same_session(&self.script.arena().budget)
             || !permit.root.same_version(catalog.root())
             || &permit.branch != catalog.selection().branch()
             || permit.query != self.normalized_query(catalog.statement(), &token)?
