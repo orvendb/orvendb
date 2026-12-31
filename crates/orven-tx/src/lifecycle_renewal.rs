@@ -76,6 +76,9 @@ impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
             orven_document::ValueLimits::default(),
             cancel,
         )?;
+        if policy.interval(&body)?.end() != Some(until) {
+            return Err(LifecycleError::Invalid.into());
+        }
         let document = orven_document::StoredDocument::new(
             view.document.identity().clone(),
             crate::catalog::catalog_revision()?,

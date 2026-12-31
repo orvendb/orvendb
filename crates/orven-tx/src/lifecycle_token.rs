@@ -114,6 +114,9 @@ impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
         {
             return Err(LifecycleError::Disallowed.into());
         }
+        if interval == view.metadata.override_interval {
+            return Err(LifecycleError::Disallowed.into());
+        }
         let mut meta = view.metadata;
         meta.override_interval = interval;
         meta.revision = crate::catalog::catalog_revision()?.to_bytes();

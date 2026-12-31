@@ -66,7 +66,11 @@ impl PolicyDefinition {
         }
         for (name, kind) in fields {
             let field = schema.fields().get(name).ok_or(LifecycleError::Invalid)?;
-            if field.kind != kind || !field.required || field.nullable {
+            if field.kind != kind
+                || !field.required
+                || field.nullable
+                || kind == ValueType::Timestamp && field.computed.is_some()
+            {
                 return Err(LifecycleError::Invalid);
             }
         }

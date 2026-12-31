@@ -6,7 +6,7 @@ impl<R: PageReader + ?Sized> DocumentSnapshot<'_, '_, R> {
         &self,
         cancel: &CancellationToken,
     ) -> Result<Option<BranchClock>, TransactionError> {
-        crate::document_snapshot::snapshot_bytes(
+        let record: Option<BranchClock> = crate::document_snapshot::snapshot_bytes(
             self.reader,
             self.root(),
             &lifecycle_root("clock")?,
@@ -15,7 +15,27 @@ impl<R: PageReader + ?Sized> DocumentSnapshot<'_, '_, R> {
             cancel,
         )?
         .map(|v| BranchClock::decode(&v).map_err(TransactionError::from))
-        .transpose()
+        .transpose()?;
+        if record
+            .as_ref()
+            .is_some_and(|c| c.mode() != ClockMode::Authoritative)
+        {
+            let entry = orven_branch::BranchCatalog::open(
+                self.reader,
+                self.pin.reference().catalog_root(),
+                cancel,
+            )?
+            .lookup(
+                self.branch().database(),
+                orven_branch::BranchSelector::Id(self.branch()),
+                cancel,
+            )?
+            .ok_or(orven_branch::BranchError::BranchMissing)?;
+            if entry.metadata().kind() == orven_branch::BranchKind::Main {
+                return Err(orven_lifecycle::LifecycleError::Denied.into());
+            }
+        }
+        Ok(record)
     }
 }
 impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
