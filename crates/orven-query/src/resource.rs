@@ -16,6 +16,9 @@ impl Identifier {
     pub fn is_quoted(&self) -> bool {
         self.quoted
     }
+    pub(crate) fn memory_bytes(&self) -> usize {
+        self.value.capacity()
+    }
     pub fn decode(token: Token, source: &str) -> Result<Self, LanguageError> {
         let raw = token
             .text(source)

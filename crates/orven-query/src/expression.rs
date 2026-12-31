@@ -1,5 +1,5 @@
 use crate::{
-    BinaryOperator, ErrorCode, Identifier, LanguageError, NumericLiteral, Span, Symbol, TokenKind,
+    BinaryOperator, ErrorCode, LanguageError, NumericLiteral, Span, Symbol, TokenKind,
     UnaryOperator, cursor::Cursor,
 };
 use orven_core::{cancellation::CancellationToken, value::DocumentValue};
@@ -9,8 +9,14 @@ pub struct ExprId(pub(crate) usize);
 pub enum ExprKind {
     Literal(DocumentValue),
     DurationMillis(u64),
-    Name(Identifier),
+    Path(crate::FieldPath),
     Binding(String),
+    Array(Vec<ExprId>),
+    Object(Vec<crate::ObjectField>),
+    Call {
+        function: crate::PureFunction,
+        argument: ExprId,
+    },
     Unary {
         operator: UnaryOperator,
         operand: ExprId,
@@ -27,7 +33,10 @@ impl ExprKind {
         match self {
             Self::Literal(_) => "literal",
             Self::DurationMillis(_) => "duration",
-            Self::Name(_) => "name",
+            Self::Path(_) => "path",
+            Self::Array(_) => "array",
+            Self::Object(_) => "object",
+            Self::Call { .. } => "call",
             Self::Binding(_) => "binding",
             Self::Unary { .. } => "unary",
             Self::Binary { .. } => "binary",
@@ -37,7 +46,12 @@ impl ExprKind {
     fn heap_bytes(&self) -> usize {
         match self {
             Self::Literal(DocumentValue::String(v)) | Self::Binding(v) => v.capacity(),
-            Self::Name(v) => v.as_str().len(),
+            Self::Path(v) => v.memory_bytes(),
+            Self::Array(v) => v.capacity() * size_of::<ExprId>(),
+            Self::Object(v) => {
+                v.capacity() * size_of::<crate::ObjectField>()
+                    + v.iter().map(crate::ObjectField::heap_bytes).sum::<usize>()
+            }
             _ => 0,
         }
     }
@@ -94,6 +108,18 @@ impl ExprArena {
         let depth = match &kind {
             ExprKind::Unary { operand, .. } | ExprKind::Group(operand) => depth_of(*operand)? + 1,
             ExprKind::Binary { left, right, .. } => depth_of(*left)?.max(depth_of(*right)?) + 1,
+            ExprKind::Call { argument, .. } => depth_of(*argument)? + 1,
+            ExprKind::Array(values) => {
+                values
+                    .iter()
+                    .try_fold(0usize, |d, id| depth_of(*id).map(|value| d.max(value)))?
+                    + 1
+            }
+            ExprKind::Object(fields) => {
+                fields.iter().try_fold(0usize, |d, field| {
+                    depth_of(field.value()).map(|value| d.max(value))
+                })? + 1
+            }
             _ => 1,
         };
         let bytes = size_of::<ExprNode>() + kind.heap_bytes();
@@ -200,6 +226,8 @@ impl<'source, 'cancel> ExpressionParser<'source, 'cancel> {
         let token = self.cursor.bump()?;
         let span = token.span();
         let kind = match token.kind() {
+            TokenKind::Symbol(Symbol::LeftBracket) => return self.array(span, depth),
+            TokenKind::Symbol(Symbol::LeftBrace) => return self.object(span, depth),
             TokenKind::Symbol(Symbol::LeftParen) => {
                 let inner = self.expression(0, depth + 1)?;
                 let end = self.cursor.expect(Symbol::RightParen)?;
@@ -261,7 +289,15 @@ impl<'source, 'cancel> ExpressionParser<'source, 'cancel> {
                         ExprKind::Literal(DocumentValue::Boolean(false))
                     }
                     (TokenKind::Identifier, "null") => ExprKind::Literal(DocumentValue::Null),
-                    _ => ExprKind::Name(Identifier::decode(token, self.cursor.lexed.source)?),
+                    _ => {
+                        if token.kind() == TokenKind::Identifier
+                            && self.cursor.current()?.kind() == TokenKind::Symbol(Symbol::LeftParen)
+                        {
+                            let name = self.cursor.raw(token)?.to_owned();
+                            return self.call(&name, span, depth);
+                        }
+                        return self.path(token);
+                    }
                 }
             }
             _ => return Err(LanguageError::new(ErrorCode::UnexpectedToken, span)),

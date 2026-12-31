@@ -1,6 +1,10 @@
+mod aggregate;
 mod cursor;
 mod diagnostic;
 mod expression;
+mod path;
+pub use aggregate::{ObjectField, PureFunction};
+pub use path::{FieldPath, PathRoot, PathSegment};
 mod grammar;
 mod lexer;
 mod literal;
