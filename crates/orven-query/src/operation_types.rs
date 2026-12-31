@@ -79,7 +79,10 @@ impl<R: PageReader + ?Sized> PinnedCatalog<'_, '_, R> {
                     Some(rule.kind)
                 },
                 nullable: rule.nullable,
-                may_be_missing: !rule.required,
+                may_be_missing: !rule.required
+                    || self
+                        .schema()
+                        .is_some_and(|s| s.identity().version().get() > 1),
             })
         } else if self
             .schema()
@@ -280,7 +283,8 @@ impl BoundScript<'_, '_> {
                                             Some(rule.kind)
                                         },
                                         nullable: rule.nullable,
-                                        may_be_missing: !rule.required,
+                                        may_be_missing: !rule.required
+                                            || schema.identity().version().get() > 1,
                                     },
                                 });
                             }

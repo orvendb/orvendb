@@ -1,5 +1,7 @@
 mod aggregate;
 mod arguments;
+mod document_dispatch;
+pub use document_dispatch::{QueryRow, StagedDocumentChange};
 mod catalog_dispatch;
 mod materialize;
 pub use catalog_dispatch::StagedCatalogChange;
