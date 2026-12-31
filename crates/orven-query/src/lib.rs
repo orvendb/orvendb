@@ -1,3 +1,5 @@
+mod incremental_eligibility;
+pub use incremental_eligibility::IncrementalEligibility;
 mod normalization;
 pub use normalization::QUERY_SEMANTIC_VERSION;
 mod group_execution;

@@ -16,6 +16,17 @@ struct Atom<'a> {
     value: &'a V,
 }
 impl BoundScript<'_, '_> {
+    pub(crate) fn shareable_filter<R: PageReader + ?Sized>(
+        &self,
+        catalog: &PinnedCatalog<'_, '_, R>,
+        cancel: &CancellationToken,
+    ) -> Result<bool, ExecutionError> {
+        match self.read_request(catalog.statement())?.filter {
+            None => Ok(true),
+            Some(filter) => self.scalar_atom(filter.root(), catalog, cancel, &mut Vec::new()),
+        }
+    }
+
     fn scalar_atom<'a, R: PageReader + ?Sized>(
         &'a self,
         id: ExprId,
