@@ -94,3 +94,29 @@ impl QueryOutput {
         Ok(())
     }
 }
+
+struct JsonCounter {
+    bytes: usize,
+    maximum: usize,
+}
+impl Write for JsonCounter {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        self.bytes = self
+            .bytes
+            .checked_add(bytes.len())
+            .filter(|n| *n <= self.maximum)
+            .ok_or_else(|| std::io::Error::other("query response limit"))?;
+        Ok(bytes.len())
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+pub(crate) fn json_size(
+    value: &serde_json::Value,
+    maximum: usize,
+) -> Result<usize, ExecutionError> {
+    let mut writer = JsonCounter { bytes: 0, maximum };
+    serde_json::to_writer(&mut writer, value).map_err(|_| failure(ErrorCode::Limit))?;
+    Ok(writer.bytes)
+}

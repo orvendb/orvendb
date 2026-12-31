@@ -119,6 +119,15 @@ impl BoundScript<'_, '_> {
         cancel: &CancellationToken,
     ) -> Result<QueryOutput, ExecutionError> {
         limits.validate()?;
+        if matches!(
+            self.script
+                .statements()
+                .get(catalog.statement() - 1)
+                .map(|s| s.parsed()),
+            Some(crate::ParsedOperation::DocumentExplain(_))
+        ) {
+            return Err(failure(ErrorCode::ExecutionUnsupported));
+        }
         if transaction.is_none()
             && self
                 .script
@@ -142,7 +151,7 @@ impl BoundScript<'_, '_> {
         }
         self.run_query(&plan, catalog, &mut transaction, limits, cancel)
     }
-    fn run_query<R: PageReader + ?Sized>(
+    pub(crate) fn run_query<R: PageReader + ?Sized>(
         &self,
         plan: &QueryPlan,
         catalog: &PinnedCatalog<'_, '_, R>,

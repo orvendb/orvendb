@@ -206,8 +206,23 @@ fn run_inner(path: &Path, args: &QueryArgs) -> Result<Value, LocalError> {
                     allocator,
                     clock: &WallClock,
                 };
-                let outcome = match bound.execute_script(&names, &directory, &mut runtime, &cancel)
-                {
+                let outcome = match bound.execute_script_authorized(
+                    &names,
+                    &directory,
+                    &mut runtime,
+                    &mut |requirement| {
+                        requirement.resource.store == *allocator.store_id()
+                            && requirement.resource.database == *database.scope()
+                            && matches!(
+                                requirement.action,
+                                orven_query::AuthorizationAction::Operation(
+                                    orven_query::Operation::DocumentRead
+                                        | orven_query::Operation::DocumentExplain
+                                )
+                            )
+                    },
+                    &cancel,
+                ) {
                     Ok(out) => out,
                     Err(e) => {
                         return Ok(

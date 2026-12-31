@@ -17,6 +17,7 @@ pub enum AuthorizationAction {
     Operation(Operation),
     ReadBranchSource,
 }
+#[derive(Clone)]
 pub struct AuthorizationResource {
     pub store: StoreId,
     pub database: DatabaseScope,
@@ -94,6 +95,17 @@ impl BoundScript<'_, '_> {
                     requested_name: None,
                     snapshot: catalog.selection().pin().reference().snapshot().cloned(),
                 },
+            });
+        }
+        if matches!(statement.parsed(),P::DocumentExplain(read)if read.analyze) {
+            let resource = requirements
+                .first()
+                .ok_or_else(|| failure(ErrorCode::InvalidArgument))?
+                .resource
+                .clone();
+            requirements.push(AuthorizationRequirement {
+                action: AuthorizationAction::Operation(Operation::DocumentRead),
+                resource,
             });
         }
         Ok(requirements)

@@ -9,6 +9,7 @@ pub enum Projection {
     Fields(Vec<ProjectionField>),
 }
 pub struct DocumentRead {
+    pub analyze: bool,
     pub group_by: Vec<crate::GroupKey>,
     pub aggregates: Vec<crate::AggregateSpec>,
     pub projection: Projection,
@@ -115,15 +116,12 @@ impl ExprArena {
                 ]
             },
         )?;
-        if explain
-            && let Some(id) = self.argument(root, "analyze")?
-            && self.boolean(id)?
-        {
-            return Err(crate::LanguageError::new(
-                crate::ErrorCode::ExecutionUnsupported,
-                self.syntax(id)?.span(),
-            ));
-        }
+        let analyze = explain
+            && self
+                .argument(root, "analyze")?
+                .map(|id| self.boolean(id))
+                .transpose()?
+                .unwrap_or(false);
         let pagination = self.pagination(root)?;
         let cursor = self.argument(root, "cursor")?;
         if let Some(id) = cursor
@@ -153,6 +151,7 @@ impl ExprArena {
             return Err(self.invalid(root));
         }
         Ok(DocumentRead {
+            analyze,
             group_by,
             aggregates,
             cursor,

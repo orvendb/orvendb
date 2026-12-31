@@ -99,6 +99,22 @@ impl BoundScript<'_, '_> {
         runtime: &mut ScriptRuntime<'reader, 'source, '_, '_, R, I>,
         cancel: &CancellationToken,
     ) -> Result<ScriptOutcome, ExecutionError> {
+        self.execute_script_authorized(names, directory, runtime, &mut |_| false, cancel)
+    }
+    pub fn execute_script_authorized<
+        'reader,
+        'source,
+        R: PageReader + ?Sized,
+        D: PageReader + ?Sized,
+        I: JournalIo,
+    >(
+        &self,
+        names: &NameResolution<'_, '_>,
+        directory: &DirectoryCatalog<'_, '_, D>,
+        runtime: &mut ScriptRuntime<'reader, 'source, '_, '_, R, I>,
+        authorize_analyze: &mut dyn FnMut(&crate::AuthorizationRequirement) -> bool,
+        cancel: &CancellationToken,
+    ) -> Result<ScriptOutcome, ExecutionError> {
         let ScriptRuntime {
             reader,
             registry,
@@ -228,8 +244,19 @@ impl BoundScript<'_, '_> {
                         }
                         result.mark(StatementStatus::RolledBack);
                     }
-                    P::DocumentExplain(_) => {
-                        result.explanation = Some(self.explain_plan(&pinned, cancel)?);
+                    P::DocumentExplain(read) => {
+                        result.explanation = Some(if read.analyze {
+                            let permit =
+                                self.authorize_explain(&pinned, authorize_analyze, cancel)?;
+                            self.explain_analyze(
+                                &pinned,
+                                &permit,
+                                crate::QueryExecutionLimits::default(),
+                                cancel,
+                            )?
+                        } else {
+                            self.explain_plan(&pinned, cancel)?
+                        });
                     }
                     P::DocumentRead(read) => {
                         let pagination = self.pagination(number)?;

@@ -1,3 +1,6 @@
+mod explain_analyze;
+mod planned_execution;
+pub use explain_analyze::AnalyzeAuthorization;
 mod query_statistics;
 pub use query_statistics::QueryStatistics;
 mod query_memory;
