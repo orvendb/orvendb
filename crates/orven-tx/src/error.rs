@@ -65,6 +65,7 @@ impl TransactionError {
     }
     pub fn retry_guidance(&self) -> &'static str {
         match self {
+            Self::Lifecycle(error) => error.retry_guidance(),
             Self::CommitIndeterminate { .. } | Self::GroupCommitIndeterminate { .. } => {
                 "Reconcile the durable transaction outcome before retrying."
             }

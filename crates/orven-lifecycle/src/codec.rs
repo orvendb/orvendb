@@ -22,7 +22,7 @@ pub trait LifecycleValue: Serialize + DeserializeOwned + Sized {
                 .ok_or(LifecycleError::Encoding)?,
         )
         .map_err(|_| LifecycleError::Encoding)?;
-        value.validate()?;
+        value.validate().map_err(|_| LifecycleError::Encoding)?;
         Ok(value)
     }
 }

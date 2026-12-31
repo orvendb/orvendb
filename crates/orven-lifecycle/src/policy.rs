@@ -78,7 +78,7 @@ impl PolicyDefinition {
             timestamp(&self.rules.sources.from)?,
             timestamp(&self.rules.sources.until)?,
         )
-        .map_err(LifecycleError::from)
+        .map_err(|_| LifecycleError::Invalid)
     }
     pub fn conditions_allow(&self, body: &DocumentBody) -> Result<bool, LifecycleError> {
         match &self.rules.sources.activation {

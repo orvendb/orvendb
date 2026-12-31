@@ -60,6 +60,13 @@ impl LifecycleValue for RecordLifecycle {
         if let Some(policy) = &self.policy {
             policy.validate()?;
         }
+        if matches!(
+            self.state,
+            LifecycleState::Suspended | LifecycleState::Archived
+        ) && self.reason.is_none()
+        {
+            return Err(LifecycleError::Invalid);
+        }
         if self.document == [0; 16]
             || self.revision == [0; 16]
             || self

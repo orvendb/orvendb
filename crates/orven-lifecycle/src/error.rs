@@ -19,6 +19,48 @@ pub enum LifecycleError {
     Source(orven_core::Error),
 }
 impl LifecycleError {
+    pub fn message(&self) -> &'static str {
+        match self {
+            Self::Deleted => "The record was explicitly deleted.",
+            Self::Archived => "The record is archived and cannot perform this transition.",
+            Self::DependenciesInvalid => {
+                "Required dependency evidence is missing, stale, unauthorized, or ineffective."
+            }
+            Self::Expired => "The effective deadline has been reached.",
+            Self::ConditionFailed => {
+                "The interval or declared activation conditions do not permit this transition."
+            }
+            Self::PolicyChanged => {
+                "The record is not bound to the expected active lifecycle policy."
+            }
+            Self::Conflict => "The document or lifecycle revision changed.",
+            Self::Missing => "Required lifecycle data or its source record is missing.",
+            Self::Denied => "The lifecycle operation is outside the authorized scope.",
+            Self::Disallowed => "The policy or stored lifecycle state disallows this operation.",
+            Self::Encoding => "Stored lifecycle data has an invalid format or invariant.",
+            Self::Invalid => "Lifecycle input or required source fields are invalid.",
+            Self::Limit => "The lifecycle operation exceeds its resource limit.",
+            Self::ClockRollback => {
+                "Authoritative engine time moved behind its observed safe boundary."
+            }
+            Self::Poisoned => "The authoritative clock guard is unavailable.",
+            Self::Source(_) => "A lifecycle engine source failed.",
+        }
+    }
+    pub fn retry_guidance(&self) -> &'static str {
+        match self {
+            Self::ClockRollback => {
+                "Restore trusted engine time to the observed boundary before retrying."
+            }
+            Self::Poisoned => "Inspect and reinitialize the clock guard before retrying.",
+            Self::Conflict | Self::PolicyChanged | Self::DependenciesInvalid => {
+                "Reload document, lifecycle, policy and dependency evidence in a new transaction before retrying."
+            }
+            Self::Encoding => "Inspect and recover stored lifecycle data before retrying.",
+            Self::Limit => "Reduce the operation to the supported lifecycle budget.",
+            _ => "Resolve the lifecycle condition or authorization before retrying.",
+        }
+    }
     pub fn code(&self) -> &'static str {
         match self {
             Self::Deleted => "lifecycle_deleted",
