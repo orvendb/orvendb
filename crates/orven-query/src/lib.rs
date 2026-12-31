@@ -4,6 +4,8 @@ mod grammar;
 mod lexer;
 mod literal;
 mod number;
+mod parameter;
+pub use parameter::NamedParameter;
 mod string;
 pub use literal::parse_literal;
 pub use string::decode_string;

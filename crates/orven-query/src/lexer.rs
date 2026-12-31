@@ -263,7 +263,19 @@ impl<'source, 'cancel> Scanner<'source, 'cancel> {
                 self.number()?;
                 TokenKind::Number
             }
-            Some('$') => return Err(failure(ErrorCode::InvalidParameter, start, start + 1)),
+            Some('$') => {
+                self.advance();
+                if !self.peek().is_some_and(name_start) {
+                    return Err(failure(ErrorCode::InvalidParameter, start, self.position));
+                }
+                while self.peek().is_some_and(name_continue) {
+                    self.advance();
+                }
+                if self.position - start > 129 {
+                    return Err(failure(ErrorCode::Limit, start, self.position));
+                }
+                TokenKind::Parameter
+            }
             Some('"') => {
                 self.string()?;
                 TokenKind::String
