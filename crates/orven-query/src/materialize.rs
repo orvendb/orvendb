@@ -72,6 +72,7 @@ impl Builder<'_, '_, '_, '_> {
                     ValueLimits::default(),
                 )?)
             }
+            ExprKind::Group(inner) => self.value(*inner),
             ExprKind::Array(values) => {
                 self.charge(16, 1, values.len().saturating_mul(size_of::<V>()))?;
                 let mut output = Vec::new();

@@ -65,52 +65,6 @@ pub struct ScriptRuntime<'reader, 'source, 'a, 'store, R: PageReader + ?Sized, I
     pub clock: &'a dyn AuthoritativeClock,
 }
 impl BoundScript<'_, '_> {
-    pub fn validate_execution(&self, cancel: &CancellationToken) -> Result<(), ExecutionError> {
-        for (index, statement) in self.script.statements().iter().enumerate() {
-            crate::lexer::check_cancel(cancel, statement.span().start())?;
-            let unsupported = || {
-                crate::LanguageError::new(ErrorCode::ExecutionUnsupported, statement.span())
-                    .in_statement(index + 1)
-            };
-            if let Some(declaration) = statement.body().schema() {
-                self.schema_definition(declaration, cancel)?;
-            }
-            match statement.parsed() {
-                P::DocumentRead(read) => {
-                    self.point_id(read.filter)?;
-                    if read.cursor.is_some() || self.pagination(index + 1)?.offset != 0 {
-                        return Err(unsupported().into());
-                    }
-                }
-                P::DocumentUpdate(update) => {
-                    self.point_id(update.selection.predicate)?;
-                    let cardinality = self.mutation_cardinality(&update.selection)?;
-                    if cardinality.maximum_matches != 1
-                        || cardinality.selects_all
-                        || update.unset.iter().any(|id| {
-                            self.script.arena().field_path(*id).is_ok_and(|p| {
-                                p.segments()
-                                    .iter()
-                                    .any(|s| matches!(s, crate::PathSegment::Index(_)))
-                            })
-                        })
-                    {
-                        return Err(unsupported().into());
-                    }
-                }
-                P::DocumentDelete(delete) => {
-                    self.point_id(delete.selection.predicate)?;
-                    let cardinality = self.mutation_cardinality(&delete.selection)?;
-                    if cardinality.maximum_matches != 1 || cardinality.selects_all {
-                        return Err(unsupported().into());
-                    }
-                }
-                P::DocumentExplain(_) => return Err(unsupported().into()),
-                _ => {}
-            }
-        }
-        Ok(())
-    }
     pub fn execute_script<
         'reader,
         'source,

@@ -1,3 +1,5 @@
+mod capability_validation;
+pub use capability_validation::ExecutionCapability;
 mod migration_ledger;
 pub use migration_ledger::{MigrationRecord, MigrationStage};
 mod migrations;
