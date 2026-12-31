@@ -12,6 +12,7 @@ use orven_lifecycle::{
 pub enum LifecycleOperation {
     AssignValidity,
     ConfigurePolicy,
+    ReadDependency,
     Transition(orven_lifecycle::LifecycleAction),
 }
 pub struct LifecycleRequirement {

@@ -1,3 +1,5 @@
+mod lifecycle_reactivation;
+pub use lifecycle_reactivation::LifecycleDependencyEvidence;
 mod lifecycle_activation;
 mod lifecycle_reads;
 mod lifecycle_renewal;
