@@ -1,3 +1,5 @@
+mod join_execution;
+pub use join_execution::{JoinExecutionLimits, JoinKind, JoinOutput, JoinPair, JoinRequest};
 mod reference_traversal;
 mod related_encoding;
 mod related_scope;
