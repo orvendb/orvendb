@@ -58,6 +58,13 @@ impl BoundScript<'_, '_> {
             }
             index += 1;
         }
+        if !read.aggregates.is_empty() {
+            if !matches!(plan.operators().get(index),Some(O::Aggregate(specs))if specs==&read.aggregates)
+            {
+                return Err(failure(ErrorCode::InvalidArgument));
+            }
+            index += 1;
+        }
         let Some(O::Sort(order)) = plan.operators().get(index) else {
             return Err(failure(ErrorCode::InvalidArgument));
         };

@@ -57,6 +57,7 @@ pub struct StatementResult {
     pub row: Option<QueryRow>,
     pub rows: Vec<QueryRow>,
     pub next_cursor: Option<crate::QueryCursor>,
+    pub aggregate: Option<orven_core::value::DocumentValue>,
     pub explanation: Option<serde_json::Value>,
     pub document: Option<StagedDocumentChange>,
     pub catalog: Option<StagedCatalogChange>,
@@ -161,6 +162,7 @@ impl BoundScript<'_, '_> {
                     row: None,
                     rows: Vec::new(),
                     next_cursor: None,
+                    aggregate: None,
                     explanation: None,
                     document: None,
                     catalog: None,
@@ -232,6 +234,7 @@ impl BoundScript<'_, '_> {
                         if self.point_id(read.filter).is_ok()
                             && pagination.offset == 0
                             && read.cursor.is_none()
+                            && read.aggregates.is_empty()
                         {
                             result.row = match lease.as_mut() {
                                 Some(lease) => lease.read_exact(self, &pinned, cancel)?,
@@ -253,9 +256,23 @@ impl BoundScript<'_, '_> {
                             };
                             result.rows = output.rows;
                             result.next_cursor = output.next;
+                            result.aggregate = output.aggregate;
                         }
-                        result.affected =
-                            Some(result.rows.len() + usize::from(result.row.is_some()));
+                        result.affected = Some(
+                            result.rows.len()
+                                + usize::from(result.row.is_some())
+                                + usize::from(result.aggregate.is_some()),
+                        );
+                        if let Some(value) = &result.aggregate {
+                            self.script.arena().budget.charge(
+                                orven_document::measure_value(
+                                    value,
+                                    orven_document::ValueLimits::default(),
+                                )?
+                                .estimated_memory_bytes,
+                                statement.span(),
+                            )?;
+                        }
                         for row in &result.rows {
                             self.script.arena().budget.charge(
                                 orven_document::measure_value(
@@ -397,6 +414,7 @@ impl BoundScript<'_, '_> {
                         row: None,
                         rows: Vec::new(),
                         next_cursor: None,
+                        aggregate: None,
                         explanation: None,
                         document: None,
                         catalog: None,

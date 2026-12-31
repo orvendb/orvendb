@@ -1,3 +1,6 @@
+mod aggregate_execution;
+mod aggregate_syntax;
+pub use aggregate_syntax::{AggregateKind, AggregateSpec};
 mod bounded_sort;
 mod query_execution;
 mod read_cursor;

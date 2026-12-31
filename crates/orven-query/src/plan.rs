@@ -40,6 +40,7 @@ pub struct PlannedLimit {
 }
 pub enum LogicalOperator {
     Scan(LogicalScan),
+    Aggregate(Vec<crate::AggregateSpec>),
     Limit(PlannedLimit),
     Sort(PlannedOrdering),
     Project(PlannedProjection),
@@ -171,23 +172,29 @@ impl BoundScript<'_, '_> {
         let mut keys = Vec::new();
         keys.try_reserve_exact(read.ordering.len())?;
         keys.extend(read.ordering.iter().cloned());
+        if !read.aggregates.is_empty() {
+            operators.push(LogicalOperator::Aggregate(read.aggregates.clone()));
+        }
         operators.push(LogicalOperator::Sort(PlannedOrdering {
             keys,
             record_id_tiebreaker: orven_index::Direction::Ascending,
             natural_collection_order,
         }));
         let pagination = self.pagination(catalog.statement())?;
-        let scan_row_bound =
-            if read.filter.is_none() && natural_collection_order && read.cursor.is_none() {
-                Some(
-                    pagination
-                        .offset
-                        .checked_add(pagination.limit)
-                        .ok_or_else(|| failure(ErrorCode::Limit))?,
-                )
-            } else {
-                None
-            };
+        let scan_row_bound = if read.filter.is_none()
+            && natural_collection_order
+            && read.cursor.is_none()
+            && read.aggregates.is_empty()
+        {
+            Some(
+                pagination
+                    .offset
+                    .checked_add(pagination.limit)
+                    .ok_or_else(|| failure(ErrorCode::Limit))?,
+            )
+        } else {
+            None
+        };
         operators.push(LogicalOperator::Limit(PlannedLimit {
             limit: pagination.limit,
             offset: pagination.offset,

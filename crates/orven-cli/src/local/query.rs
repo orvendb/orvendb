@@ -68,6 +68,19 @@ fn row_json(row: orven_query::QueryRow) -> Result<Value, LocalError> {
         json!({"identity":{"store":row.identity.store().as_str(),"namespace":row.identity.database().namespace.as_str(),"database":row.identity.database().database.as_str(),"collection":row.identity.collection().as_str(),"record":row.identity.record().as_str()},"revision":row.revision.to_string(),"schema_version":row.schema.map(|s|s.version().get()),"document":({let mut decoder=serde_json::Deserializer::from_slice(&bytes);decoder.disable_recursion_limit();let value=Value::deserialize(&mut decoder).map_err(|_|LocalError::input("result encoding failed"))?;decoder.end().map_err(|_|LocalError::input("result encoding failed"))?;value})}),
     )
 }
+fn aggregate_json(value: orven_core::value::DocumentValue) -> Result<Value, LocalError> {
+    let body = DocumentBody::new(value, ValueLimits::default())?;
+    let mut bytes = Vec::new();
+    write_json_document(&mut bytes, None, &body, ValueLimits::default(), 8_388_608)?;
+    let mut decoder = serde_json::Deserializer::from_slice(&bytes);
+    decoder.disable_recursion_limit();
+    let mut value = Value::deserialize(&mut decoder)
+        .map_err(|_| LocalError::input("aggregate output encoding failed"))?;
+    value
+        .as_object_mut()
+        .and_then(|v| v.remove("body"))
+        .ok_or_else(|| LocalError::input("aggregate output encoding failed"))
+}
 pub fn result_json(result: StatementResult) -> Result<Value, LocalError> {
     let row = result.row.map(row_json).transpose()?;
     let rows = result
@@ -75,6 +88,7 @@ pub fn result_json(result: StatementResult) -> Result<Value, LocalError> {
         .into_iter()
         .map(row_json)
         .collect::<Result<Vec<_>, _>>()?;
+    let aggregate = result.aggregate.map(aggregate_json).transpose()?;
     let catalog = match result.catalog {
         Some(C::CollectionCreated(c) | C::CollectionRetired(c)) => {
             Some(super::catalog::collection_json(&c))
@@ -91,7 +105,7 @@ pub fn result_json(result: StatementResult) -> Result<Value, LocalError> {
         None => None,
     };
     Ok(
-        json!({"statement":result.statement,"operation":result.operation.spelling(),"status":result.status,"row":row,"rows":rows,"has_more":result.next_cursor.is_some(),"explain":result.explanation,"documents":result.documents,"affected":result.affected,"transaction":result.transaction,"branch":result.branch.map(|b|b.id().as_str().to_owned()),"catalog":catalog,"receipt":result.receipt}),
+        json!({"statement":result.statement,"operation":result.operation.spelling(),"status":result.status,"row":row,"rows":rows,"aggregate":aggregate,"has_more":result.next_cursor.is_some(),"explain":result.explanation,"documents":result.documents,"affected":result.affected,"transaction":result.transaction,"branch":result.branch.map(|b|b.id().as_str().to_owned()),"catalog":catalog,"receipt":result.receipt}),
     )
 }
 pub fn run(path: &Path, args: &QueryArgs) -> Result<Value, LocalError> {

@@ -8,6 +8,7 @@ use orven_document::ValueType;
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ResultType {
     Rows,
+    Aggregate,
     Mutation,
     Catalog,
     Branch,
@@ -329,6 +330,30 @@ impl BoundScript<'_, '_> {
                             return Err(self.bad(expression).into());
                         }
                         pending |= kind.is_none();
+                    }
+                }
+                if !read.aggregates.is_empty() {
+                    if !matches!(statement.parsed(), P::DocumentExplain(_)) {
+                        result.result = ResultType::Aggregate;
+                    }
+                    result.fields.clear();
+                    result.open_fields = false;
+                    for spec in &read.aggregates {
+                        if let Some(field) = spec.field {
+                            self.typed_expression(field, catalog, &mut pending, cancel)?;
+                        }
+                        result.fields.push(OutputField {
+                            name: self
+                                .script
+                                .arena()
+                                .budget
+                                .copy(&spec.alias, statement.span())?,
+                            value: InferredType {
+                                kind: Some(ValueType::Unsigned),
+                                nullable: false,
+                                may_be_missing: false,
+                            },
+                        });
                     }
                 }
             }

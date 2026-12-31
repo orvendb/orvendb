@@ -46,6 +46,7 @@ impl QueryExecutionLimits {
     }
 }
 pub struct QueryOutput {
+    pub aggregate: Option<orven_core::value::DocumentValue>,
     pub next: Option<crate::QueryCursor>,
     pub rows: Vec<QueryRow>,
     pub scanned_records: usize,
@@ -99,6 +100,8 @@ impl BoundScript<'_, '_> {
         cancel: &CancellationToken,
     ) -> Result<QueryOutput, ExecutionError> {
         let pagination = self.pagination(plan.statement())?;
+        let specs = &self.read_request(plan.statement())?.aggregates;
+        let mut aggregate = crate::aggregate_execution::AggregateAccumulator::new(specs);
         let page_mode = self.read_request(plan.statement())?.cursor.is_some();
         let context = if page_mode {
             Some(self.cursor_context(plan, catalog, cancel)?)
@@ -189,6 +192,11 @@ impl BoundScript<'_, '_> {
             }
             let filtered = self.filter_batch(plan, catalog, raw, cancel)?;
             for row in filtered {
+                if !specs.is_empty() {
+                    aggregate.observe(self, specs, &row, cancel)?;
+                    matching = matching.saturating_add(1);
+                    continue;
+                }
                 let keep = blocking
                     || (matching >= offset && matching.saturating_sub(offset) < pagination.limit);
                 matching = matching.saturating_add(1);
@@ -219,6 +227,21 @@ impl BoundScript<'_, '_> {
             if !more {
                 break;
             }
+        }
+        if !specs.is_empty() {
+            let value = aggregate.finish(specs)?;
+            if orven_document::measure_value(&value, orven_document::ValueLimits::default())?
+                .estimated_memory_bytes
+                > limits.maximum_result_bytes
+            {
+                return Err(failure(ErrorCode::Limit));
+            }
+            return Ok(QueryOutput {
+                aggregate: Some(value),
+                rows: Vec::new(),
+                next: None,
+                scanned_records: scanned,
+            });
         }
         if blocking {
             rows = self.sort_rows(plan, catalog, rows, limits.maximum_sort_bytes, cancel)?;
@@ -265,6 +288,7 @@ impl BoundScript<'_, '_> {
             None
         };
         Ok(QueryOutput {
+            aggregate: None,
             next,
             rows: projected,
             scanned_records: scanned,

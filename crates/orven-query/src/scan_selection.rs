@@ -13,7 +13,10 @@ impl BoundScript<'_, '_> {
         let estimates = self.cost_estimates(catalog, cancel)?;
         let mut best = estimates.collection.estimated_work;
         plan.selection_reason = "collection_preferred_or_unknown_statistics";
-        for candidate in &estimates.indexes {
+        for candidate in estimates.indexes.iter().filter(|_| {
+            self.read_request(catalog.statement())
+                .is_ok_and(|r| r.aggregates.is_empty())
+        }) {
             if let (Some(bounds), Some(cost), Some(current)) = (
                 &candidate.candidate.bounds,
                 candidate.cost.as_ref().and_then(|c| c.estimated_work),
@@ -38,6 +41,13 @@ impl BoundScript<'_, '_> {
                     limit.scan_row_bound = None;
                 }
             }
+        }
+        if !self
+            .read_request(catalog.statement())?
+            .aggregates
+            .is_empty()
+        {
+            plan.selection_reason = "canonical_aggregate_collection_order";
         }
         let bytes = estimates
             .indexes

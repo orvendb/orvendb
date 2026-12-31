@@ -26,6 +26,7 @@ impl BoundScript<'_, '_> {
             operators.push(match operator{
             O::Scan(LogicalScan::Collection{collection,..})=>json!({"operator":"collection_scan","collection":collection.as_str()}),
             O::Scan(LogicalScan::Index{definition,..})=>json!({"operator":"index_scan","index":definition.name(),"generation":definition.generation().map_err(orven_tx::TransactionError::from)?.to_string(),"residual_filter":true}),
+            O::Aggregate(specs)=>json!({"operator":"aggregate","aggregates":specs.iter().map(|s|json!({"alias":s.alias,"op":s.kind.label(),"has_expression":s.field.is_some()})).collect::<Vec<_>>()}),
             O::Filter{runtime_type_checks,..}=>json!({"operator":"filter","deterministic":true,"runtime_type_checks":runtime_type_checks}),
             O::Project(PlannedProjection::All)=>json!({"operator":"project","fields":"all"}),
             O::Project(PlannedProjection::Fields(fields))=>json!({"operator":"project","fields":fields.iter().map(|f|json!({"alias":f.alias,"type":f.value.kind.map(|k|k.label()),"nullable":f.value.nullable,"may_be_missing":f.value.may_be_missing})).collect::<Vec<_>>()}),

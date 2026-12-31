@@ -9,6 +9,7 @@ pub enum Projection {
     Fields(Vec<ProjectionField>),
 }
 pub struct DocumentRead {
+    pub aggregates: Vec<crate::AggregateSpec>,
     pub projection: Projection,
     pub filter: Option<crate::TypedFilter>,
     pub ordering: Vec<crate::SortKey>,
@@ -88,11 +89,26 @@ impl ExprArena {
             root,
             if explain {
                 &[
-                    "select", "filter", "sort", "limit", "offset", "cursor", "snapshot", "analyze",
+                    "select",
+                    "filter",
+                    "sort",
+                    "limit",
+                    "offset",
+                    "cursor",
+                    "snapshot",
+                    "aggregate",
+                    "analyze",
                 ]
             } else {
                 &[
-                    "select", "filter", "sort", "limit", "offset", "cursor", "snapshot",
+                    "select",
+                    "filter",
+                    "sort",
+                    "limit",
+                    "offset",
+                    "cursor",
+                    "snapshot",
+                    "aggregate",
                 ]
             },
         )?;
@@ -120,7 +136,17 @@ impl ExprArena {
                 .parse::<orven_core::identifier::SnapshotId>()
                 .map_err(|_| self.invalid(id))?;
         }
+        let aggregates = self.aggregate_specs(root, cancel)?;
+        if !aggregates.is_empty()
+            && (self.argument(root, "select")?.is_some()
+                || self.argument(root, "sort")?.is_some()
+                || self.argument(root, "offset")?.is_some()
+                || cursor.is_some())
+        {
+            return Err(self.invalid(root));
+        }
         Ok(DocumentRead {
+            aggregates,
             cursor,
             snapshot,
             pagination,
