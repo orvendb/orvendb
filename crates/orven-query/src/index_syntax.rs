@@ -12,7 +12,25 @@ pub struct IndexCreate {
     pub unique: bool,
     pub sparse: bool,
 }
+pub struct IndexMaintenance {
+    pub name: ExprId,
+    pub if_generation: ExprId,
+}
 impl ExprArena {
+    pub(crate) fn index_maintenance(
+        &self,
+        root: ExprId,
+    ) -> Result<IndexMaintenance, LanguageError> {
+        self.arguments(root, &["name", "ifGeneration"])?;
+        let name = self.required(root, "name")?;
+        self.index_name(name)?;
+        let if_generation = self.required(root, "ifGeneration")?;
+        self.revision(if_generation)?;
+        Ok(IndexMaintenance {
+            name,
+            if_generation,
+        })
+    }
     pub(crate) fn bare_word(&self, id: ExprId) -> Result<&str, LanguageError> {
         if let ExprKind::Path(path) = self.syntax(id)?.kind()
             && path.root() == PathRoot::Document

@@ -12,6 +12,8 @@ pub enum ParsedOperation {
     CollectionCreate(CollectionCreate),
     CollectionDrop(CollectionDrop),
     IndexCreate(crate::IndexCreate),
+    IndexDrop(crate::IndexMaintenance),
+    IndexRebuild(crate::IndexMaintenance),
 }
 pub(crate) fn describe(
     arena: &ExprArena,
@@ -22,6 +24,8 @@ pub(crate) fn describe(
         return Ok(ParsedOperation::Pending);
     };
     Ok(match operation {
+        Operation::IndexDrop => ParsedOperation::IndexDrop(arena.index_maintenance(root)?),
+        Operation::IndexRebuild => ParsedOperation::IndexRebuild(arena.index_maintenance(root)?),
         Operation::CollectionDrop => {
             arena.arguments(root, &["ifRevision"])?;
             let if_revision = arena.required(root, "ifRevision")?;
