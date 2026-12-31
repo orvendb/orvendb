@@ -304,9 +304,35 @@ impl BoundScript<'_, '_> {
                 let V::Array(values) = self.materialize(request.documents, cancel)? else {
                     return Err(self.bad(request.documents).into());
                 };
+                let batch = DocumentBatchLimits::default();
+                if values.is_empty() || values.len() > batch.maximum_records {
+                    return Err(failure(ErrorCode::Limit));
+                }
+                let schema = tx.active_schema(collection.id(), cancel)?;
                 let mut inputs = Vec::new();
                 inputs.try_reserve_exact(values.len())?;
+                let mut bytes = 0usize;
                 for value in values {
+                    crate::lexer::check_cancel(cancel, 0)?;
+                    let value = match &schema {
+                        Some(schema) => {
+                            schema.definition().prepare(value, ValueLimits::default())?
+                        }
+                        None => value,
+                    };
+                    let footprint = orven_document::measure_value(&value, ValueLimits::default())?;
+                    bytes = bytes
+                        .saturating_add(footprint.estimated_memory_bytes)
+                        .saturating_add(footprint.encoded_bytes)
+                        .saturating_add(1024);
+                    if bytes > batch.maximum_input_bytes
+                        || bytes
+                            > tx.limits()
+                                .maximum_bytes()
+                                .saturating_sub(tx.tracked_bytes())
+                    {
+                        return Err(failure(ErrorCode::Limit));
+                    }
                     inputs.push(DocumentInput { id: None, value });
                 }
                 let (tx, pending) = tx.insert_documents(
