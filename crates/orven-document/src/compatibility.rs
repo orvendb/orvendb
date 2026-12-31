@@ -4,6 +4,7 @@ use crate::{SchemaDefinition, ValueType};
 pub enum CompatibilityIssueKind {
     VersionOrder,
     NumericBoundsNarrowed,
+    EnumerationNarrowed,
     UnknownFieldsNarrowed,
     FieldRemoved,
     TypeNarrowed,
@@ -56,6 +57,12 @@ impl SchemaDefinition {
                         })
                     }) {
                         issue(Some(name), CompatibilityIssueKind::NumericBoundsNarrowed);
+                    }
+                    if !new.enumeration.is_empty()
+                        && (old.enumeration.is_empty()
+                            || old.enumeration.iter().any(|v| !new.enumeration.contains(v)))
+                    {
+                        issue(Some(name), CompatibilityIssueKind::EnumerationNarrowed);
                     }
                     if new.kind != old.kind && new.kind != ValueType::Any {
                         issue(Some(name), CompatibilityIssueKind::TypeNarrowed)

@@ -57,6 +57,7 @@ impl ValueType {
 }
 #[derive(Clone, Debug, PartialEq)]
 pub struct FieldRule {
+    pub enumeration: Vec<String>,
     pub minimum: Option<DocumentValue>,
     pub maximum: Option<DocumentValue>,
     pub reference_target: Option<crate::ReferenceTarget>,
@@ -69,6 +70,7 @@ pub struct FieldRule {
 impl FieldRule {
     pub fn new(kind: ValueType) -> Self {
         Self {
+            enumeration: Vec::new(),
             minimum: None,
             maximum: None,
             reference_target: None,
@@ -86,6 +88,8 @@ impl FieldRule {
             matches!(value,DocumentValue::Reference(reference) if self.reference_target.as_ref().is_none_or(|target|target.accepts(reference)))
         } else {
             (self.kind == ValueType::Any || self.kind.label() == value.kind())
+                && (self.enumeration.is_empty()
+                    || matches!(value, DocumentValue::String(v) if self.enumeration.contains(v)))
                 && self
                     .minimum
                     .as_ref()
@@ -110,6 +114,18 @@ impl FieldRule {
                 fields.insert(name.into(), value.clone());
             }
         }
+        if !self.enumeration.is_empty() {
+            fields.insert(
+                "enum".into(),
+                DocumentValue::Array(
+                    self.enumeration
+                        .iter()
+                        .cloned()
+                        .map(DocumentValue::String)
+                        .collect(),
+                ),
+            );
+        }
         if let Some(value) = &self.default {
             fields.insert("default".into(), value.clone());
         }
@@ -126,7 +142,7 @@ impl FieldRule {
             return Err(DocumentError::Encoding);
         };
         if fields.len() < 2
-            || fields.len() > 8
+            || fields.len() > 9
             || fields.keys().any(|key| {
                 !matches!(
                     key.as_str(),
@@ -138,6 +154,7 @@ impl FieldRule {
                         | "reference_target"
                         | "minimum"
                         | "maximum"
+                        | "enum"
                 )
             })
         {
@@ -150,6 +167,22 @@ impl FieldRule {
             return Err(DocumentError::Encoding);
         };
         Ok(Self {
+            enumeration: match fields.get("enum") {
+                None => Vec::new(),
+                Some(DocumentValue::Array(values)) if !values.is_empty() && values.len() <= 128 => {
+                    values
+                        .iter()
+                        .map(|v| {
+                            if let DocumentValue::String(v) = v {
+                                Ok(v.clone())
+                            } else {
+                                Err(DocumentError::Encoding)
+                            }
+                        })
+                        .collect::<Result<_, _>>()?
+                }
+                _ => return Err(DocumentError::Encoding),
+            },
             minimum: fields.get("minimum").cloned(),
             maximum: fields.get("maximum").cloned(),
             reference_target: fields
@@ -357,6 +390,19 @@ impl SchemaDefinition {
         }
         for (name, rule) in &fields {
             check_field_name(name)?;
+            if rule.enumeration.len() > 128 {
+                return Err(DocumentError::Limit);
+            }
+            if !rule.enumeration.is_empty()
+                && (rule.kind != ValueType::String
+                    || rule
+                        .enumeration
+                        .iter()
+                        .enumerate()
+                        .any(|(i, v)| rule.enumeration.iter().take(i).any(|p| p == v)))
+            {
+                return Err(DocumentError::TypeMismatch);
+            }
             for bound in [&rule.minimum, &rule.maximum].into_iter().flatten() {
                 if bound.kind() != rule.kind.label() || numeric_order(bound, bound).is_none() {
                     return Err(DocumentError::TypeMismatch);
@@ -459,7 +505,7 @@ impl SchemaDefinition {
         if self
             .fields
             .values()
-            .any(|r| r.minimum.is_some() || r.maximum.is_some())
+            .any(|r| !r.enumeration.is_empty() || r.minimum.is_some() || r.maximum.is_some())
         {
             root.insert("format".into(), DocumentValue::Unsigned(2));
         }
@@ -490,9 +536,9 @@ impl SchemaDefinition {
             rules.insert(name, FieldRule::from_value(&value)?);
         }
         if format.is_none()
-            && rules
-                .values()
-                .any(|r: &FieldRule| r.minimum.is_some() || r.maximum.is_some())
+            && rules.values().any(|r: &FieldRule| {
+                !r.enumeration.is_empty() || r.minimum.is_some() || r.maximum.is_some()
+            })
         {
             return Err(DocumentError::Encoding);
         }

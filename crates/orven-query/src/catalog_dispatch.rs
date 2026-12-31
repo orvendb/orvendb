@@ -76,13 +76,6 @@ impl BoundScript<'_, '_> {
         declaration: &crate::SchemaDeclaration,
         cancel: &CancellationToken,
     ) -> Result<SchemaDefinition, ExecutionError> {
-        if declaration
-            .attributes
-            .iter()
-            .any(|field| !field.enumeration.is_empty())
-        {
-            return Err(failure(ErrorCode::ExecutionUnsupported));
-        }
         let version = declaration
             .version
             .map(|id| self.natural(id, true))
@@ -100,6 +93,11 @@ impl BoundScript<'_, '_> {
                 .maximum
                 .map(|id| self.materialize(id, cancel))
                 .transpose()?;
+            rule.enumeration = attribute
+                .enumeration
+                .iter()
+                .map(|id| self.string(*id).map(str::to_owned))
+                .collect::<Result<_, _>>()?;
             rule.required = attribute.required;
             rule.nullable = attribute.nullable;
             rule.default = attribute
