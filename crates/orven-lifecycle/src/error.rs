@@ -1,6 +1,9 @@
 use orven_core::ErrorKind;
 #[derive(Debug)]
 pub enum LifecycleError {
+    Encoding,
+    Invalid,
+    Limit,
     ClockRollback,
     Poisoned,
     Source(orven_core::Error),
@@ -8,6 +11,9 @@ pub enum LifecycleError {
 impl LifecycleError {
     pub fn code(&self) -> &'static str {
         match self {
+            Self::Encoding => "lifecycle_encoding",
+            Self::Invalid => "lifecycle_invalid",
+            Self::Limit => "lifecycle_limit",
             Self::ClockRollback => "lifecycle_clock_rollback",
             Self::Poisoned => "lifecycle_clock_poisoned",
             Self::Source(_) => "lifecycle_source",
@@ -15,6 +21,9 @@ impl LifecycleError {
     }
     pub fn kind(&self) -> ErrorKind {
         match self {
+            Self::Encoding => ErrorKind::Corruption,
+            Self::Invalid => ErrorKind::InvalidInput,
+            Self::Limit => ErrorKind::ResourceExhausted,
             Self::ClockRollback | Self::Poisoned => ErrorKind::Conflict,
             Self::Source(e) => e.kind(),
         }

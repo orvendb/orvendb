@@ -203,7 +203,11 @@ impl TransactionCoordinator {
         if !pin.root().same_version(expected.head().root()) {
             return Err(TransactionError::StaleHead);
         }
-        let clock = self.clock_tracker.capture(clock, None)?.context();
+        let clock_record = crate::DocumentSnapshot::new(reader, &pin)?.branch_clock(cancel)?;
+        let clock = match clock_record {
+            Some(record) => record.capture(&self.clock_tracker, clock)?,
+            None => self.clock_tracker.capture(clock, None)?.context(),
+        };
         let roots = orven_catalog::CatalogRoots::load(reader, pin.root(), cancel)?;
         cancel.check()?;
         Ok(Transaction {

@@ -1,3 +1,7 @@
+mod branch_clock;
+mod codec;
+pub use branch_clock::{BranchClock, ClockMode};
+pub use codec::LifecycleValue;
 mod error;
 pub use error::LifecycleError;
 mod clock;
