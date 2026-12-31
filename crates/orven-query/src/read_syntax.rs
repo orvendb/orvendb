@@ -10,6 +10,7 @@ pub enum Projection {
 }
 pub struct DocumentRead {
     pub projection: Projection,
+    pub filter: Option<crate::TypedFilter>,
 }
 impl ExprArena {
     pub(crate) fn field_path(&self, id: ExprId) -> Result<&FieldPath, LanguageError> {
@@ -73,7 +74,11 @@ impl ExprArena {
         }
         Ok(Projection::Fields(fields))
     }
-    pub(crate) fn document_read(&self, root: ExprId) -> Result<DocumentRead, LanguageError> {
+    pub(crate) fn document_read(
+        &self,
+        root: ExprId,
+        cancel: &orven_core::cancellation::CancellationToken,
+    ) -> Result<DocumentRead, LanguageError> {
         self.arguments(
             root,
             &[
@@ -82,6 +87,10 @@ impl ExprArena {
         )?;
         Ok(DocumentRead {
             projection: self.projection(self.argument(root, "select")?)?,
+            filter: self
+                .argument(root, "filter")?
+                .map(|id| self.filter(id, cancel))
+                .transpose()?,
         })
     }
 }

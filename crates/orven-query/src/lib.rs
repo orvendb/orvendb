@@ -1,5 +1,7 @@
 mod aggregate;
 mod arguments;
+mod filter_syntax;
+pub use filter_syntax::TypedFilter;
 mod read_syntax;
 pub use read_syntax::{DocumentRead, Projection, ProjectionField};
 mod transaction_syntax;

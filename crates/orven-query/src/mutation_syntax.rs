@@ -16,6 +16,7 @@ pub struct MutationExpectation {
 }
 pub struct MutationSelection {
     pub filter: Option<ExprId>,
+    pub predicate: Option<crate::TypedFilter>,
     pub all: bool,
     pub mode: MutationMode,
     pub expect: MutationExpectation,
@@ -157,6 +158,7 @@ impl ExprArena {
         };
         Ok(MutationSelection {
             filter,
+            predicate: filter.map(|id| self.filter(id, cancel)).transpose()?,
             all,
             mode,
             expect,

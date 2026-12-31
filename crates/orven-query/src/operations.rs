@@ -38,8 +38,12 @@ pub(crate) fn describe(
     };
     crate::lexer::check_cancel(cancel, arena.syntax(root)?.span().start())?;
     Ok(match operation {
-        Operation::DocumentRead => ParsedOperation::DocumentRead(arena.document_read(root)?),
-        Operation::DocumentExplain => ParsedOperation::DocumentExplain(arena.document_read(root)?),
+        Operation::DocumentRead => {
+            ParsedOperation::DocumentRead(arena.document_read(root, cancel)?)
+        }
+        Operation::DocumentExplain => {
+            ParsedOperation::DocumentExplain(arena.document_read(root, cancel)?)
+        }
         Operation::TransactionBegin => {
             ParsedOperation::TransactionBegin(arena.transaction_begin(root)?)
         }
