@@ -1,6 +1,7 @@
 use orven_core::ErrorKind;
 #[derive(Debug)]
 pub enum LifecycleError {
+    Archived,
     DependenciesInvalid,
     Expired,
     ConditionFailed,
@@ -19,6 +20,7 @@ pub enum LifecycleError {
 impl LifecycleError {
     pub fn code(&self) -> &'static str {
         match self {
+            Self::Archived => "lifecycle_archived",
             Self::DependenciesInvalid => "lifecycle_dependencies_invalid",
             Self::Expired => "lifecycle_expired",
             Self::ConditionFailed => "lifecycle_condition_failed",
@@ -40,7 +42,8 @@ impl LifecycleError {
             Self::PolicyChanged | Self::Conflict => ErrorKind::Conflict,
             Self::Missing => ErrorKind::NotFound,
             Self::Denied => ErrorKind::PermissionDenied,
-            Self::DependenciesInvalid
+            Self::Archived
+            | Self::DependenciesInvalid
             | Self::Expired
             | Self::ConditionFailed
             | Self::Disallowed => ErrorKind::InvalidInput,

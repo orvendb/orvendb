@@ -79,6 +79,11 @@ impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
         {
             return Err(LifecycleError::Conflict.into());
         }
+        if view.metadata.state == orven_lifecycle::LifecycleState::Archived
+            && action != LifecycleAction::Delete
+        {
+            return Err(LifecycleError::Archived.into());
+        }
         let active = self.lifecycle_policy(&token.collection, cancel)?;
         if active.as_ref().map(|p| &p.reference) != view.metadata.policy.as_ref() {
             return Err(LifecycleError::PolicyChanged.into());

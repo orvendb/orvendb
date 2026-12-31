@@ -189,6 +189,9 @@ impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
                 meta
             }
         };
+        if metadata.state == LifecycleState::Archived && !document.is_deleted() {
+            return Err(orven_lifecycle::LifecycleError::Archived.into());
+        }
         if metadata.state == LifecycleState::Deleted && !document.is_deleted() {
             return Err(orven_lifecycle::LifecycleError::Disallowed.into());
         }
