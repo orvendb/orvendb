@@ -51,6 +51,7 @@ impl PageReader for VerifiedTreePages<'_> {
 
 pub struct TreeReader<'a, R: PageReader + ?Sized> {
     read_requests: std::sync::atomic::AtomicU64,
+    read_bytes: std::sync::atomic::AtomicU64,
     pub(crate) source: &'a R,
     pub(crate) store: StoreId,
     pub(crate) database: DatabaseScope,
@@ -166,6 +167,7 @@ impl<'a, R: PageReader + ?Sized> TreeReader<'a, R> {
         Self {
             source,
             read_requests: std::sync::atomic::AtomicU64::new(0),
+            read_bytes: std::sync::atomic::AtomicU64::new(0),
             store,
             database,
             page_size,
@@ -181,6 +183,17 @@ impl<'a, R: PageReader + ?Sized> TreeReader<'a, R> {
         self.lookup_with_limits(root, key, LookupLimits::default(), cancellation)
     }
 
+    pub fn fork_reader(&self) -> TreeReader<'a, R> {
+        TreeReader::new(
+            self.source,
+            self.store.clone(),
+            self.database.clone(),
+            self.page_size,
+        )
+    }
+    pub fn page_bytes_returned(&self) -> u64 {
+        self.read_bytes.load(std::sync::atomic::Ordering::Relaxed)
+    }
     pub fn page_read_requests(&self) -> u64 {
         self.read_requests
             .load(std::sync::atomic::Ordering::Relaxed)
@@ -296,6 +309,11 @@ impl<'a, R: PageReader + ?Sized> TreeReader<'a, R> {
             .source
             .read_page(&address, cancellation)
             .map_err(|source| TreeError::Read { page: id, source })?;
+        let _ = self.read_bytes.fetch_update(
+            std::sync::atomic::Ordering::Relaxed,
+            std::sync::atomic::Ordering::Relaxed,
+            |n| Some(n.saturating_add(bytes.len() as u64)),
+        );
         cancellation.check()?;
         if bytes.len() as u64 != self.page_size.bytes() {
             return Err(TreeError::AtPage {
