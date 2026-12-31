@@ -28,7 +28,14 @@ impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
             Some(&policy),
             self.clock(),
         )?;
-        if status == EffectiveValidity::Expired && !policy.rules.allow_expired_renewal {
+        if (status == EffectiveValidity::Expired
+            || view
+                .metadata
+                .effective_interval()
+                .end()
+                .is_some_and(|t| self.clock().effective_time() >= t))
+            && !policy.rules.allow_expired_renewal
+        {
             return Err(LifecycleError::Expired.into());
         }
         let now = self.clock().effective_time();
