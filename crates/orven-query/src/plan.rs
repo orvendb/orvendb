@@ -20,6 +20,10 @@ pub enum LogicalScan {
 }
 pub enum LogicalOperator {
     Scan(LogicalScan),
+    Filter {
+        predicate: crate::TypedFilter,
+        runtime_type_checks: bool,
+    },
 }
 pub struct QueryPlan {
     pub(crate) operators: Vec<LogicalOperator>,
@@ -83,11 +87,20 @@ impl BoundScript<'_, '_> {
             .arena()
             .budget
             .charge(2048, crate::Span::at(0, 0))?;
+        let types = self.operation_types(catalog, cancel)?;
+        let read = self.read_request(catalog.statement())?;
+        let mut operators = vec![LogicalOperator::Scan(LogicalScan::Collection {
+            collection: collection.id().clone(),
+            root: collection.data_root_key()?,
+        })];
+        if let Some(predicate) = read.filter {
+            operators.push(LogicalOperator::Filter {
+                predicate,
+                runtime_type_checks: types.requires_runtime_checks,
+            });
+        }
         Ok(QueryPlan {
-            operators: vec![LogicalOperator::Scan(LogicalScan::Collection {
-                collection: collection.id().clone(),
-                root: collection.data_root_key()?,
-            })],
+            operators,
             session: self.script.arena().budget.clone(),
             statement: catalog.statement(),
             branch: catalog.selection().branch().clone(),
@@ -95,5 +108,23 @@ impl BoundScript<'_, '_> {
             collection: collection.id().clone(),
             schema_revision: catalog.schema().map(|s| s.identity().revision()),
         })
+    }
+}
+
+impl BoundScript<'_, '_> {
+    pub(crate) fn read_request(
+        &self,
+        statement: usize,
+    ) -> Result<&crate::DocumentRead, ExecutionError> {
+        match statement
+            .checked_sub(1)
+            .and_then(|i| self.script.statements().get(i))
+            .map(|s| s.parsed())
+        {
+            Some(ParsedOperation::DocumentRead(read) | ParsedOperation::DocumentExplain(read)) => {
+                Ok(read)
+            }
+            _ => Err(failure(ErrorCode::InvalidArgument)),
+        }
     }
 }
