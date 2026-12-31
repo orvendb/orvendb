@@ -39,7 +39,8 @@ impl FieldPath {
 }
 impl ExpressionParser<'_, '_> {
     pub(crate) fn path(&mut self, first: Token) -> Result<ExprId, LanguageError> {
-        let first_name = Identifier::decode(first, self.cursor.lexed.source)?;
+        let first_name =
+            Identifier::decode_in(first, self.cursor.lexed.source, &self.cursor.lexed.budget)?;
         let special = if first_name.is_quoted() {
             ""
         } else {
@@ -48,7 +49,12 @@ impl ExpressionParser<'_, '_> {
         let special_meta = special == "meta";
         let special_data = special == "data";
         let mut segments = Vec::new();
-        segments.try_reserve(1)?;
+        self.cursor.lexed.budget.reserve(
+            &mut segments,
+            1,
+            self.cursor.lexed.limits().maximum_depth,
+            first.span(),
+        )?;
         segments.push(PathSegment::Field(first_name));
         let mut end = first.span().end();
         loop {
@@ -64,7 +70,11 @@ impl ExpressionParser<'_, '_> {
                     ));
                 }
                 end = token.span().end();
-                PathSegment::Field(Identifier::decode(token, self.cursor.lexed.source)?)
+                PathSegment::Field(Identifier::decode_in(
+                    token,
+                    self.cursor.lexed.source,
+                    &self.cursor.lexed.budget,
+                )?)
             } else if self.cursor.eat(Symbol::LeftBracket)? {
                 let token = self.cursor.bump()?;
                 if token.kind() != TokenKind::Number {
@@ -82,14 +92,23 @@ impl ExpressionParser<'_, '_> {
             } else {
                 break;
             };
-            if segments.len() >= 64 {
+            if segments.len() >= self.cursor.lexed.limits().maximum_depth {
                 return Err(LanguageError::new(
                     ErrorCode::Limit,
                     Span::at(first.span().start(), end),
                 ));
             }
-            segments.try_reserve(1)?;
+            self.cursor.lexed.budget.reserve(
+                &mut segments,
+                1,
+                self.cursor.lexed.limits().maximum_depth,
+                first.span(),
+            )?;
             segments.push(segment);
+            self.cursor
+                .lexed
+                .budget
+                .depth(segments.len(), first.span())?;
         }
         let root = if special_meta && segments.len() > 1 {
             if !matches!(segments.get(1), Some(PathSegment::Field(name)) if matches!(name.as_str(), "id" | "revision"))

@@ -54,14 +54,19 @@ impl ExpressionParser<'_, '_> {
             );
         }
         loop {
-            if values.len() >= 4096 {
+            if values.len() >= self.cursor.lexed.limits().maximum_array_entries {
                 return Err(LanguageError::new(
                     ErrorCode::Limit,
                     self.cursor.current()?.span(),
                 ));
             }
             let value = self.expression(0, depth + 1)?;
-            values.try_reserve(1)?;
+            self.cursor.lexed.budget.reserve(
+                &mut values,
+                1,
+                self.cursor.lexed.limits().maximum_array_entries,
+                start,
+            )?;
             values.push(value);
             if self.cursor.current()?.kind() == TokenKind::Symbol(Symbol::RightBracket) {
                 break;
@@ -78,22 +83,29 @@ impl ExpressionParser<'_, '_> {
     pub(crate) fn object(&mut self, start: Span, depth: usize) -> Result<ExprId, LanguageError> {
         let mut fields = Vec::new();
         let mut names = HashSet::new();
+        let mut name_memory = self.cursor.lexed.budget.temporary(0, start)?;
         if self.cursor.current()?.kind() != TokenKind::Symbol(Symbol::RightBrace) {
             loop {
-                if fields.len() >= 1024 {
+                if fields.len() >= self.cursor.lexed.limits().maximum_fields {
                     return Err(LanguageError::new(
                         ErrorCode::Limit,
                         self.cursor.current()?.span(),
                     ));
                 }
                 let (name, span) = self.cursor.key()?;
+                name_memory.add(128 + name.capacity(), span)?;
                 names.try_reserve(1)?;
                 if !names.insert(name.clone()) {
                     return Err(LanguageError::new(ErrorCode::DuplicateKey, span));
                 }
                 self.cursor.expect(Symbol::Colon)?;
                 let value = self.expression(0, depth + 1)?;
-                fields.try_reserve(1)?;
+                self.cursor.lexed.budget.reserve(
+                    &mut fields,
+                    1,
+                    self.cursor.lexed.limits().maximum_fields,
+                    span,
+                )?;
                 fields.push(ObjectField { name, span, value });
                 if self.cursor.current()?.kind() == TokenKind::Symbol(Symbol::RightBrace) {
                     break;

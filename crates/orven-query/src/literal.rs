@@ -6,9 +6,15 @@ pub fn parse_literal(
     source: &str,
     cancel: &CancellationToken,
 ) -> Result<DocumentValue, LanguageError> {
+    parse_literal_with_limits(source, crate::LanguageLimits::default(), cancel)
+}
+pub fn parse_literal_with_limits(
+    source: &str,
+    limits: crate::LanguageLimits,
+    cancel: &CancellationToken,
+) -> Result<DocumentValue, LanguageError> {
     let mut parser = LiteralParser {
-        cursor: Cursor::new(source, cancel)?,
-        nodes: 0,
+        cursor: Cursor::with_limits(source, limits, cancel)?,
     };
     let value = parser.value(1)?;
     let end = parser.cursor.current()?;
@@ -21,23 +27,25 @@ pub fn parse_literal(
 }
 struct LiteralParser<'source, 'cancel> {
     cursor: Cursor<'source, 'cancel>,
-    nodes: usize,
 }
 impl LiteralParser<'_, '_> {
     fn value(&mut self, depth: usize) -> Result<DocumentValue, LanguageError> {
         let token = self.cursor.current()?;
-        self.nodes += 1;
-        if depth > 64 || self.nodes > 32768 {
-            return Err(LanguageError::new(ErrorCode::Limit, token.span()));
-        }
+        self.cursor.lexed.budget.node(depth, token.span())?;
+        self.cursor
+            .lexed
+            .budget
+            .charge(size_of::<DocumentValue>(), token.span())?;
         match token.kind() {
             TokenKind::Symbol(Symbol::LeftBrace) => self.object(depth),
             TokenKind::Symbol(Symbol::LeftBracket) => self.array(depth),
             TokenKind::String => {
                 self.cursor.bump()?;
-                crate::decode_string(self.cursor.raw(token)?)
+                self.cursor
+                    .lexed
+                    .budget
+                    .string(self.cursor.raw(token)?, token.span())
                     .map(DocumentValue::String)
-                    .map_err(|e| LanguageError::new(e.category(), token.span()))
             }
             TokenKind::Identifier => {
                 self.cursor.bump()?;
@@ -63,8 +71,10 @@ impl LiteralParser<'_, '_> {
                 } else {
                     raw
                 };
-                crate::parse_numeric(raw)
-                    .map_err(|e| LanguageError::new(e.category(), span))?
+                self.cursor
+                    .lexed
+                    .budget
+                    .numeric(raw, span)?
                     .document_value()
                     .ok_or_else(|| LanguageError::new(ErrorCode::InvalidDuration, span))
             }
@@ -82,11 +92,12 @@ impl LiteralParser<'_, '_> {
             if fields.contains_key(&key) {
                 return Err(LanguageError::new(ErrorCode::DuplicateKey, span));
             }
-            if fields.len() >= 1024 {
+            if fields.len() >= self.cursor.lexed.limits().maximum_fields {
                 return Err(LanguageError::new(ErrorCode::Limit, span));
             }
             self.cursor.expect(Symbol::Colon)?;
             let value = self.value(depth + 1)?;
+            self.cursor.lexed.budget.charge(2048, span)?;
             fields.insert(key, value);
             if self.cursor.eat(Symbol::RightBrace)? {
                 break;
@@ -105,14 +116,19 @@ impl LiteralParser<'_, '_> {
             return Ok(DocumentValue::Array(values));
         }
         loop {
-            if values.len() >= 32768 {
+            if values.len() >= self.cursor.lexed.limits().maximum_array_entries {
                 return Err(LanguageError::new(
                     ErrorCode::Limit,
                     self.cursor.current()?.span(),
                 ));
             }
             let value = self.value(depth + 1)?;
-            values.try_reserve(1)?;
+            self.cursor.lexed.budget.reserve(
+                &mut values,
+                1,
+                self.cursor.lexed.limits().maximum_array_entries,
+                self.cursor.current()?.span(),
+            )?;
             values.push(value);
             if self.cursor.eat(Symbol::RightBracket)? {
                 break;

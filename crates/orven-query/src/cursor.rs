@@ -1,4 +1,7 @@
-use crate::{ErrorCode, Identifier, LanguageError, Lexed, Span, Symbol, Token, TokenKind, lex};
+use crate::{
+    ErrorCode, Identifier, LanguageError, LanguageLimits, Lexed, Span, Symbol, Token, TokenKind,
+    lexer::lex_with_limits,
+};
 use orven_core::cancellation::CancellationToken;
 
 pub(crate) struct Cursor<'source, 'cancel> {
@@ -7,12 +10,13 @@ pub(crate) struct Cursor<'source, 'cancel> {
     pub(crate) cancel: &'cancel CancellationToken,
 }
 impl<'source, 'cancel> Cursor<'source, 'cancel> {
-    pub(crate) fn new(
+    pub(crate) fn with_limits(
         source: &'source str,
+        limits: LanguageLimits,
         cancel: &'cancel CancellationToken,
     ) -> Result<Self, LanguageError> {
         Ok(Self {
-            lexed: lex(source, cancel)?,
+            lexed: lex_with_limits(source, limits, cancel)?,
             position: 0,
             cancel,
         })
@@ -59,15 +63,15 @@ impl<'source, 'cancel> Cursor<'source, 'cancel> {
     pub(crate) fn key(&mut self) -> Result<(String, Span), LanguageError> {
         let token = self.bump()?;
         let value = match token.kind() {
-            TokenKind::String => crate::decode_string(self.raw(token)?)
-                .map_err(|e| LanguageError::new(e.category(), token.span()))?,
+            TokenKind::String => self.lexed.budget.string(self.raw(token)?, token.span())?,
             TokenKind::Identifier | TokenKind::QuotedIdentifier => {
-                Identifier::decode(token, self.lexed.source)?
-                    .as_str()
-                    .to_owned()
+                Identifier::decode_in(token, self.lexed.source, &self.lexed.budget)?.into_string()
             }
             _ => return Err(LanguageError::new(ErrorCode::UnexpectedToken, token.span())),
         };
+        if value.len() > self.lexed.limits().maximum_name_bytes {
+            return Err(LanguageError::new(ErrorCode::Limit, token.span()));
+        }
         orven_document::check_field_name(&value)
             .map_err(|_| LanguageError::new(ErrorCode::InvalidIdentifier, token.span()))?;
         Ok((value, token.span()))

@@ -10,6 +10,35 @@ pub struct Identifier {
     quoted: bool,
 }
 impl Identifier {
+    pub(crate) fn into_string(self) -> String {
+        self.value
+    }
+    pub(crate) fn decode_in(
+        token: Token,
+        source: &str,
+        budget: &crate::limits::Budget,
+    ) -> Result<Self, LanguageError> {
+        let raw = token
+            .text(source)
+            .ok_or_else(|| LanguageError::new(ErrorCode::InvalidIdentifier, token.span()))?;
+        let maximum = if token.kind() == TokenKind::QuotedIdentifier {
+            budget.limits().maximum_name_bytes * 2 + 2
+        } else {
+            budget.limits().maximum_name_bytes
+        };
+        if raw.len() > maximum {
+            return Err(LanguageError::new(ErrorCode::Limit, token.span()));
+        }
+        budget.charge(raw.len(), token.span())?;
+        let value = Self::decode(token, source)?;
+        if value.as_str().len() > budget.limits().maximum_name_bytes {
+            return Err(LanguageError::new(ErrorCode::Limit, token.span()));
+        }
+        if value.value.capacity() > raw.len() {
+            budget.charge(value.value.capacity() - raw.len(), token.span())?;
+        }
+        Ok(value)
+    }
     pub fn as_str(&self) -> &str {
         &self.value
     }
@@ -57,6 +86,15 @@ impl Identifier {
                 value.push(c);
             }
         } else {
+            if !raw
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-'))
+            {
+                return Err(LanguageError::new(
+                    ErrorCode::InvalidIdentifier,
+                    token.span(),
+                ));
+            }
             value.push_str(raw);
         }
         if value.is_empty() || value.len() > 128 {
@@ -82,7 +120,22 @@ pub struct ResourcePath {
 }
 impl ResourcePath {
     pub fn parse(source: &str, cancel: &CancellationToken) -> Result<Self, LanguageError> {
-        let mut scanner = Scanner::new(source, cancel)?;
+        Self::parse_with_limits(source, crate::LanguageLimits::default(), cancel)
+    }
+    pub fn parse_with_limits(
+        source: &str,
+        limits: crate::LanguageLimits,
+        cancel: &CancellationToken,
+    ) -> Result<Self, LanguageError> {
+        let budget = crate::limits::Budget::new(source.len(), limits)?;
+        Self::parse_in(source, cancel, budget)
+    }
+    pub(crate) fn parse_in(
+        source: &str,
+        cancel: &CancellationToken,
+        budget: crate::limits::Budget,
+    ) -> Result<Self, LanguageError> {
+        let mut scanner = Scanner::with_budget(source, cancel, budget.clone())?;
         let token = scanner.next()?;
         if token.kind() != TokenKind::Resource || scanner.position != source.len() {
             return Err(failure(ErrorCode::InvalidResource, 0, source.len()));
@@ -90,14 +143,15 @@ impl ResourcePath {
         let relative = source.starts_with("@/");
         scanner.position = if relative { 2 } else { 1 };
         let mut segments = Vec::new();
-        segments.try_reserve_exact(4)?;
+        budget.reserve(&mut segments, 1, 4, token.span())?;
         while scanner.position < source.len() {
             scanner.tick()?;
             let token = scanner.resource_segment()?;
-            let segment = Identifier::decode(token, source)?;
+            let segment = Identifier::decode_in(token, source, &budget)?;
             if segment.as_str().contains('/') {
                 return Err(LanguageError::new(ErrorCode::InvalidResource, token.span()));
             }
+            budget.reserve(&mut segments, 1, 4, token.span())?;
             segments.push(segment);
             if scanner.peek() == Some('/') {
                 scanner.advance();

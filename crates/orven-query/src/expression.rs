@@ -82,12 +82,14 @@ impl ExprNode {
 pub struct ExprArena {
     nodes: Vec<ExprNode>,
     bytes: usize,
+    pub(crate) budget: crate::limits::Budget,
 }
 impl ExprArena {
-    pub(crate) fn new() -> Self {
+    pub(crate) fn new(budget: crate::limits::Budget) -> Self {
         Self {
             nodes: Vec::new(),
             bytes: 0,
+            budget,
         }
     }
     pub fn node(&self, id: ExprId) -> Option<&ExprNode> {
@@ -95,6 +97,9 @@ impl ExprArena {
     }
     pub fn nodes(&self) -> &[ExprNode] {
         &self.nodes
+    }
+    pub fn usage(&self) -> crate::LanguageUsage {
+        self.budget.usage()
     }
     pub fn accounted_bytes(&self) -> usize {
         self.bytes
@@ -123,11 +128,9 @@ impl ExprArena {
             _ => 1,
         };
         let bytes = size_of::<ExprNode>() + kind.heap_bytes();
-        if depth > 64 || self.nodes.len() >= 32768 || self.bytes.saturating_add(bytes) > 16_777_216
-        {
-            return Err(LanguageError::new(ErrorCode::Limit, span));
-        }
-        self.nodes.try_reserve(1)?;
+        self.budget.node(depth, span)?;
+        self.budget
+            .reserve(&mut self.nodes, 1, self.budget.limits().maximum_nodes, span)?;
         let id = ExprId(self.nodes.len());
         self.nodes.push(ExprNode { kind, span, depth });
         self.bytes += bytes;
@@ -150,7 +153,14 @@ pub fn parse_expression(
     source: &str,
     cancel: &CancellationToken,
 ) -> Result<Expression, LanguageError> {
-    let mut parser = ExpressionParser::new(source, cancel)?;
+    parse_expression_with_limits(source, crate::LanguageLimits::default(), cancel)
+}
+pub fn parse_expression_with_limits(
+    source: &str,
+    limits: crate::LanguageLimits,
+    cancel: &CancellationToken,
+) -> Result<Expression, LanguageError> {
+    let mut parser = ExpressionParser::with_limits(source, limits, cancel)?;
     let root = parser.expression(0, 1)?;
     let token = parser.cursor.current()?;
     if token.kind() != TokenKind::End {
@@ -166,14 +176,14 @@ pub(crate) struct ExpressionParser<'source, 'cancel> {
     pub(crate) arena: ExprArena,
 }
 impl<'source, 'cancel> ExpressionParser<'source, 'cancel> {
-    pub(crate) fn new(
+    pub(crate) fn with_limits(
         source: &'source str,
+        limits: crate::LanguageLimits,
         cancel: &'cancel CancellationToken,
     ) -> Result<Self, LanguageError> {
-        Ok(Self {
-            cursor: Cursor::new(source, cancel)?,
-            arena: ExprArena::new(),
-        })
+        let cursor = Cursor::with_limits(source, limits, cancel)?;
+        let arena = ExprArena::new(cursor.lexed.budget.clone());
+        Ok(Self { cursor, arena })
     }
     pub(crate) fn expression(
         &mut self,
@@ -181,9 +191,7 @@ impl<'source, 'cancel> ExpressionParser<'source, 'cancel> {
         depth: usize,
     ) -> Result<ExprId, LanguageError> {
         let token = self.cursor.current()?;
-        if depth > 64 {
-            return Err(LanguageError::new(ErrorCode::Limit, token.span()));
-        }
+        self.cursor.lexed.budget.depth(depth, token.span())?;
         let mut left = self.prefix(depth)?;
         loop {
             let token = self.cursor.current()?;
@@ -243,8 +251,7 @@ impl<'source, 'cancel> ExpressionParser<'source, 'cancel> {
                     let number = self.cursor.bump()?;
                     let raw = format!("-{}", self.cursor.raw(number)?);
                     let joined = Span::at(span.start(), number.span().end());
-                    let value = crate::parse_numeric(&raw)
-                        .map_err(|e| LanguageError::new(e.category(), joined))?;
+                    let value = self.cursor.lexed.budget.numeric(&raw, joined)?;
                     return self.numeric(value, joined);
                 }
                 let operator = match token.kind() {
@@ -265,20 +272,27 @@ impl<'source, 'cancel> ExpressionParser<'source, 'cancel> {
                 );
             }
             TokenKind::Number => {
-                let value = crate::parse_numeric(self.cursor.raw(token)?)
-                    .map_err(|e| LanguageError::new(e.category(), span))?;
+                let value = self
+                    .cursor
+                    .lexed
+                    .budget
+                    .numeric(self.cursor.raw(token)?, span)?;
                 return self.numeric(value, span);
             }
             TokenKind::String => ExprKind::Literal(DocumentValue::String(
-                crate::decode_string(self.cursor.raw(token)?)
-                    .map_err(|e| LanguageError::new(e.category(), span))?,
+                self.cursor
+                    .lexed
+                    .budget
+                    .string(self.cursor.raw(token)?, span)?,
             )),
             TokenKind::Parameter => ExprKind::Binding(
-                self.cursor
-                    .raw(token)?
-                    .strip_prefix('$')
-                    .ok_or_else(|| LanguageError::new(ErrorCode::InvalidParameter, span))?
-                    .to_owned(),
+                self.cursor.lexed.budget.copy(
+                    self.cursor
+                        .raw(token)?
+                        .strip_prefix('$')
+                        .ok_or_else(|| LanguageError::new(ErrorCode::InvalidParameter, span))?,
+                    span,
+                )?,
             ),
             TokenKind::Identifier | TokenKind::QuotedIdentifier => {
                 match (token.kind(), self.cursor.raw(token)?) {
@@ -293,7 +307,11 @@ impl<'source, 'cancel> ExpressionParser<'source, 'cancel> {
                         if token.kind() == TokenKind::Identifier
                             && self.cursor.current()?.kind() == TokenKind::Symbol(Symbol::LeftParen)
                         {
-                            let name = self.cursor.raw(token)?.to_owned();
+                            let name = self
+                                .cursor
+                                .lexed
+                                .budget
+                                .copy(self.cursor.raw(token)?, span)?;
                             return self.call(&name, span, depth);
                         }
                         return self.path(token);

@@ -1,13 +1,21 @@
 use crate::{
-    ErrorCode, LanguageError, MAXIMUM_SOURCE_BYTES, MAXIMUM_TOKENS, Span, Symbol, Token, TokenKind,
+    ErrorCode, LanguageError, LanguageLimits, LanguageUsage, Span, Symbol, Token, TokenKind,
+    limits::Budget,
 };
 use orven_core::cancellation::CancellationToken;
 
 pub struct Lexed<'source> {
     pub(crate) source: &'source str,
     pub(crate) tokens: Vec<Token>,
+    pub(crate) budget: Budget,
 }
 impl<'source> Lexed<'source> {
+    pub fn usage(&self) -> LanguageUsage {
+        self.budget.usage()
+    }
+    pub fn limits(&self) -> LanguageLimits {
+        self.budget.limits()
+    }
     pub fn source(&self) -> &'source str {
         self.source
     }
@@ -35,6 +43,7 @@ pub(crate) struct Scanner<'source, 'cancel> {
     pub(crate) position: usize,
     pub(crate) token_start: usize,
     pub(crate) cancel: &'cancel CancellationToken,
+    pub(crate) budget: Budget,
 }
 impl<'source, 'cancel> Scanner<'source, 'cancel> {
     pub(crate) fn new(
@@ -42,14 +51,21 @@ impl<'source, 'cancel> Scanner<'source, 'cancel> {
         cancel: &'cancel CancellationToken,
     ) -> Result<Self, LanguageError> {
         check_cancel(cancel, 0)?;
-        if source.len() > MAXIMUM_SOURCE_BYTES {
-            return Err(failure(ErrorCode::Limit, 0, source.len()));
-        }
+        let budget = Budget::new(source.len(), LanguageLimits::default())?;
+        Self::with_budget(source, cancel, budget)
+    }
+    pub(crate) fn with_budget(
+        source: &'source str,
+        cancel: &'cancel CancellationToken,
+        budget: Budget,
+    ) -> Result<Self, LanguageError> {
+        check_cancel(cancel, 0)?;
         Ok(Self {
             source,
             position: 0,
             token_start: 0,
             cancel,
+            budget,
         })
     }
     pub(crate) fn rest(&self) -> &'source str {
@@ -141,7 +157,7 @@ impl<'source, 'cancel> Scanner<'source, 'cancel> {
                     ));
                 }
             }
-            if bytes > 128 {
+            if bytes > self.budget.limits().maximum_name_bytes {
                 return Err(failure(ErrorCode::Limit, start, self.position));
             }
         }
@@ -153,12 +169,16 @@ impl<'source, 'cancel> Scanner<'source, 'cancel> {
             TokenKind::QuotedIdentifier
         } else {
             while self.peek().is_some_and(|c| name_continue(c) || c == '-') {
+                self.tick()?;
                 self.advance();
+                if self.position - start > self.budget.limits().maximum_name_bytes {
+                    return Err(failure(ErrorCode::Limit, start, self.position));
+                }
             }
             if self.position == start {
                 return Err(failure(ErrorCode::InvalidResource, start, start));
             }
-            if self.position - start > 128 {
+            if self.position - start > self.budget.limits().maximum_name_bytes {
                 return Err(failure(ErrorCode::Limit, start, self.position));
             }
             TokenKind::Identifier
@@ -255,9 +275,18 @@ impl<'source, 'cancel> Scanner<'source, 'cancel> {
             }
             Some(c) if name_start(c) => {
                 while self.peek().is_some_and(name_continue) {
+                    self.tick()?;
                     self.advance();
+                    let prefix = usize::from(
+                        self.source
+                            .get(start..)
+                            .is_some_and(|text| text.starts_with('$')),
+                    );
+                    if self.position - start > self.budget.limits().maximum_name_bytes + prefix {
+                        return Err(failure(ErrorCode::Limit, start, self.position));
+                    }
                 }
-                if self.position - start > 128 {
+                if self.position - start > self.budget.limits().maximum_name_bytes {
                     return Err(failure(ErrorCode::Limit, start, self.position));
                 }
                 TokenKind::Identifier
@@ -272,9 +301,18 @@ impl<'source, 'cancel> Scanner<'source, 'cancel> {
                     return Err(failure(ErrorCode::InvalidParameter, start, self.position));
                 }
                 while self.peek().is_some_and(name_continue) {
+                    self.tick()?;
                     self.advance();
+                    let prefix = usize::from(
+                        self.source
+                            .get(start..)
+                            .is_some_and(|text| text.starts_with('$')),
+                    );
+                    if self.position - start > self.budget.limits().maximum_name_bytes + prefix {
+                        return Err(failure(ErrorCode::Limit, start, self.position));
+                    }
                 }
-                if self.position - start > 129 {
+                if self.position - start > self.budget.limits().maximum_name_bytes + 1 {
                     return Err(failure(ErrorCode::Limit, start, self.position));
                 }
                 TokenKind::Parameter
@@ -305,7 +343,7 @@ impl<'source, 'cancel> Scanner<'source, 'cancel> {
             } else {
                 break;
             }
-            if self.position - start > 128 {
+            if self.position - start > self.budget.limits().maximum_literal_bytes {
                 return Err(failure(ErrorCode::Limit, start, self.position));
             }
         }
@@ -313,7 +351,13 @@ impl<'source, 'cancel> Scanner<'source, 'cancel> {
             .source
             .get(start..self.position)
             .ok_or_else(|| failure(ErrorCode::InvalidNumber, start, self.position))?;
-        if let Err(error) = crate::parse_numeric(raw) {
+        if let Err(error) = self.budget.numeric(raw, Span::at(start, self.position)) {
+            if error.category() == ErrorCode::Limit {
+                return Err(error);
+            }
+            let _temporary = self
+                .budget
+                .temporary(raw.len() + 1, Span::at(start, self.position))?;
             let negative = format!("-{raw}");
             if !matches!(
                 crate::parse_numeric(&negative),
@@ -335,8 +379,8 @@ impl<'source, 'cancel> Scanner<'source, 'cancel> {
                         .source
                         .get(start..self.position)
                         .ok_or_else(|| failure(ErrorCode::InvalidString, start, self.position))?;
-                    crate::decode_string(raw)
-                        .map_err(|e| failure(e.category(), start, self.position))?;
+                    let decoded = self.budget.string(raw, Span::at(start, self.position))?;
+                    self.budget.release(decoded.capacity());
                     return Ok(());
                 }
                 Some('\\') => {
@@ -357,17 +401,28 @@ pub fn lex<'source>(
     source: &'source str,
     cancel: &CancellationToken,
 ) -> Result<Lexed<'source>, LanguageError> {
-    let mut scanner = Scanner::new(source, cancel)?;
+    lex_with_limits(source, LanguageLimits::default(), cancel)
+}
+pub fn lex_with_limits<'source>(
+    source: &'source str,
+    limits: LanguageLimits,
+    cancel: &CancellationToken,
+) -> Result<Lexed<'source>, LanguageError> {
+    check_cancel(cancel, 0)?;
+    let budget = Budget::new(source.len(), limits)?;
+    let mut scanner = Scanner::with_budget(source, cancel, budget.clone())?;
     let mut tokens = Vec::new();
     loop {
         let token = scanner.next()?;
-        if tokens.len() >= MAXIMUM_TOKENS {
-            return Err(LanguageError::new(ErrorCode::Limit, token.span));
-        }
-        tokens.try_reserve(1)?;
+        budget.token(token.span)?;
+        budget.reserve(&mut tokens, 1, budget.limits().maximum_tokens, token.span)?;
         tokens.push(token);
         if token.kind == TokenKind::End {
-            return Ok(Lexed { source, tokens });
+            return Ok(Lexed {
+                source,
+                tokens,
+                budget,
+            });
         }
     }
 }

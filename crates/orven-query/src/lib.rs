@@ -3,28 +3,35 @@ mod cursor;
 mod diagnostic;
 mod expression;
 mod statement;
-pub use statement::{BodyKind, Script, Statement, StatementBody, parse_script};
+pub use statement::{
+    BodyKind, Script, Statement, StatementBody, parse_script, parse_script_with_limits,
+};
 mod path;
 pub use aggregate::{ObjectField, PureFunction};
 pub use path::{FieldPath, PathRoot, PathSegment};
 mod grammar;
 mod lexer;
+mod limits;
+pub use limits::{LanguageLimits, LanguageUsage};
 mod literal;
 mod number;
 mod operator;
-pub use expression::{ExprArena, ExprId, ExprKind, ExprNode, Expression, parse_expression};
+pub use expression::{
+    ExprArena, ExprId, ExprKind, ExprNode, Expression, parse_expression,
+    parse_expression_with_limits,
+};
 pub use operator::{BinaryOperator, UnaryOperator};
 mod parameter;
 pub use parameter::NamedParameter;
 mod string;
-pub use literal::parse_literal;
+pub use literal::{parse_literal, parse_literal_with_limits};
 pub use string::decode_string;
 mod resource;
 pub use number::{NumericLiteral, parse_numeric};
 mod token;
 pub use diagnostic::{Diagnostic, ErrorCode, LanguageError, Location, Position, Span};
 pub use grammar::{GRAMMAR_VERSION, Operation, TargetKind};
-pub use lexer::{Lexed, lex};
+pub use lexer::{Lexed, lex, lex_with_limits};
 pub use resource::{Identifier, ResourcePath};
 pub use token::{Symbol, Token, TokenKind};
 

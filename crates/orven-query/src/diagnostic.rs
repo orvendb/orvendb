@@ -24,6 +24,7 @@ impl Span {
 }
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ErrorCode {
+    InvalidLimits,
     UnexpectedToken,
     InvalidIdentifier,
     InvalidResource,
@@ -46,6 +47,7 @@ pub enum ErrorCode {
 impl ErrorCode {
     pub const fn code(self) -> &'static str {
         match self {
+            Self::InvalidLimits => "orvenql.limits_invalid",
             Self::UnexpectedToken => "orvenql.syntax",
             Self::InvalidIdentifier => "orvenql.identifier",
             Self::InvalidResource => "orvenql.resource",
@@ -97,7 +99,7 @@ impl LanguageError {
         self
     }
     pub fn diagnostic(&self, source: &str, cancel: &CancellationToken) -> Diagnostic {
-        let valid = self.code != ErrorCode::Allocation
+        let valid = !matches!(self.code, ErrorCode::Allocation | ErrorCode::InvalidLimits)
             && source.len() <= crate::MAXIMUM_SOURCE_BYTES
             && source.get(self.span.start..self.span.end).is_some();
         let location = if valid {
@@ -180,6 +182,7 @@ pub struct Diagnostic {
 impl ErrorCode {
     pub const fn message(self) -> &'static str {
         match self {
+            Self::InvalidLimits => "Invalid language limit configuration.",
             Self::UnexpectedToken => "Unexpected token or incomplete syntax.",
             Self::InvalidIdentifier => "Invalid or unsupported identifier.",
             Self::InvalidResource => "Invalid resource path.",
