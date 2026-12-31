@@ -1,3 +1,5 @@
+mod schema_compatibility;
+pub use schema_compatibility::SchemaCompatibility;
 mod query_semantics;
 pub use query_semantics::QuerySemantics;
 mod incremental_execution;

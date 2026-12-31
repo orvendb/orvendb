@@ -30,6 +30,7 @@ pub struct QueryBaseline {
     pub(crate) pin: Arc<RootPin>,
     pub(crate) collection: CollectionId,
     pub(crate) schema: Option<Revision>,
+    pub(crate) schema_fingerprint: Option<[u8; 32]>,
     pub(crate) query: [u8; 32],
     pub(crate) parameters: [u8; 32],
     pub(crate) semantics: QuerySemantics,
@@ -138,6 +139,7 @@ impl BoundScript<'_, '_> {
                 .id()
                 .clone(),
             schema: catalog.schema().map(|s| s.identity().revision()),
+            schema_fingerprint: crate::schema_compatibility::schema_fingerprint(catalog)?,
             query: self.normalized_query(catalog.statement(), cancel)?,
             parameters: Sha256::digest(self.parameters().canonical_data(cancel)?).into(),
             semantics,
@@ -165,6 +167,9 @@ impl BoundScript<'_, '_> {
                     changed_records: 0,
                 })
         };
+        if !baseline.schema_compatibility(catalog, cancel)?.compatible {
+            return direct("incompatible_schema");
+        }
         if !self.incremental_eligibility(catalog, cancel)?.eligible {
             return direct("ineligible_query");
         }
