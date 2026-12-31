@@ -1,3 +1,5 @@
+mod shared_scan;
+pub use shared_scan::SharedScanEligibility;
 mod delta_composition;
 pub use delta_composition::{ComposedDelta, DeltaComposition, DeltaCompositionLimits};
 mod schema_compatibility;

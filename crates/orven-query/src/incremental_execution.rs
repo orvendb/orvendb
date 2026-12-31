@@ -23,6 +23,7 @@ pub(crate) struct DeltaSeed {
     pub(crate) numeric_type: Option<crate::ValueType>,
 }
 pub struct QueryBaseline {
+    pub(crate) data_root: Option<orven_storage::tree::TreeRoot>,
     pub(crate) registry: RootRegistry,
     pub(crate) pin: Arc<RootPin>,
     pub(crate) collection: CollectionId,
@@ -51,6 +52,7 @@ impl QueryBaseline {
 pub enum QueryStrategy {
     Direct(&'static str),
     Incremental,
+    SharedPages,
 }
 pub struct IncrementalOutput {
     pub output: QueryOutput,
@@ -128,6 +130,15 @@ impl BoundScript<'_, '_> {
             });
         }
         Ok(QueryBaseline {
+            data_root: orven_catalog::CatalogRoots::lookup(
+                catalog.reader(),
+                catalog.root(),
+                &catalog
+                    .collection()
+                    .ok_or(orven_catalog::CatalogError::Missing)?
+                    .data_root_key()?,
+                cancel,
+            )?,
             registry: catalog.registry.clone(),
             pin: catalog.selection().shared_pin(),
             collection: catalog
@@ -188,6 +199,16 @@ impl BoundScript<'_, '_> {
             || baseline.pin.root().database() != catalog.root().database()
         {
             return direct("incompatible_scope");
+        }
+        if baseline
+            .shared_scan_eligibility(self, catalog, semantics, cancel)?
+            .eligible
+        {
+            return Ok(IncrementalOutput {
+                output: baseline.cached_output()?,
+                strategy: QueryStrategy::SharedPages,
+                changed_records: 0,
+            });
         }
         let composed = baseline.compose_changes(
             catalog,
