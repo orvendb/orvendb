@@ -57,6 +57,7 @@ pub enum ErrorCode {
     ContextMissing,
     ReadOnlySnapshot,
     SnapshotMismatch,
+    PreconditionFailed,
     Limit,
     Cancelled,
     Allocation,
@@ -97,6 +98,7 @@ impl ErrorCode {
             Self::ContextMissing => "orvenql.context_missing",
             Self::ReadOnlySnapshot => "orvenql.snapshot_read_only",
             Self::SnapshotMismatch => "orvenql.snapshot_mismatch",
+            Self::PreconditionFailed => "orvenql.precondition_failed",
             Self::Limit => "orvenql.resource_limit",
             Self::Cancelled => "orvenql.cancelled",
             Self::Allocation => "orvenql.allocation",
@@ -163,7 +165,10 @@ impl LanguageError {
         match self.code {
             ErrorCode::Cancelled => ErrorKind::Cancelled,
             ErrorCode::Limit | ErrorCode::Allocation => ErrorKind::ResourceExhausted,
-            ErrorCode::UnsupportedFunction => ErrorKind::Unsupported,
+            ErrorCode::UnsupportedFunction | ErrorCode::ExecutionUnsupported => {
+                ErrorKind::Unsupported
+            }
+            ErrorCode::PreconditionFailed => ErrorKind::Conflict,
             _ => ErrorKind::InvalidInput,
         }
     }
@@ -241,6 +246,9 @@ impl ErrorCode {
                 "Invalid schema type; choose an explicit native type such as integer, unsigned, float, or decimal."
             }
             Self::Limit => "Language resource limit exceeded.",
+            Self::PreconditionFailed => {
+                "The expected revision, version, or matched-count condition failed."
+            }
             Self::ReadOnlySnapshot => "Historical selections cannot be mutated.",
             Self::SnapshotMismatch => {
                 "Snapshot is missing or belongs to another store, database, or branch."

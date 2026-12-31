@@ -31,7 +31,11 @@ pub struct OperationTypes {
     pub requires_runtime_checks: bool,
 }
 impl<R: PageReader + ?Sized> PinnedCatalog<'_, '_, R> {
-    fn path_type(&self, path: &FieldPath, length: usize) -> Result<InferredType, ExecutionError> {
+    pub(crate) fn path_type(
+        &self,
+        path: &FieldPath,
+        length: usize,
+    ) -> Result<InferredType, ExecutionError> {
         if length == 0 || length > path.segments().len() {
             return Err(failure(ErrorCode::TypeMismatch));
         }

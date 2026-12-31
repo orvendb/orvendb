@@ -1,5 +1,8 @@
 mod aggregate;
 mod arguments;
+mod catalog_dispatch;
+mod materialize;
+pub use catalog_dispatch::StagedCatalogChange;
 mod authorization;
 pub use authorization::{AuthorizationAction, AuthorizationRequirement, AuthorizationResource};
 mod operation_types;

@@ -273,13 +273,13 @@ impl<'a, 'source> BoundScript<'a, 'source> {
                 .map_or(Span::at(0, 0), |node| node.span()),
         )
     }
-    fn string(&self, id: ExprId) -> Result<&str, LanguageError> {
+    pub(crate) fn string(&self, id: ExprId) -> Result<&str, LanguageError> {
         match self.value(id)? {
             V::String(value) => Ok(value),
             _ => Err(self.bad(id)),
         }
     }
-    fn natural(&self, id: ExprId, positive: bool) -> Result<u64, LanguageError> {
+    pub(crate) fn natural(&self, id: ExprId, positive: bool) -> Result<u64, LanguageError> {
         let value = match self.value(id)? {
             V::Integer(n) => u64::try_from(*n).ok(),
             V::Unsigned(n) => Some(*n),
