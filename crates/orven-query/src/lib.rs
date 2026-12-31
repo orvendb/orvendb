@@ -1,5 +1,9 @@
 mod aggregate;
 mod arguments;
+mod pagination;
+pub use pagination::{
+    DEFAULT_QUERY_LIMIT, MAXIMUM_QUERY_LIMIT, MAXIMUM_QUERY_OFFSET, Pagination, QueryCount,
+};
 mod order_syntax;
 pub use order_syntax::{SortKey, SortPath};
 mod filter_syntax;

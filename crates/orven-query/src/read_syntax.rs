@@ -12,6 +12,7 @@ pub struct DocumentRead {
     pub projection: Projection,
     pub filter: Option<crate::TypedFilter>,
     pub ordering: Vec<crate::SortKey>,
+    pub pagination: crate::Pagination,
 }
 impl ExprArena {
     pub(crate) fn field_path(&self, id: ExprId) -> Result<&FieldPath, LanguageError> {
@@ -87,6 +88,7 @@ impl ExprArena {
             ],
         )?;
         Ok(DocumentRead {
+            pagination: self.pagination(root)?,
             ordering: self.ordering(root)?,
             projection: self.projection(self.argument(root, "select")?)?,
             filter: self

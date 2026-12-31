@@ -45,6 +45,7 @@ pub enum ErrorCode {
     UnsupportedIsolation,
     InvalidTransactionHandle,
     TransactionScope,
+    ExecutionUnsupported,
     Limit,
     Cancelled,
     Allocation,
@@ -73,6 +74,7 @@ impl ErrorCode {
             Self::UnsupportedIsolation => "orvenql.isolation_unsupported",
             Self::InvalidTransactionHandle => "orvenql.transaction_handle",
             Self::TransactionScope => "orvenql.transaction_scope",
+            Self::ExecutionUnsupported => "orvenql.execution_unsupported",
             Self::Limit => "orvenql.resource_limit",
             Self::Cancelled => "orvenql.cancelled",
             Self::Allocation => "orvenql.allocation",
@@ -217,6 +219,9 @@ impl ErrorCode {
                 "Invalid schema type; choose an explicit native type such as integer, unsigned, float, or decimal."
             }
             Self::Limit => "Language resource limit exceeded.",
+            Self::ExecutionUnsupported => {
+                "The requested operation requires an unavailable execution capability."
+            }
             Self::UnsupportedIsolation => "Unsupported isolation mode; use snapshot or validated.",
             Self::InvalidTransactionHandle => {
                 "Unknown, duplicate, completed, or unfinished transaction handle."
