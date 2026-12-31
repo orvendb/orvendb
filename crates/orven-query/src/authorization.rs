@@ -14,6 +14,7 @@ use orven_core::{
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum AuthorizationAction {
+    ComparePlans,
     Operation(Operation),
     ReadBranchSource,
 }

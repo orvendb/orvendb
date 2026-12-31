@@ -9,6 +9,7 @@ use orven_document::ValueType;
 pub enum ResultType {
     Rows,
     Aggregate,
+    GroupedAggregate,
     Mutation,
     Catalog,
     Branch,
@@ -367,6 +368,29 @@ impl BoundScript<'_, '_> {
                             },
                         });
                     }
+                }
+                if !read.group_by.is_empty() {
+                    if !matches!(statement.parsed(), P::DocumentExplain(_)) {
+                        result.result = ResultType::GroupedAggregate;
+                    }
+                    result.fields = vec![
+                        OutputField {
+                            name: "key".into(),
+                            value: InferredType {
+                                kind: Some(ValueType::Object),
+                                nullable: false,
+                                may_be_missing: false,
+                            },
+                        },
+                        OutputField {
+                            name: "values".into(),
+                            value: InferredType {
+                                kind: Some(ValueType::Object),
+                                nullable: false,
+                                may_be_missing: false,
+                            },
+                        },
+                    ];
                 }
             }
             P::DocumentCreate(request) => {

@@ -32,7 +32,7 @@ impl BoundScript<'_, '_> {
                     anchor = Some(update.selection.predicate);
                     let cardinality = self.mutation_cardinality(&update.selection)?;
                     if cardinality.maximum_matches != 1 || cardinality.selects_all {
-                        requirement = Some("phase_09_bounded_selection");
+                        requirement = Some("bounded_many_all_mutation_execution");
                     }
                     for path in &update.unset {
                         if self
@@ -51,7 +51,7 @@ impl BoundScript<'_, '_> {
                     anchor = Some(delete.selection.predicate);
                     let cardinality = self.mutation_cardinality(&delete.selection)?;
                     if cardinality.maximum_matches != 1 || cardinality.selects_all {
-                        requirement = Some("phase_09_bounded_selection");
+                        requirement = Some("bounded_many_all_mutation_execution");
                     }
                 }
                 _ => {}

@@ -319,8 +319,16 @@ impl BoundScript<'_, '_> {
             }
         }
         if !specs.is_empty() {
-            let aggregate_counts = aggregate.counts();
-            let aggregate_sums = aggregate.sums(specs);
+            let aggregate_counts = if keys.is_empty() {
+                aggregate.counts()
+            } else {
+                Vec::new()
+            };
+            let aggregate_sums = if keys.is_empty() {
+                aggregate.sums(specs)
+            } else {
+                Vec::new()
+            };
             let value = if keys.is_empty() {
                 aggregate.finish(specs)?
             } else {
