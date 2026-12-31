@@ -32,8 +32,15 @@ pub struct PlannedOrdering {
     pub record_id_tiebreaker: orven_index::Direction,
     pub natural_collection_order: bool,
 }
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct PlannedLimit {
+    pub limit: u64,
+    pub offset: u64,
+    pub scan_row_bound: Option<u64>,
+}
 pub enum LogicalOperator {
     Scan(LogicalScan),
+    Limit(PlannedLimit),
     Sort(PlannedOrdering),
     Project(PlannedProjection),
     Filter {
@@ -152,6 +159,22 @@ impl BoundScript<'_, '_> {
             keys,
             record_id_tiebreaker: orven_index::Direction::Ascending,
             natural_collection_order,
+        }));
+        let pagination = self.pagination(catalog.statement())?;
+        let scan_row_bound = if read.filter.is_none() && natural_collection_order {
+            Some(
+                pagination
+                    .offset
+                    .checked_add(pagination.limit)
+                    .ok_or_else(|| failure(ErrorCode::Limit))?,
+            )
+        } else {
+            None
+        };
+        operators.push(LogicalOperator::Limit(PlannedLimit {
+            limit: pagination.limit,
+            offset: pagination.offset,
+            scan_row_bound,
         }));
         operators.push(LogicalOperator::Project(projection));
         Ok(QueryPlan {

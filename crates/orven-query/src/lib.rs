@@ -1,6 +1,7 @@
 mod plan;
 pub use plan::{
-    LogicalOperator, LogicalScan, PlannedField, PlannedOrdering, PlannedProjection, QueryPlan,
+    LogicalOperator, LogicalScan, PlannedField, PlannedLimit, PlannedOrdering, PlannedProjection,
+    QueryPlan,
 };
 mod script_results;
 pub use script_results::ScriptDocumentOutcome;
