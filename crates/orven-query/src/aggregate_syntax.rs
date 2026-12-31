@@ -3,11 +3,13 @@ use orven_core::cancellation::CancellationToken;
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum AggregateKind {
     Count,
+    Sum,
 }
 impl AggregateKind {
     pub fn label(self) -> &'static str {
         match self {
             Self::Count => "count",
+            Self::Sum => "sum",
         }
     }
 }
@@ -42,6 +44,7 @@ impl ExprArena {
             let op = self.required(entry.value(), "op")?;
             let kind = match self.string_value(op)? {
                 "count" => AggregateKind::Count,
+                "sum" => AggregateKind::Sum,
                 _ => {
                     return Err(LanguageError::new(
                         ErrorCode::ExecutionUnsupported,
@@ -50,6 +53,9 @@ impl ExprArena {
                 }
             };
             let field = self.argument(entry.value(), "field")?;
+            if kind != AggregateKind::Count && field.is_none() {
+                return Err(self.invalid(entry.value()));
+            }
             if let Some(field) = field {
                 self.aggregate_expression(field, cancel)?;
             }
@@ -82,5 +88,31 @@ impl ExprArena {
             }
             _ => Err(self.invalid(id)),
         }
+    }
+}
+
+impl AggregateKind {
+    pub(crate) fn output_type(
+        self,
+        input: Option<crate::ValueType>,
+    ) -> Result<Option<crate::ValueType>, crate::ExecutionError> {
+        if self == Self::Count {
+            return Ok(Some(crate::ValueType::Unsigned));
+        }
+        if input.is_some_and(|kind| {
+            !matches!(
+                kind,
+                crate::ValueType::Integer
+                    | crate::ValueType::Unsigned
+                    | crate::ValueType::Float
+                    | crate::ValueType::Decimal
+                    | crate::ValueType::Any
+            )
+        }) {
+            return Err(crate::execution_error::failure(
+                crate::ErrorCode::TypeMismatch,
+            ));
+        }
+        Ok(input.filter(|k| *k != crate::ValueType::Any))
     }
 }

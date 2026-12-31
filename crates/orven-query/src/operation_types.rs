@@ -339,9 +339,14 @@ impl BoundScript<'_, '_> {
                     result.fields.clear();
                     result.open_fields = false;
                     for spec in &read.aggregates {
-                        if let Some(field) = spec.field {
-                            self.typed_expression(field, catalog, &mut pending, cancel)?;
-                        }
+                        let input = spec
+                            .field
+                            .map(|field| {
+                                self.typed_expression(field, catalog, &mut pending, cancel)
+                            })
+                            .transpose()?
+                            .flatten();
+                        let output = spec.kind.output_type(input)?;
                         result.fields.push(OutputField {
                             name: self
                                 .script
@@ -349,8 +354,8 @@ impl BoundScript<'_, '_> {
                                 .budget
                                 .copy(&spec.alias, statement.span())?,
                             value: InferredType {
-                                kind: Some(ValueType::Unsigned),
-                                nullable: false,
+                                kind: output,
+                                nullable: spec.kind != crate::AggregateKind::Count,
                                 may_be_missing: false,
                             },
                         });
