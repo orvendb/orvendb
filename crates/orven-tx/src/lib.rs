@@ -1,3 +1,5 @@
+mod document_stream;
+pub use document_stream::{DocumentScanBatch, DocumentScanCursor};
 mod allocator_recovery;
 mod cancellation_cleanup;
 mod catalog;

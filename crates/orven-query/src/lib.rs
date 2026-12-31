@@ -1,3 +1,4 @@
+mod collection_operator;
 mod plan_cost;
 mod plan_explain;
 mod scan_selection;
