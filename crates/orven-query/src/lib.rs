@@ -1,3 +1,5 @@
+mod normalization;
+pub use normalization::QUERY_SEMANTIC_VERSION;
 mod group_execution;
 mod group_syntax;
 pub use group_syntax::GroupKey;
