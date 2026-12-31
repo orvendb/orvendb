@@ -108,11 +108,15 @@ impl BoundScript<'_, '_> {
         }
         Ok(SchemaDefinition::new(version, fields, !declaration.strict)?)
     }
-    fn native_index_fields<R: PageReader + ?Sized>(
+    pub fn native_index_fields<R: PageReader + ?Sized>(
         &self,
         request: &crate::IndexCreate,
         catalog: &PinnedCatalog<'_, '_, R>,
     ) -> Result<Vec<IndexField>, ExecutionError> {
+        catalog.check(self, catalog.statement())?;
+        if request.attributes.is_empty() || request.attributes.len() > 8 {
+            return Err(failure(ErrorCode::Limit));
+        }
         let mut fields = Vec::new();
         fields.try_reserve_exact(request.attributes.len())?;
         for attribute in &request.attributes {
@@ -120,7 +124,7 @@ impl BoundScript<'_, '_> {
             let known = catalog.path_type(path, path.segments().len())?.kind;
             let kind = match attribute.kind {
                 Some(kind) => {
-                    if known.is_some_and(|t| t.label() != kind.label()) {
+                    if known.is_some_and(|t| t != ValueType::Any && t.label() != kind.label()) {
                         return Err(failure(ErrorCode::TypeMismatch));
                     }
                     kind
