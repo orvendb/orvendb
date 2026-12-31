@@ -1,6 +1,22 @@
 use crate::{ErrorCode, ExprArena, ExprId, ExprKind, LanguageError, ObjectField, Span};
 use orven_core::value::DocumentValue;
 
+pub(crate) fn path_prefix(left: &crate::FieldPath, right: &crate::FieldPath) -> bool {
+    left.root() == right.root()
+        && left.segments().len() <= right.segments().len()
+        && left
+            .segments()
+            .iter()
+            .zip(right.segments())
+            .all(|(a, b)| match (a, b) {
+                (crate::PathSegment::Field(a), crate::PathSegment::Field(b)) => {
+                    a.as_str() == b.as_str()
+                }
+                (crate::PathSegment::Index(a), crate::PathSegment::Index(b)) => a == b,
+                _ => false,
+            })
+}
+
 impl ExprArena {
     pub(crate) fn boolean(&self, id: ExprId) -> Result<bool, LanguageError> {
         match self.syntax(id)?.kind() {

@@ -7,6 +7,7 @@ pub struct CollectionCreate {
 pub enum ParsedOperation {
     Pending,
     CollectionCreate(CollectionCreate),
+    IndexCreate(crate::IndexCreate),
 }
 pub(crate) fn describe(
     arena: &ExprArena,
@@ -17,6 +18,7 @@ pub(crate) fn describe(
         return Ok(ParsedOperation::Pending);
     };
     Ok(match operation {
+        Operation::IndexCreate => ParsedOperation::IndexCreate(arena.index_create(root)?),
         Operation::CollectionCreate => {
             arena.arguments(root, &["name"])?;
             let name = arena.required(root, "name")?;

@@ -1,5 +1,7 @@
 mod aggregate;
 mod arguments;
+mod index_syntax;
+pub use index_syntax::{IndexAttribute, IndexCreate};
 mod operations;
 mod schema_syntax;
 pub use operations::{CollectionCreate, ParsedOperation};
