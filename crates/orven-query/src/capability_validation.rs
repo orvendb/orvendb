@@ -30,7 +30,7 @@ impl BoundScript<'_, '_> {
                         requirement = Some("phase_09_query_execution");
                     }
                 }
-                P::DocumentExplain(_) => requirement = Some("phase_09_physical_plans"),
+                P::DocumentExplain(_) => {}
                 P::DocumentUpdate(update) => {
                     anchor = Some(update.selection.predicate);
                     let cardinality = self.mutation_cardinality(&update.selection)?;

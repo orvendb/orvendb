@@ -1,4 +1,5 @@
 mod plan_cost;
+mod plan_explain;
 mod scan_selection;
 pub use plan_cost::{AccessCost, CostEstimates, IndexAccessCost};
 mod index_eligibility;

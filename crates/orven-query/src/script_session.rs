@@ -55,6 +55,7 @@ pub struct StatementResult {
     pub operation: Operation,
     pub status: StatementStatus,
     pub row: Option<QueryRow>,
+    pub explanation: Option<serde_json::Value>,
     pub document: Option<StagedDocumentChange>,
     pub catalog: Option<StagedCatalogChange>,
     pub receipt: Option<ScriptCommitReceipt>,
@@ -156,6 +157,7 @@ impl BoundScript<'_, '_> {
                     operation: statement.operation(),
                     status: StatementStatus::Read,
                     row: None,
+                    explanation: None,
                     document: None,
                     catalog: None,
                     receipt: None,
@@ -217,6 +219,9 @@ impl BoundScript<'_, '_> {
                             previous.mark(StatementStatus::RolledBack);
                         }
                         result.mark(StatementStatus::RolledBack);
+                    }
+                    P::DocumentExplain(_) => {
+                        result.explanation = Some(self.explain_plan(&pinned, cancel)?);
                     }
                     P::DocumentRead(_) => {
                         result.row = match lease.as_mut() {
@@ -352,6 +357,7 @@ impl BoundScript<'_, '_> {
                         operation: statement.operation(),
                         status,
                         row: None,
+                        explanation: None,
                         document: None,
                         catalog: None,
                         receipt: None,
