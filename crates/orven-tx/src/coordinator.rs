@@ -5,9 +5,7 @@ use std::{
 
 use orven_branch::{BranchIdentity, RootRegistry};
 use orven_core::{
-    cancellation::CancellationToken,
-    clock::{AuthoritativeClock, ClockContext},
-    identifier::TransactionId,
+    cancellation::CancellationToken, clock::AuthoritativeClock, identifier::TransactionId,
     page::PageReader,
 };
 use orven_storage::tree::TreeReader;
@@ -203,7 +201,7 @@ impl TransactionCoordinator {
         if !pin.root().same_version(expected.head().root()) {
             return Err(TransactionError::StaleHead);
         }
-        let clock = ClockContext::Pinned(clock.sample()?);
+        let clock = orven_lifecycle::SampledTime::capture(clock)?.context();
         let roots = orven_catalog::CatalogRoots::load(reader, pin.root(), cancel)?;
         cancel.check()?;
         Ok(Transaction {
