@@ -217,7 +217,7 @@ impl Converter<'_> {
             });
         }
         if root == PathRoot::Metadata
-            && !matches!(result.as_slice(),[PathSegment::Field(name)]if matches!(name.as_str(),"id"|"revision"))
+            && !matches!(result.as_slice(),[PathSegment::Field(name)]if matches!(name.as_str(),"id"|"revision"|"VALID"|"valid"))
         {
             return Err(invalid());
         }

@@ -19,12 +19,14 @@ impl ParameterProvider for BTreeMap<String, V> {
     }
 }
 pub struct RecordMetadata {
+    valid: V,
     id: V,
     revision: V,
 }
 impl RecordMetadata {
     pub fn new(id: RecordId, revision: Revision) -> Self {
         Self {
+            valid: V::Boolean(true),
             id: V::String(id.into_string()),
             revision: V::String(revision.to_string()),
         }
@@ -83,6 +85,7 @@ impl<'a> RecordContext<'a> {
         if root == PathRoot::Metadata {
             return match segments {
                 [PathSegment::Field(name)] => match name.as_str() {
+                    "VALID" | "valid" => Ok(FieldValue::Present(&self.metadata.valid)),
                     "id" => Ok(FieldValue::Present(&self.metadata.id)),
                     "revision" => Ok(FieldValue::Present(&self.metadata.revision)),
                     _ => Err(invalid()),

@@ -351,7 +351,15 @@ impl<R: PageReader + ?Sized> BindingTypeResolver for PinnedCatalog<'_, '_, R> {
             return None;
         }
         if path.root() == PathRoot::Metadata {
-            return Some(ValueType::String);
+            return Some(
+                if path.segments().first().is_some_and(
+                    |s| matches!(s,PathSegment::Field(n) if matches!(n.as_str(),"VALID"|"valid")),
+                ) {
+                    ValueType::Boolean
+                } else {
+                    ValueType::String
+                },
+            );
         }
         let [PathSegment::Field(name)] = path.segments() else {
             return None;
