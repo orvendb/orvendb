@@ -19,6 +19,19 @@ impl BoundScript<'_, '_> {
         types: &dyn BindingTypeResolver,
         cancel: &CancellationToken,
     ) -> Result<Option<T>, LanguageError> {
+        let mut pending = false;
+        let result = self.infer_kind(id, statement, types, &mut pending, cancel);
+        self.needs_types |= pending;
+        result
+    }
+    pub(crate) fn infer_kind(
+        &self,
+        id: ExprId,
+        statement: usize,
+        types: &dyn BindingTypeResolver,
+        pending: &mut bool,
+        cancel: &CancellationToken,
+    ) -> Result<Option<T>, LanguageError> {
         let script = self.script;
         let arena = script.arena();
         let node = arena.syntax(id)?;
@@ -33,32 +46,32 @@ impl BoundScript<'_, '_> {
                 } else {
                     match types.field_type(statement, path) {
                         Some(T::Any) | None => {
-                            self.needs_types = true;
+                            *pending = true;
                             None
                         }
                         Some(kind) => Some(kind),
                     }
                 }
             }
-            ExprKind::Group(inner) => self.infer(*inner, statement, types, cancel)?,
+            ExprKind::Group(inner) => self.infer_kind(*inner, statement, types, pending, cancel)?,
             ExprKind::Array(values) => {
                 for value in values {
-                    self.infer(*value, statement, types, cancel)?;
+                    self.infer_kind(*value, statement, types, pending, cancel)?;
                 }
                 Some(T::Array)
             }
             ExprKind::Object(fields) => {
                 for field in fields {
-                    self.infer(field.value(), statement, types, cancel)?;
+                    self.infer_kind(field.value(), statement, types, pending, cancel)?;
                 }
                 Some(T::Object)
             }
             ExprKind::Call { argument, .. } => {
-                self.infer(*argument, statement, types, cancel)?;
+                self.infer_kind(*argument, statement, types, pending, cancel)?;
                 Some(T::Boolean)
             }
             ExprKind::Unary { operator, operand } => {
-                let kind = self.infer(*operand, statement, types, cancel)?;
+                let kind = self.infer_kind(*operand, statement, types, pending, cancel)?;
                 if *operator == U::Not {
                     self.boolean_kind(kind, *operand)?;
                     Some(T::Boolean)
@@ -76,8 +89,8 @@ impl BoundScript<'_, '_> {
                 left,
                 right,
             } => {
-                let a = self.infer(*left, statement, types, cancel)?;
-                let b = self.infer(*right, statement, types, cancel)?;
+                let a = self.infer_kind(*left, statement, types, pending, cancel)?;
+                let b = self.infer_kind(*right, statement, types, pending, cancel)?;
                 if matches!(operator, B::And | B::Or) {
                     self.boolean_kind(a, *left)?;
                     self.boolean_kind(b, *right)?;

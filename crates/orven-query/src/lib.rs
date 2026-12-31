@@ -1,5 +1,7 @@
 mod aggregate;
 mod arguments;
+mod operation_types;
+pub use operation_types::{InferredType, OperationTypes, OutputField, ResultType};
 mod pinned_catalog;
 pub use pinned_catalog::{DirectoryCatalog, PinnedCatalog};
 mod explain;
