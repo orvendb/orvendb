@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 
 struct Builder<'a, 'b, 'source, 'c> {
     bound: &'b BoundScript<'a, 'source>,
+    context: Option<&'c dyn crate::EvaluationContext>,
     cancel: &'c CancellationToken,
     budget: crate::limits::Temporary,
     bytes: usize,
@@ -16,7 +17,16 @@ impl BoundScript<'_, '_> {
         id: ExprId,
         cancel: &CancellationToken,
     ) -> Result<V, ExecutionError> {
+        self.materialize_with_context(id, None, cancel)
+    }
+    pub(crate) fn materialize_with_context(
+        &self,
+        id: ExprId,
+        context: Option<&dyn crate::EvaluationContext>,
+        cancel: &CancellationToken,
+    ) -> Result<V, ExecutionError> {
         let mut builder = Builder {
+            context,
             bound: self,
             cancel,
             budget: self
@@ -90,7 +100,27 @@ impl Builder<'_, '_, '_, '_> {
                 }
                 Ok(V::Object(output))
             }
-            _ => Err(failure(ErrorCode::ExecutionUnsupported)),
+            _ => {
+                let context = self
+                    .context
+                    .ok_or_else(|| failure(ErrorCode::ExecutionUnsupported))?;
+                let evaluated = bound.script.arena().evaluate(id, context, self.cancel)?;
+                let value = evaluated
+                    .value()
+                    .ok_or_else(|| failure(ErrorCode::TypeMismatch))?;
+                let footprint = measure_value(value, ValueLimits::default())?;
+                self.charge(
+                    footprint.encoded_bytes,
+                    footprint.nodes,
+                    footprint
+                        .estimated_memory_bytes
+                        .saturating_add(footprint.encoded_bytes),
+                )?;
+                Ok(decode_value(
+                    &encode_value(value, ValueLimits::default())?,
+                    ValueLimits::default(),
+                )?)
+            }
         }
     }
 }

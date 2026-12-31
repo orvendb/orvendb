@@ -318,13 +318,28 @@ impl BoundScript<'_, '_> {
                 Ok((tx, StagedDocumentChange::CreatedMany(pending)))
             }
             P::DocumentUpdate(request) => {
+                let (id, token) =
+                    self.exact_selection(&mut tx, collection.id(), &request.selection, cancel)?;
+                let record = tx
+                    .document(collection.id(), &id, ValueLimits::default(), cancel)?
+                    .ok_or_else(|| failure(ErrorCode::PreconditionFailed))?;
+                let metadata = RecordMetadata::new(id.clone(), record.revision());
+                let body = record
+                    .body()
+                    .ok_or(orven_document::DocumentError::Missing)?;
+                let context =
+                    RecordContext::new(body.value(), &metadata, self.parameters(), cancel)?;
                 let mut operations = Vec::new();
                 operations
                     .try_reserve_exact(request.set.len().saturating_add(request.unset.len()))?;
                 for assignment in &request.set {
                     operations.push(PatchOperation::Set {
                         path: self.native_path(assignment.path)?,
-                        value: self.materialize(assignment.value, cancel)?,
+                        value: self.materialize_with_context(
+                            assignment.value,
+                            Some(&context),
+                            cancel,
+                        )?,
                     });
                 }
                 for path in &request.unset {
@@ -338,8 +353,6 @@ impl BoundScript<'_, '_> {
                     }
                     operations.push(PatchOperation::Remove { path });
                 }
-                let (id, token) =
-                    self.exact_selection(&mut tx, collection.id(), &request.selection, cancel)?;
                 let (tx, pending) = tx.patch_document_if(
                     collection.id(),
                     &id,
