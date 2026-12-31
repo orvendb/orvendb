@@ -6,6 +6,8 @@ use orven_core::{cancellation::CancellationToken, page::PageReader};
 use orven_tx::{DocumentScanLimits, Transaction};
 #[derive(Clone, Copy)]
 pub struct QueryExecutionLimits {
+    pub maximum_groups: usize,
+    pub maximum_group_bytes: usize,
     pub batch_records: usize,
     pub batch_bytes: usize,
     pub maximum_scanned_records: usize,
@@ -16,6 +18,8 @@ pub struct QueryExecutionLimits {
 impl Default for QueryExecutionLimits {
     fn default() -> Self {
         Self {
+            maximum_groups: 1024,
+            maximum_group_bytes: 16_777_216,
             batch_records: 64,
             batch_bytes: 4_194_304,
             maximum_scanned_records: 65536,
@@ -27,7 +31,11 @@ impl Default for QueryExecutionLimits {
 }
 impl QueryExecutionLimits {
     pub fn validate(self) -> Result<(), ExecutionError> {
-        if self.batch_records == 0
+        if self.maximum_groups == 0
+            || self.maximum_groups > 65536
+            || self.maximum_group_bytes < 1024
+            || self.maximum_group_bytes > 67_108_864
+            || self.batch_records == 0
             || self.batch_records > 256
             || self.batch_bytes < 1024
             || self.batch_bytes > 16_777_216
@@ -68,9 +76,6 @@ impl BoundScript<'_, '_> {
         cancel: &CancellationToken,
     ) -> Result<QueryOutput, ExecutionError> {
         limits.validate()?;
-        if !self.read_request(catalog.statement())?.group_by.is_empty() {
-            return Err(failure(ErrorCode::ExecutionUnsupported));
-        }
         if transaction.is_none()
             && self
                 .script
@@ -108,6 +113,11 @@ impl BoundScript<'_, '_> {
             specs,
             limits.maximum_sort_bytes,
         )?;
+        let keys = &self.read_request(plan.statement())?.group_by;
+        let mut groups = crate::group_execution::GroupAccumulator::new(
+            limits.maximum_groups,
+            limits.maximum_group_bytes,
+        );
         let page_mode = self.read_request(plan.statement())?.cursor.is_some();
         let context = if page_mode {
             Some(self.cursor_context(plan, catalog, cancel)?)
@@ -202,7 +212,11 @@ impl BoundScript<'_, '_> {
             let filtered = self.filter_batch(plan, catalog, raw, cancel)?;
             for row in filtered {
                 if !specs.is_empty() {
-                    aggregate.observe(self, specs, &row, cancel)?;
+                    if keys.is_empty() {
+                        aggregate.observe(self, specs, &row, cancel)?;
+                    } else {
+                        groups.observe(self, keys, specs, &row, cancel)?;
+                    }
                     matching = matching.saturating_add(1);
                     continue;
                 }
@@ -238,7 +252,11 @@ impl BoundScript<'_, '_> {
             }
         }
         if !specs.is_empty() {
-            let value = aggregate.finish(specs)?;
+            let value = if keys.is_empty() {
+                aggregate.finish(specs)?
+            } else {
+                groups.finish(specs, pagination.limit, cancel)?
+            };
             if orven_document::measure_value(&value, orven_document::ValueLimits::default())?
                 .estimated_memory_bytes
                 > limits.maximum_result_bytes

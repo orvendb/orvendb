@@ -1,3 +1,4 @@
+mod group_execution;
 mod group_syntax;
 pub use group_syntax::GroupKey;
 mod aggregate_execution;

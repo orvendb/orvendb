@@ -144,6 +144,9 @@ impl AggregateAccumulator {
         }
         Ok(())
     }
+    pub(crate) fn memory_bytes(&self) -> usize {
+        self.memory_bytes
+    }
     pub(crate) fn finish(self, specs: &[AggregateSpec]) -> Result<V, ExecutionError> {
         let mut values = BTreeMap::new();
         for (spec, slot) in specs.iter().zip(self.slots) {
