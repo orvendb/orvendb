@@ -32,6 +32,7 @@ pub struct Statement {
     using: Option<Identifier>,
     alias: Option<Identifier>,
     body: StatementBody,
+    parsed: crate::ParsedOperation,
     span: Span,
 }
 impl Statement {
@@ -49,6 +50,9 @@ impl Statement {
     }
     pub fn body(&self) -> &StatementBody {
         &self.body
+    }
+    pub fn parsed(&self) -> &crate::ParsedOperation {
+        &self.parsed
     }
     pub fn span(&self) -> Span {
         self.span
@@ -255,12 +259,14 @@ impl ExpressionParser<'_, '_> {
             .tokens
             .get(self.cursor.position.saturating_sub(1))
             .map_or(operation_span.end(), |t| t.span().end());
+        let parsed = crate::operations::describe(&self.arena, operation, &body)?;
         Ok(Statement {
             target,
             operation,
             using,
             alias,
             body,
+            parsed,
             span: Span::at(target_token.span().start(), end),
         })
     }

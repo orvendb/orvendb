@@ -1,4 +1,7 @@
 mod aggregate;
+mod arguments;
+mod operations;
+pub use operations::{CollectionCreate, ParsedOperation};
 mod cursor;
 mod diagnostic;
 mod expression;
