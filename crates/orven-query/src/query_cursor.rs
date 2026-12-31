@@ -60,6 +60,15 @@ pub struct QueryCursor {
     continuation: Vec<u8>,
 }
 impl QueryCursor {
+    pub(crate) fn memory_bytes(&self) -> usize {
+        size_of::<Self>()
+            + size_of::<CursorContext>()
+            + self.continuation.capacity()
+            + self.context.query.capacity()
+            + self.context.parameters.capacity()
+            + self.context.index_generations.capacity() * size_of::<Revision>()
+            + 1024
+    }
     pub fn new(
         context: Arc<CursorContext>,
         continuation: &[u8],

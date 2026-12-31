@@ -115,6 +115,14 @@ impl crate::TypedFilter {
     }
 }
 impl<'a, C: EvaluationContext + ?Sized> Evaluator<'a, '_, C> {
+    fn charge(&mut self, amount: usize, span: Span) -> Result<(), LanguageError> {
+        self.steps = self
+            .steps
+            .checked_add(amount)
+            .filter(|n| *n <= self.limits.maximum_steps)
+            .ok_or_else(|| LanguageError::new(ErrorCode::Limit, span))?;
+        Ok(())
+    }
     fn evaluate(&mut self, id: ExprId, depth: usize) -> Result<EvaluatedValue<'a>, LanguageError> {
         let node = self.arena.syntax(id)?;
         let span = node.span();
@@ -126,10 +134,13 @@ impl<'a, C: EvaluationContext + ?Sized> Evaluator<'a, '_, C> {
         let located = |e: LanguageError| LanguageError::new(e.category(), span);
         match node.kind() {
             ExprKind::Literal(value) => Ok(EvaluatedValue::Borrowed(value)),
-            ExprKind::Path(path) => match self.context.field(path).map_err(located)? {
-                FieldValue::Missing => Ok(EvaluatedValue::Missing),
-                FieldValue::Present(value) => Ok(EvaluatedValue::Borrowed(value)),
-            },
+            ExprKind::Path(path) => {
+                self.charge(path.segments().len(), span)?;
+                match self.context.field(path).map_err(located)? {
+                    FieldValue::Missing => Ok(EvaluatedValue::Missing),
+                    FieldValue::Present(value) => Ok(EvaluatedValue::Borrowed(value)),
+                }
+            }
             ExprKind::Binding(name) => Ok(EvaluatedValue::Borrowed(
                 self.context.parameter(name).map_err(located)?,
             )),
@@ -192,6 +203,12 @@ impl<'a, C: EvaluationContext + ?Sized> Evaluator<'a, '_, C> {
                 let (Some(left), Some(right)) = (left.value(), right.value()) else {
                     return Ok(TruthValue::Unknown.computed());
                 };
+                let bytes = match (left, right) {
+                    (V::String(a), V::String(b)) => a.len().saturating_add(b.len()),
+                    (V::Binary(a), V::Binary(b)) => a.len().saturating_add(b.len()),
+                    _ => 0,
+                };
+                self.charge(bytes / 64, span)?;
                 Ok(
                     match crate::compare_values(*operator, left, right).map_err(located)? {
                         Some(true) => TruthValue::True,
