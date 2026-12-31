@@ -455,6 +455,23 @@ impl SchemaDefinition {
             estimated_memory_bytes: 0,
         };
         for (name, rule) in &self.fields {
+            for bound in [&rule.minimum, &rule.maximum].into_iter().flatten() {
+                let size = crate::measure_value(bound, limits)?;
+                projected.encoded_bytes = projected
+                    .encoded_bytes
+                    .saturating_add(16 + size.encoded_bytes);
+                projected.nodes = projected.nodes.saturating_add(size.nodes);
+                projected.depth = projected.depth.max(3 + size.depth);
+            }
+            for value in &rule.enumeration {
+                if value.len() > limits.maximum_string_bytes {
+                    return Err(DocumentError::Limit);
+                }
+                projected.encoded_bytes = projected.encoded_bytes.saturating_add(8 + value.len());
+                projected.nodes = projected.nodes.saturating_add(1);
+                projected.depth = projected.depth.max(5);
+                projected = projected.checked(limits)?;
+            }
             projected.encoded_bytes = projected
                 .encoded_bytes
                 .saturating_add(42 + name.len() + rule.kind.label().len());
