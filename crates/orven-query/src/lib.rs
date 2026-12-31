@@ -2,6 +2,8 @@ mod aggregate;
 mod cursor;
 mod diagnostic;
 mod expression;
+mod statement;
+pub use statement::{BodyKind, Script, Statement, StatementBody, parse_script};
 mod path;
 pub use aggregate::{ObjectField, PureFunction};
 pub use path::{FieldPath, PathRoot, PathSegment};
