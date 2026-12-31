@@ -104,10 +104,18 @@ impl BoundScript<'_, '_> {
                     .map(|id| self.exact_sum_field(id, catalog))
                     .transpose()?
                     .flatten(),
-                value: values
-                    .get(&spec.alias)
-                    .ok_or_else(|| failure(ErrorCode::InvalidArgument))?
-                    .clone(),
+                value: if spec.kind == AggregateKind::Count {
+                    values
+                        .get(&spec.alias)
+                        .ok_or_else(|| failure(ErrorCode::InvalidArgument))?
+                        .clone()
+                } else {
+                    output
+                        .aggregate_sums
+                        .get(index)
+                        .and_then(|v| v.clone())
+                        .unwrap_or(V::Null)
+                },
                 count: output.aggregate_counts.get(index).copied().unwrap_or(0),
                 numeric_type: spec
                     .field
@@ -299,6 +307,7 @@ impl BoundScript<'_, '_> {
         }
         let mut values = BTreeMap::new();
         let mut aggregate_counts = Vec::new();
+        let mut aggregate_sums = Vec::new();
         let mut matched_records = 0;
         for (seed, state) in baseline.seeds.iter().zip(states) {
             matched_records = state.matched();
@@ -325,10 +334,26 @@ impl BoundScript<'_, '_> {
                     },
                 }
             };
+            aggregate_sums.push(
+                if seed.kind == AggregateKind::Count || matches!(value, V::Null) {
+                    None
+                } else {
+                    Some(value.clone())
+                },
+            );
+            let value = if seed.kind == AggregateKind::Average {
+                crate::aggregate_execution::average(
+                    (!matches!(value, V::Null)).then_some(value),
+                    state.sum().map_err(reference)?.contributing_rows,
+                )?
+            } else {
+                value
+            };
             values.insert(seed.alias.clone(), value);
         }
         Ok(IncrementalOutput {
             output: QueryOutput {
+                aggregate_sums,
                 aggregate_counts,
                 matched_records,
                 aggregate: Some(V::Object(values)),

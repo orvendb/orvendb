@@ -144,6 +144,19 @@ impl AggregateAccumulator {
         }
         Ok(())
     }
+    pub(crate) fn sums(&self, specs: &[AggregateSpec]) -> Vec<Option<V>> {
+        self.slots
+            .iter()
+            .zip(specs)
+            .map(|(s, p)| {
+                if matches!(p.kind, AggregateKind::Sum | AggregateKind::Average) {
+                    s.value.clone()
+                } else {
+                    None
+                }
+            })
+            .collect()
+    }
     pub(crate) fn counts(&self) -> Vec<u64> {
         self.slots.iter().map(|s| s.count).collect()
     }
@@ -166,7 +179,7 @@ impl AggregateAccumulator {
     }
 }
 
-fn average(sum: Option<V>, count: u64) -> Result<V, ExecutionError> {
+pub(crate) fn average(sum: Option<V>, count: u64) -> Result<V, ExecutionError> {
     let Some(sum) = sum else {
         return Ok(V::Null);
     };

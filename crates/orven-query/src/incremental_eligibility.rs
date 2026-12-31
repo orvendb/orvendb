@@ -29,10 +29,12 @@ impl BoundScript<'_, '_> {
                 crate::lexer::check_cancel(cancel, 0)?;
                 match spec.kind {
                     AggregateKind::Count if spec.field.is_none() => {}
-                    AggregateKind::Sum => {
+                    AggregateKind::Sum | AggregateKind::Average => {
                         if spec
                             .field
-                            .and_then(|id| self.exact_sum_field(id, catalog).ok().flatten())
+                            .map(|id| self.exact_sum_field(id, catalog))
+                            .transpose()?
+                            .flatten()
                             .is_none()
                         {
                             reason = Some("sum_not_bounded_exact_field");
@@ -49,7 +51,7 @@ impl BoundScript<'_, '_> {
         };
         Ok(IncrementalEligibility {
             eligible: reason.is_none(),
-            reason: reason.unwrap_or("exact_count_sum"),
+            reason: reason.unwrap_or("exact_count_sum_average"),
         })
     }
     pub(crate) fn exact_sum_field<R: PageReader + ?Sized>(
