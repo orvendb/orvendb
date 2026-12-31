@@ -1,5 +1,7 @@
 mod aggregate;
 mod arguments;
+mod read_syntax;
+pub use read_syntax::{DocumentRead, Projection, ProjectionField};
 mod transaction_syntax;
 pub use transaction_syntax::{
     TransactionBegin, TransactionFinish, TransactionHandle, TransactionHandleId,

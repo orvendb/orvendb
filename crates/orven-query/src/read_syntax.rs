@@ -1,0 +1,87 @@
+use crate::{ExprArena, ExprId, ExprKind, FieldPath, LanguageError, PathRoot, PathSegment};
+
+pub struct ProjectionField {
+    pub path: ExprId,
+    pub output: String,
+}
+pub enum Projection {
+    All,
+    Fields(Vec<ProjectionField>),
+}
+pub struct DocumentRead {
+    pub projection: Projection,
+}
+impl ExprArena {
+    pub(crate) fn field_path(&self, id: ExprId) -> Result<&FieldPath, LanguageError> {
+        let ExprKind::Path(path) = self.syntax(id)?.kind() else {
+            return Err(self.invalid(id));
+        };
+        if path.root() == PathRoot::Metadata && path.segments().len() != 1 {
+            return Err(self.invalid(id));
+        }
+        for segment in path.segments() {
+            if let PathSegment::Field(name) = segment {
+                orven_document::check_field_name(name.as_str()).map_err(|_| self.invalid(id))?;
+            }
+        }
+        Ok(path)
+    }
+    fn projection(&self, id: Option<ExprId>) -> Result<Projection, LanguageError> {
+        let Some(id) = id else {
+            return Ok(Projection::All);
+        };
+        let ExprKind::Array(entries) = self.syntax(id)?.kind() else {
+            return Err(self.invalid(id));
+        };
+        if entries.is_empty() {
+            return Err(self.invalid(id));
+        }
+        let mut fields: Vec<ProjectionField> = Vec::new();
+        for entry in entries {
+            let (path, alias) = if matches!(self.syntax(*entry)?.kind(), ExprKind::Object(_)) {
+                self.arguments(*entry, &["path", "as"])?;
+                (
+                    self.required(*entry, "path")?,
+                    Some(self.required(*entry, "as")?),
+                )
+            } else {
+                (*entry, None)
+            };
+            let parsed_path = self.field_path(path)?;
+            let output = if let Some(alias) = alias {
+                self.string_value(alias)?
+            } else {
+                match parsed_path.segments().last() {
+                    Some(PathSegment::Field(name)) => name.as_str(),
+                    _ => return Err(self.invalid(path)),
+                }
+            };
+            orven_document::check_field_name(output).map_err(|_| self.invalid(*entry))?;
+            if output.len() > self.budget.limits().maximum_name_bytes
+                || fields.iter().any(|field| field.output == output)
+            {
+                return Err(self.invalid(*entry));
+            }
+            let output = self.budget.copy(output, self.syntax(*entry)?.span())?;
+            self.budget.reserve(
+                &mut fields,
+                1,
+                self.budget.limits().maximum_fields,
+                self.syntax(*entry)?.span(),
+            )?;
+            fields.push(ProjectionField { path, output });
+        }
+        Ok(Projection::Fields(fields))
+    }
+    pub(crate) fn document_read(&self, root: ExprId) -> Result<DocumentRead, LanguageError> {
+        self.arguments(
+            root,
+            &[
+                "select", "filter", "sort", "limit", "offset", "cursor", "snapshot",
+            ],
+        )?;
+        Ok(DocumentRead {
+            projection: self.projection(self.argument(root, "select")?)?,
+        })
+    }
+}
