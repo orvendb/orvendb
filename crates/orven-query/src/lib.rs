@@ -1,5 +1,7 @@
 mod aggregate;
 mod arguments;
+mod execution_context;
+pub use execution_context::{ExecutionContext, NameResolution, ResourceName};
 mod branch_syntax;
 pub use branch_syntax::{BranchCreate, BranchSource};
 mod binding;

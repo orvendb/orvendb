@@ -54,6 +54,7 @@ pub enum ErrorCode {
     BindingMissing,
     BindingExtra,
     BindingType,
+    ContextMissing,
     Limit,
     Cancelled,
     Allocation,
@@ -91,6 +92,7 @@ impl ErrorCode {
             Self::BindingMissing => "orvenql.binding_missing",
             Self::BindingExtra => "orvenql.binding_extra",
             Self::BindingType => "orvenql.binding_type",
+            Self::ContextMissing => "orvenql.context_missing",
             Self::Limit => "orvenql.resource_limit",
             Self::Cancelled => "orvenql.cancelled",
             Self::Allocation => "orvenql.allocation",
@@ -235,6 +237,7 @@ impl ErrorCode {
                 "Invalid schema type; choose an explicit native type such as integer, unsigned, float, or decimal."
             }
             Self::Limit => "Language resource limit exceeded.",
+            Self::ContextMissing => "An explicit namespace or default database is required.",
             Self::BindingExtra => "A supplied named parameter is not used by this script.",
             Self::BindingType => {
                 "A parameter or expression is incompatible with its required type or bound."
