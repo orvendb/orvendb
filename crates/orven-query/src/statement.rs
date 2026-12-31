@@ -93,7 +93,9 @@ pub fn parse_script<'source>(
                 parser.cursor.current()?.span(),
             ));
         }
-        let statement = parser.statement()?;
+        let statement = parser
+            .statement()
+            .map_err(|error| error.in_statement(statements.len() + 1))?;
         statements.try_reserve(1)?;
         statements.push(statement);
         parser.cursor.eat(Symbol::Semicolon)?;

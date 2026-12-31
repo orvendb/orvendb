@@ -33,6 +33,7 @@ pub(crate) fn name_continue(c: char) -> bool {
 pub(crate) struct Scanner<'source, 'cancel> {
     pub(crate) source: &'source str,
     pub(crate) position: usize,
+    pub(crate) token_start: usize,
     pub(crate) cancel: &'cancel CancellationToken,
 }
 impl<'source, 'cancel> Scanner<'source, 'cancel> {
@@ -47,6 +48,7 @@ impl<'source, 'cancel> Scanner<'source, 'cancel> {
         Ok(Self {
             source,
             position: 0,
+            token_start: 0,
             cancel,
         })
     }
@@ -240,6 +242,7 @@ impl<'source, 'cancel> Scanner<'source, 'cancel> {
     pub(crate) fn next(&mut self) -> Result<Token, LanguageError> {
         self.trivia()?;
         let start = self.position;
+        self.token_start = start;
         let kind = match self.peek() {
             None => TokenKind::End,
             Some('@') => {

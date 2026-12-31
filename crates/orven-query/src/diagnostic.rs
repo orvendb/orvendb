@@ -1,7 +1,9 @@
 use orven_core::ErrorKind;
+use orven_core::cancellation::CancellationToken;
+use serde::Serialize;
 use std::{error::Error, fmt};
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
 pub struct Span {
     start: usize,
     end: usize,
@@ -68,10 +70,15 @@ impl ErrorCode {
 pub struct LanguageError {
     pub(crate) code: ErrorCode,
     pub(crate) span: Span,
+    statement: Option<usize>,
 }
 impl LanguageError {
     pub(crate) const fn new(code: ErrorCode, span: Span) -> Self {
-        Self { code, span }
+        Self {
+            code,
+            span,
+            statement: None,
+        }
     }
     pub const fn category(&self) -> ErrorCode {
         self.code
@@ -81,6 +88,40 @@ impl LanguageError {
     }
     pub const fn span(&self) -> Span {
         self.span
+    }
+    pub const fn statement(&self) -> Option<usize> {
+        self.statement
+    }
+    pub(crate) fn in_statement(mut self, statement: usize) -> Self {
+        self.statement = Some(statement);
+        self
+    }
+    pub fn diagnostic(&self, source: &str, cancel: &CancellationToken) -> Diagnostic {
+        let valid = self.code != ErrorCode::Allocation
+            && source.len() <= crate::MAXIMUM_SOURCE_BYTES
+            && source.get(self.span.start..self.span.end).is_some();
+        let location = if valid {
+            position_at(source, self.span.start, cancel)
+                .zip(position_at(source, self.span.end, cancel))
+                .map(|(start, end)| Location { start, end })
+        } else {
+            None
+        };
+        let statement = self.statement.or_else(|| {
+            if valid {
+                statement_at(source, self.span.start, cancel)
+            } else {
+                None
+            }
+        });
+        Diagnostic {
+            code: self.code(),
+            kind: self.kind().code(),
+            message: self.code.message(),
+            span: self.span,
+            statement,
+            location,
+        }
     }
     pub const fn kind(&self) -> ErrorKind {
         match self.code {
@@ -115,4 +156,119 @@ impl From<std::collections::TryReserveError> for LanguageError {
     fn from(_: std::collections::TryReserveError) -> Self {
         Self::new(ErrorCode::Allocation, Span::at(0, 0))
     }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+pub struct Position {
+    pub line: usize,
+    pub column: usize,
+}
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+pub struct Location {
+    pub start: Position,
+    pub end: Position,
+}
+#[derive(Debug, Serialize)]
+pub struct Diagnostic {
+    pub code: &'static str,
+    pub kind: &'static str,
+    pub message: &'static str,
+    pub span: Span,
+    pub statement: Option<usize>,
+    pub location: Option<Location>,
+}
+impl ErrorCode {
+    pub const fn message(self) -> &'static str {
+        match self {
+            Self::UnexpectedToken => "Unexpected token or incomplete syntax.",
+            Self::InvalidIdentifier => "Invalid or unsupported identifier.",
+            Self::InvalidResource => "Invalid resource path.",
+            Self::UnterminatedIdentifier => "Quoted identifier is not terminated.",
+            Self::InvalidNumber => "Invalid or out-of-range numeric literal.",
+            Self::InvalidDuration => {
+                "Duration must be a positive bounded integer with ms, s, or m units."
+            }
+            Self::InvalidString => "Invalid quoted string or Unicode escape.",
+            Self::UnterminatedString => "String is not terminated.",
+            Self::UnterminatedComment => "Block comment is not terminated.",
+            Self::DuplicateKey => "Object contains duplicate decoded keys.",
+            Self::InvalidParameter => {
+                "Expected a named parameter beginning with a letter or underscore."
+            }
+            Self::UnsupportedFunction => "Function is not in the supported pure-function set.",
+            Self::UnknownOperation => "Operation is not defined by this grammar version.",
+            Self::InvalidTarget => "Resource path does not match the operation's target level.",
+            Self::InvalidClause => "Invalid alias or transaction clause.",
+            Self::Limit => "Language resource limit exceeded.",
+            Self::Cancelled => "Language processing was cancelled.",
+            Self::Allocation => "Language processing could not reserve memory.",
+        }
+    }
+}
+fn position_at(source: &str, byte: usize, cancel: &CancellationToken) -> Option<Position> {
+    if cancel.is_cancelled() {
+        return None;
+    }
+    let prefix = source.get(..byte)?;
+    let mut position = Position { line: 1, column: 1 };
+    let mut previous_cr = false;
+    for (offset, c) in prefix.chars().enumerate() {
+        if offset % 256 == 0 && cancel.is_cancelled() {
+            return None;
+        }
+        match c {
+            '\r' => {
+                position.line += 1;
+                position.column = 1;
+            }
+            '\n' => {
+                if !previous_cr {
+                    position.line += 1;
+                }
+                position.column = 1;
+            }
+            _ => position.column += 1,
+        }
+        previous_cr = c == '\r';
+    }
+    Some(position)
+}
+fn statement_at(source: &str, byte: usize, cancel: &CancellationToken) -> Option<usize> {
+    let mut scanner = crate::lexer::Scanner::new(source, cancel).ok()?;
+    let mut depth = 0usize;
+    let mut statement = 0usize;
+    loop {
+        if cancel.is_cancelled() {
+            return None;
+        }
+        let token = match scanner.next() {
+            Ok(token) => token,
+            Err(_) => {
+                if depth == 0
+                    && source
+                        .get(scanner.token_start..)
+                        .is_some_and(|s| s.starts_with('@'))
+                {
+                    statement += 1;
+                }
+                break;
+            }
+        };
+        if token.kind() == crate::TokenKind::Resource && depth == 0 {
+            statement += 1;
+        }
+        if token.span().start() >= byte || token.kind() == crate::TokenKind::End {
+            break;
+        }
+        match token.kind() {
+            crate::TokenKind::Symbol(
+                crate::Symbol::LeftBrace | crate::Symbol::LeftBracket | crate::Symbol::LeftParen,
+            ) => depth += 1,
+            crate::TokenKind::Symbol(
+                crate::Symbol::RightBrace | crate::Symbol::RightBracket | crate::Symbol::RightParen,
+            ) => depth = depth.saturating_sub(1),
+            _ => (),
+        }
+    }
+    (statement > 0).then_some(statement)
 }

@@ -22,7 +22,7 @@ pub use string::decode_string;
 mod resource;
 pub use number::{NumericLiteral, parse_numeric};
 mod token;
-pub use diagnostic::{ErrorCode, LanguageError, Span};
+pub use diagnostic::{Diagnostic, ErrorCode, LanguageError, Location, Position, Span};
 pub use grammar::{GRAMMAR_VERSION, Operation, TargetKind};
 pub use lexer::{Lexed, lex};
 pub use resource::{Identifier, ResourcePath};
