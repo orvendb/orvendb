@@ -11,6 +11,10 @@ use orven_tx::{
 };
 use std::time::{Duration, Instant};
 
+pub enum TransactionCompletion {
+    Durable(Box<CommitReceipt>),
+    ReadOnly { transaction: String },
+}
 pub struct TransactionLease<'reader, 'source, R: PageReader + ?Sized> {
     pub(crate) transaction: Transaction<'reader, 'source, R>,
     handle: TransactionHandleId,
@@ -141,6 +145,34 @@ impl<'reader, 'source, R: PageReader + ?Sized> TransactionLease<'reader, 'source
     ) -> Result<Option<crate::QueryRow>, ExecutionError> {
         self.check(bound, catalog, cancel)?;
         bound.read_exact_owned(catalog, Some(&mut self.transaction), cancel)
+    }
+    pub fn finish<I: JournalIo>(
+        self,
+        bound: &BoundScript<'_, '_>,
+        catalog: &PinnedCatalog<'_, '_, R>,
+        coordinator: &TransactionCoordinator,
+        journal: &mut Journal<I>,
+        allocator: &AppendAllocator<'_>,
+        cancel: &CancellationToken,
+    ) -> Result<TransactionCompletion, ExecutionError> {
+        self.check(bound, catalog, cancel)?;
+        if !matches!(
+            bound
+                .script
+                .statements()
+                .get(catalog.statement() - 1)
+                .map(|s| s.parsed()),
+            Some(ParsedOperation::TransactionCommit(_))
+        ) {
+            return Err(failure(ErrorCode::InvalidTransactionHandle));
+        }
+        if self.transaction.write_set().is_empty() {
+            let transaction = self.transaction.identity().id().as_str().to_owned();
+            self.transaction.abort()?;
+            return Ok(TransactionCompletion::ReadOnly { transaction });
+        }
+        self.commit(bound, catalog, coordinator, journal, allocator, cancel)
+            .map(|r| TransactionCompletion::Durable(Box::new(r)))
     }
     pub fn commit<I: JournalIo>(
         self,

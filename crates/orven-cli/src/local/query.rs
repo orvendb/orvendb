@@ -1,15 +1,16 @@
 use super::{
     LocalError,
     args::QueryArgs,
-    runtime::{WallClock, with_scope, with_store},
+    runtime::{WallClock, with_scope, with_store_reporting},
 };
 use orven_catalog::{CatalogView, directory_scope};
 use orven_core::{cancellation::CancellationToken, value::DocumentValue as V};
 use orven_document::{DocumentBody, JsonLimits, ValueLimits, write_json_document};
 use orven_query::{
     BindingValue, DirectoryCatalog, ExecutionContext, NamedBinding, ScriptRuntime,
-    StagedCatalogChange as C, StagedDocumentChange as D, StatementResult,
+    StagedCatalogChange as C, StatementResult,
 };
+use serde::Deserialize;
 use serde_json::{Value, json};
 use std::{
     collections::BTreeMap,
@@ -65,12 +66,11 @@ pub fn result_json(result: StatementResult) -> Result<Value, LocalError> {
             8_388_608,
         )?;
         Some(
-            json!({"identity":{"store":row.identity.store().as_str(),"namespace":row.identity.database().namespace.as_str(),"database":row.identity.database().database.as_str(),"collection":row.identity.collection().as_str(),"record":row.identity.record().as_str()},"revision":row.revision.to_string(),"schema_version":row.schema.map(|s|s.version().get()),"document":serde_json::from_slice::<Value>(&bytes).map_err(|_|LocalError::input("result encoding failed"))?}),
+            json!({"identity":{"store":row.identity.store().as_str(),"namespace":row.identity.database().namespace.as_str(),"database":row.identity.database().database.as_str(),"collection":row.identity.collection().as_str(),"record":row.identity.record().as_str()},"revision":row.revision.to_string(),"schema_version":row.schema.map(|s|s.version().get()),"document":({let mut decoder=serde_json::Deserializer::from_slice(&bytes);decoder.disable_recursion_limit();let value=Value::deserialize(&mut decoder).map_err(|_|LocalError::input("result encoding failed"))?;decoder.end().map_err(|_|LocalError::input("result encoding failed"))?;value})}),
         )
     } else {
         None
     };
-    let documents=match result.document{Some(D::Created(p)|D::Updated(p)|D::Deleted(p))=>vec![json!({"id":p.identity().record().as_str(),"revision":p.staged_revision().to_string()})],Some(D::CreatedMany(p))=>p.writes().iter().map(|p|json!({"id":p.identity().record().as_str(),"revision":p.staged_revision().to_string()})).collect(),None=>Vec::new()};
     let catalog = match result.catalog {
         Some(C::CollectionCreated(c) | C::CollectionRetired(c)) => {
             Some(super::catalog::collection_json(&c))
@@ -87,14 +87,14 @@ pub fn result_json(result: StatementResult) -> Result<Value, LocalError> {
         None => None,
     };
     Ok(
-        json!({"statement":result.statement,"operation":result.operation.spelling(),"status":result.status,"row":row,"documents":documents,"catalog":catalog,"receipt":result.receipt}),
+        json!({"statement":result.statement,"operation":result.operation.spelling(),"status":result.status,"row":row,"documents":result.documents,"affected":result.affected,"transaction":result.transaction,"branch":result.branch.map(|b|b.id().as_str().to_owned()),"catalog":catalog,"receipt":result.receipt}),
     )
 }
 pub fn run(path: &Path, args: &QueryArgs) -> Result<Value, LocalError> {
     match run_inner(path, args) {
         Ok(value) => Ok(value),
         Err(error) => Ok(
-            json!({"success":false,"results":[],"error":{"code":"orvenql.local","kind":error.kind().code(),"message":"Local query input, context or storage could not be opened.","automatic_retry":false,"durability":"no_commit_acknowledged"}}),
+            json!({"success":false,"results":[],"error":{"code":"orvenql.local","kind":error.kind().code(),"message":"Local query input, context or storage could not be opened.","automatic_retry":false,"durability":"unreported; reconcile any prior execution outcomes before retrying"}}),
         ),
     }
 }
@@ -138,7 +138,7 @@ fn run_inner(path: &Path, args: &QueryArgs) -> Result<Value, LocalError> {
     if let Err(error) = bound.validate_execution(&cancel) {
         return Ok(json!({"success":false,"error":failure(&error,&source,&cancel),"results":[]}));
     }
-    with_store(path, false, |allocator| {
+    with_store_reporting(path, false, |allocator| {
         let context = ExecutionContext::new(
             allocator.store_id().clone(),
             args.namespace.as_deref(),

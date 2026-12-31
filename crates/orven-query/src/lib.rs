@@ -1,3 +1,5 @@
+mod script_results;
+pub use script_results::ScriptDocumentOutcome;
 mod capability_report;
 pub use capability_report::language_capabilities;
 mod error_envelope;
@@ -14,7 +16,7 @@ pub use script_session::{
     StatementStatus,
 };
 mod transaction_runtime;
-pub use transaction_runtime::TransactionLease;
+pub use transaction_runtime::{TransactionCompletion, TransactionLease};
 mod aggregate;
 mod arguments;
 mod structured;

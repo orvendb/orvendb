@@ -2,7 +2,7 @@ use super::{
     LocalError,
     args::{MigrateArgs, MigrateCommand},
     query::failure,
-    runtime::{WallClock, with_scope, with_store},
+    runtime::{WallClock, with_scope, with_store_reporting},
 };
 use orven_catalog::{CatalogName, CatalogView, directory_scope};
 use orven_core::cancellation::CancellationToken;
@@ -23,7 +23,7 @@ fn run_args(path: &Path, args: &MigrateArgs, apply: bool) -> Result<Value, Local
     CatalogName::new(&args.database)?;
     orven_branch::validate_branch_name(&args.branch)?;
     let cancel = CancellationToken::default();
-    with_store(path, false, |allocator| {
+    with_store_reporting(path, false, |allocator| {
         let context = ExecutionContext::new(
             allocator.store_id().clone(),
             Some(&args.namespace),

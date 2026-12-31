@@ -5,8 +5,8 @@ use crate::{
 };
 use orven_branch::RootRegistry;
 use orven_core::{cancellation::CancellationToken, clock::AuthoritativeClock, page::PageReader};
+use orven_storage::AppendAllocator;
 use orven_storage::tree::TreeReader;
-use orven_storage::{AllocationOwner, AppendAllocator};
 use orven_tx::{
     CommitReceipt, TransactionCoordinator, TransactionLimits,
     journal::{Journal, JournalIo},
@@ -22,6 +22,9 @@ pub enum StatementStatus {
     RolledBack,
     Superseded,
     Indeterminate,
+    Completed,
+    Failed,
+    Unverified,
     Begun,
 }
 #[derive(Clone, Serialize)]
@@ -29,13 +32,21 @@ pub struct ScriptCommitReceipt {
     pub transaction: String,
     pub sequence: u64,
     pub cleanup_required: bool,
+    pub durability: &'static str,
+    pub marker_sequence: u64,
+    pub marker_offset: u64,
+    pub marker_end: u64,
 }
 impl ScriptCommitReceipt {
-    fn from_native(receipt: &CommitReceipt) -> Self {
+    pub(crate) fn from_native(receipt: &CommitReceipt) -> Self {
         Self {
             transaction: receipt.identity().id().as_str().into(),
             sequence: receipt.commit_sequence().get(),
             cleanup_required: receipt.cleanup_error().is_some(),
+            durability: receipt.acknowledgement().mode().as_str(),
+            marker_sequence: receipt.marker().sequence.get(),
+            marker_offset: receipt.marker().offset,
+            marker_end: receipt.marker().end,
         }
     }
 }
@@ -47,6 +58,10 @@ pub struct StatementResult {
     pub document: Option<StagedDocumentChange>,
     pub catalog: Option<StagedCatalogChange>,
     pub receipt: Option<ScriptCommitReceipt>,
+    pub documents: Vec<crate::ScriptDocumentOutcome>,
+    pub affected: Option<usize>,
+    pub transaction: Option<String>,
+    pub branch: Option<orven_branch::BranchIdentity>,
     handle: Option<TransactionHandleId>,
 }
 pub struct StatementFailure {
@@ -144,12 +159,20 @@ impl BoundScript<'_, '_> {
                     document: None,
                     catalog: None,
                     receipt: None,
+                    documents: Vec::new(),
+                    affected: Some(0),
+                    transaction: lease
+                        .as_ref()
+                        .map(|l| l.transaction.identity().id().as_str().to_owned()),
+                    branch: None,
                     handle: handle.clone(),
                 };
                 match statement.parsed() {
                     P::TransactionBegin(_) => {
                         let lease =
                             TransactionLease::begin(self, &pinned, coordinator, clock, cancel)?;
+                        result.transaction =
+                            Some(lease.transaction.identity().id().as_str().to_owned());
                         handles.try_reserve(1)?;
                         handles.push((
                             handle.ok_or_else(|| failure(ErrorCode::InvalidTransactionHandle))?,
@@ -160,30 +183,47 @@ impl BoundScript<'_, '_> {
                     P::TransactionCommit(_) => {
                         let lease =
                             lease.ok_or_else(|| failure(ErrorCode::InvalidTransactionHandle))?;
-                        let receipt =
-                            lease.commit(self, &pinned, coordinator, journal, allocator, cancel)?;
-                        let summary = ScriptCommitReceipt::from_native(&receipt);
-                        for previous in results.iter_mut().filter(|r| r.handle == handle) {
-                            previous.status = StatementStatus::Committed;
-                            previous.receipt = Some(summary.clone());
+                        match lease.finish(
+                            self,
+                            &pinned,
+                            coordinator,
+                            journal,
+                            allocator,
+                            cancel,
+                        )? {
+                            crate::TransactionCompletion::Durable(receipt) => {
+                                for previous in results.iter_mut().filter(|r| r.handle == handle) {
+                                    previous.finalize(&receipt);
+                                }
+                                result.finalize(&receipt);
+                            }
+                            crate::TransactionCompletion::ReadOnly { transaction } => {
+                                for previous in results.iter_mut().filter(|r| r.handle == handle) {
+                                    previous.transaction = Some(transaction.clone());
+                                    if previous.status == StatementStatus::Begun {
+                                        previous.status = StatementStatus::Completed;
+                                    }
+                                }
+                                result.transaction = Some(transaction);
+                                result.status = StatementStatus::Completed;
+                            }
                         }
-                        result.status = StatementStatus::Committed;
-                        result.receipt = Some(summary);
                     }
                     P::TransactionRollback(_) => {
                         lease
                             .ok_or_else(|| failure(ErrorCode::InvalidTransactionHandle))?
                             .rollback(self, &pinned, cancel)?;
                         for previous in results.iter_mut().filter(|r| r.handle == handle) {
-                            previous.status = StatementStatus::RolledBack;
+                            previous.mark(StatementStatus::RolledBack);
                         }
-                        result.status = StatementStatus::RolledBack;
+                        result.mark(StatementStatus::RolledBack);
                     }
                     P::DocumentRead(_) => {
                         result.row = match lease.as_mut() {
                             Some(lease) => lease.read_exact(self, &pinned, cancel)?,
                             None => self.read_exact(&pinned, cancel)?,
                         };
+                        result.affected = Some(usize::from(result.row.is_some()));
                         if let Some(row) = &result.row {
                             self.script.arena().budget.charge(
                                 orven_document::measure_value(
@@ -203,14 +243,11 @@ impl BoundScript<'_, '_> {
                         }
                     }
                     P::BranchCreate(_) => {
-                        let owner = AllocationOwner {
-                            transaction: "orvenql-fork".parse().map_err(orven_core::Error::from)?,
-                            scope: orven_core::scope::BranchScope {
-                                database: pinned.database().scope().clone(),
-                                branch: pinned.selection().branch().id().clone(),
-                            },
-                        };
-                        let (prepared, _) = self.prepare_branch(
+                        let owner = orven_tx::TransactionIdentity::generate(
+                            pinned.selection().branch().clone(),
+                        )?
+                        .allocation_owner();
+                        let (prepared, branch) = self.prepare_branch(
                             &pinned,
                             registry,
                             owner,
@@ -218,14 +255,16 @@ impl BoundScript<'_, '_> {
                             clock.sample()?,
                             cancel,
                         )?;
-                        journal.commit_catalog_additions(
+                        let receipt = journal.commit_catalog_additions(
                             prepared,
                             registry,
                             allocator,
                             clock.sample()?,
                             cancel,
                         )?;
-                        result.status = StatementStatus::Committed;
+                        result.branch = Some(branch);
+                        result.affected = Some(1);
+                        result.finalize(&receipt);
                     }
                     _ => {
                         let document = matches!(
@@ -246,6 +285,7 @@ impl BoundScript<'_, '_> {
                                     result.catalog = Some(c);
                                     l
                                 };
+                                result.prepare_output(self, statement.span())?;
                                 handles.push((
                                     handle.ok_or_else(|| {
                                         failure(ErrorCode::InvalidTransactionHandle)
@@ -264,6 +304,7 @@ impl BoundScript<'_, '_> {
                                     clock,
                                     cancel,
                                 )?;
+                                result.transaction = Some(tx.identity().id().as_str().to_owned());
                                 let tx = if document {
                                     let (tx, c) = self.stage_document(&pinned, tx, cancel)?;
                                     result.document = Some(c);
@@ -273,6 +314,7 @@ impl BoundScript<'_, '_> {
                                     result.catalog = Some(c);
                                     tx
                                 };
+                                result.prepare_output(self, statement.span())?;
                                 let receipt = journal.commit(
                                     coordinator
                                         .validate(tx, cancel)?
@@ -280,8 +322,7 @@ impl BoundScript<'_, '_> {
                                     allocator,
                                     cancel,
                                 )?;
-                                result.receipt = Some(ScriptCommitReceipt::from_native(&receipt));
-                                result.status = StatementStatus::Committed;
+                                result.finalize(&receipt);
                             }
                         }
                     }
@@ -297,9 +338,29 @@ impl BoundScript<'_, '_> {
                             .iter_mut()
                             .filter(|r| r.handle == handle && r.handle.is_some())
                         {
-                            previous.status = StatementStatus::Indeterminate;
+                            previous.mark(StatementStatus::Indeterminate);
                         }
                     }
+                    let status = if error.commit_indeterminate() {
+                        StatementStatus::Indeterminate
+                    } else {
+                        StatementStatus::Failed
+                    };
+                    let transaction = error.envelope("", cancel).transaction;
+                    results.push(StatementResult {
+                        statement: number,
+                        operation: statement.operation(),
+                        status,
+                        row: None,
+                        document: None,
+                        catalog: None,
+                        receipt: None,
+                        documents: Vec::new(),
+                        affected: None,
+                        transaction,
+                        branch: None,
+                        handle: statement.transaction_handle(),
+                    });
                     failure_result = Some(StatementFailure {
                         statement: number,
                         error,
@@ -315,7 +376,7 @@ impl BoundScript<'_, '_> {
                     .as_ref()
                     .is_some_and(|id| handles.iter().any(|(h, _)| h == id))
                 {
-                    result.status = StatementStatus::RolledBack;
+                    result.mark(StatementStatus::RolledBack);
                 }
             }
         }
@@ -325,7 +386,7 @@ impl BoundScript<'_, '_> {
                     result.status,
                     StatementStatus::Begun | StatementStatus::Staged
                 ) {
-                    result.status = StatementStatus::RolledBack;
+                    result.mark(StatementStatus::RolledBack);
                 }
             }
         }

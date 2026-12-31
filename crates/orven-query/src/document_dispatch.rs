@@ -23,6 +23,14 @@ pub enum StagedDocumentChange {
     Deleted(PendingDocumentWrite),
     CreatedMany(PendingDocumentBatch),
 }
+impl StagedDocumentChange {
+    pub fn writes(&self) -> &[PendingDocumentWrite] {
+        match self {
+            Self::Created(p) | Self::Updated(p) | Self::Deleted(p) => std::slice::from_ref(p),
+            Self::CreatedMany(p) => p.writes(),
+        }
+    }
+}
 pub struct QueryRow {
     pub identity: RecordIdentity,
     pub revision: Revision,

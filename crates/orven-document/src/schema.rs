@@ -388,9 +388,29 @@ impl SchemaDefinition {
         if fields.len() > 128 {
             return Err(DocumentError::Limit);
         }
+        let mut constraint_bytes = 0usize;
+        let mut constraint_nodes = 0usize;
+        for rule in fields.values() {
+            constraint_nodes = constraint_nodes.saturating_add(rule.enumeration.len());
+            for value in &rule.enumeration {
+                constraint_bytes = constraint_bytes
+                    .saturating_add(8)
+                    .saturating_add(value.len());
+            }
+            if constraint_bytes > schema_limits().maximum_bytes
+                || constraint_nodes > schema_limits().maximum_nodes
+            {
+                return Err(DocumentError::Limit);
+            }
+        }
         for (name, rule) in &fields {
             check_field_name(name)?;
-            if rule.enumeration.len() > 128 {
+            if rule.enumeration.len() > 128
+                || rule
+                    .enumeration
+                    .iter()
+                    .any(|v| v.len() > schema_limits().maximum_string_bytes)
+            {
                 return Err(DocumentError::Limit);
             }
             if !rule.enumeration.is_empty()

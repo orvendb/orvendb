@@ -197,6 +197,13 @@ impl<'reader, 'source, R: PageReader + ?Sized> PinnedCatalog<'reader, 'source, R
                 PinnedSelection::live(registry, &branch, cancel)?
             }
         };
+        if let Some(tx) = transaction.as_deref()
+            && (!tx.uses_registry(registry)
+                || tx.identity().branch() != selection.branch()
+                || !tx.snapshot_root().same_version(selection.pin().root()))
+        {
+            return Err(orven_tx::TransactionError::ScopeMismatch.into());
+        }
         let collection = match name.collection() {
             Some(name) => {
                 let found = match transaction.as_deref_mut() {
