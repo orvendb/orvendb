@@ -1,3 +1,4 @@
+pub use orven_lifecycle as lifecycle;
 mod document_stream;
 mod document_stream_tx;
 pub use document_stream::{DocumentScanBatch, DocumentScanCursor};

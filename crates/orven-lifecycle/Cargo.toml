@@ -1,0 +1,18 @@
+[package]
+name = "orven-lifecycle"
+description = "OrvenDB typed lifecycle policies and effective validity"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+orven-core.workspace = true
+orven-document.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+[lints]
+workspace = true
