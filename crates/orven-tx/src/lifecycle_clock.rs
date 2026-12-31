@@ -27,6 +27,45 @@ impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
             .map(|v| BranchClock::decode(&v).map_err(TransactionError::from))
             .transpose()
     }
+    pub fn advance_branch_clock(
+        mut self,
+        target: Timestamp,
+        expected: Revision,
+        authorize: &mut dyn FnMut(&orven_branch::BranchIdentity) -> bool,
+        cancel: &CancellationToken,
+    ) -> Result<(Self, BranchClock), TransactionError> {
+        if !authorize(self.identity().branch()) {
+            return Err(TransactionError::ScopeMismatch);
+        }
+        let current = self
+            .branch_clock(cancel)?
+            .ok_or(orven_lifecycle::LifecycleError::Invalid)?;
+        if current.revision() != expected {
+            return Err(TransactionError::RevisionConflict {
+                expected: Some(expected),
+                observed: Some(current.revision()),
+            });
+        }
+        if current.mode() != ClockMode::Simulated {
+            return Err(orven_lifecycle::LifecycleError::Invalid.into());
+        }
+        if target < current.time() {
+            return Err(orven_lifecycle::LifecycleError::ClockRollback.into());
+        }
+        let updated = BranchClock::new(
+            ClockMode::Simulated,
+            target,
+            crate::catalog::catalog_revision()?,
+        );
+        self.stage_internal(
+            &lifecycle_root("clock")?,
+            b"clock",
+            Some(&updated.encode()?),
+            cancel,
+        )?;
+        self.clock = orven_core::clock::ClockContext::Simulated(target);
+        Ok((self, updated))
+    }
     pub fn configure_branch_clock(
         mut self,
         mode: ClockMode,
@@ -71,9 +110,11 @@ impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
             Some(&record.encode()?),
             cancel,
         )?;
-        if mode == ClockMode::Pinned {
-            self.clock = orven_core::clock::ClockContext::Pinned(at);
-        }
+        self.clock = match mode {
+            ClockMode::Pinned => orven_core::clock::ClockContext::Pinned(at),
+            ClockMode::Simulated => orven_core::clock::ClockContext::Simulated(at),
+            ClockMode::Authoritative => self.clock,
+        };
         Ok((self, record))
     }
 }

@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 pub enum ClockMode {
     Authoritative,
     Pinned,
+    Simulated,
 }
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -41,6 +42,7 @@ impl BranchClock {
         match self.mode {
             ClockMode::Authoritative => Ok(tracker.capture(clock, Some(self.time()))?.context()),
             ClockMode::Pinned => Ok(ClockContext::Pinned(self.time())),
+            ClockMode::Simulated => Ok(ClockContext::Simulated(self.time())),
         }
     }
 }
