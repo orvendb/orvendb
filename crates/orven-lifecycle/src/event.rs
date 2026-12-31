@@ -18,6 +18,8 @@ pub enum LifecycleCause {
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct LifecycleEvent {
+    #[serde(default)]
+    pub history_recorded: bool,
     pub transaction: String,
     pub branch: String,
     pub collection: String,

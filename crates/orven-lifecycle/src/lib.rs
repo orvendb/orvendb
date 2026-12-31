@@ -1,3 +1,5 @@
+mod history;
+pub use history::LifecycleHistoryRecord;
 mod wall_clock;
 pub use wall_clock::WallClock;
 mod work;

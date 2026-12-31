@@ -62,6 +62,7 @@ impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
         cancel: &CancellationToken,
     ) -> Result<(), TransactionError> {
         let event = LifecycleEvent {
+            history_recorded: true,
             transaction: self.identity().id().as_str().into(),
             branch: self.identity().branch().id().as_str().into(),
             collection: collection.as_str().into(),
@@ -88,6 +89,32 @@ impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
         {
             return Err(LifecycleError::Conflict.into());
         }
+        let history = orven_lifecycle::LifecycleHistoryRecord {
+            event: event.clone(),
+            before: before.cloned(),
+            after: after.clone(),
+            policy: after
+                .policy
+                .as_ref()
+                .map(|p| self.lifecycle_policy_version(collection, p, cancel))
+                .transpose()?,
+            previous_policy: before
+                .and_then(|b| b.policy.as_ref())
+                .map(|p| self.lifecycle_policy_version(collection, p, cancel))
+                .transpose()?,
+        };
+        if self
+            .read_bytes(&lifecycle_root("history")?, &key, 65536, cancel)?
+            .is_some()
+        {
+            return Err(LifecycleError::Conflict.into());
+        }
+        self.stage_internal(
+            &lifecycle_root("history")?,
+            &key,
+            Some(&history.encode()?),
+            cancel,
+        )?;
         self.stage_internal(
             &lifecycle_root("events")?,
             &key,

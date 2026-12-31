@@ -1,3 +1,5 @@
+mod lifecycle_history;
+pub use lifecycle_history::{LifecycleHistoryEntry, LifecycleHistoryPage};
 mod lifecycle_contributions;
 pub use lifecycle_contributions::{
     LifecycleContribution, LifecycleContributionCursor, LifecycleContributionPage,
