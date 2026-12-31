@@ -1,9 +1,13 @@
 mod cursor;
 mod diagnostic;
+mod expression;
 mod grammar;
 mod lexer;
 mod literal;
 mod number;
+mod operator;
+pub use expression::{ExprArena, ExprId, ExprKind, ExprNode, Expression, parse_expression};
+pub use operator::{BinaryOperator, UnaryOperator};
 mod parameter;
 pub use parameter::NamedParameter;
 mod string;
