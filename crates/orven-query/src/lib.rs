@@ -1,3 +1,5 @@
+mod plan_cache_key;
+pub use plan_cache_key::PlanCacheKey;
 mod explain_analyze;
 mod planned_execution;
 pub use explain_analyze::AnalyzeAuthorization;
