@@ -1,0 +1,248 @@
+use crate::{
+    BoundScript, ErrorCode, ExecutionError, LogicalOperator, LogicalScan, PinnedCatalog, QueryPlan,
+    QueryRow, execution_error::failure, index_operator::query_row,
+};
+use orven_core::{cancellation::CancellationToken, page::PageReader};
+use orven_tx::{DocumentScanLimits, Transaction};
+#[derive(Clone, Copy)]
+pub struct QueryExecutionLimits {
+    pub batch_records: usize,
+    pub batch_bytes: usize,
+    pub maximum_scanned_records: usize,
+    pub maximum_sort_rows: usize,
+    pub maximum_sort_bytes: usize,
+    pub maximum_result_bytes: usize,
+}
+impl Default for QueryExecutionLimits {
+    fn default() -> Self {
+        Self {
+            batch_records: 64,
+            batch_bytes: 4_194_304,
+            maximum_scanned_records: 65536,
+            maximum_sort_rows: 10000,
+            maximum_sort_bytes: 16_777_216,
+            maximum_result_bytes: 16_777_216,
+        }
+    }
+}
+impl QueryExecutionLimits {
+    pub fn validate(self) -> Result<(), ExecutionError> {
+        if self.batch_records == 0
+            || self.batch_records > 256
+            || self.batch_bytes < 1024
+            || self.batch_bytes > 16_777_216
+            || self.maximum_scanned_records == 0
+            || self.maximum_scanned_records > 1_000_000
+            || self.maximum_sort_rows == 0
+            || self.maximum_sort_rows > 65536
+            || self.maximum_sort_bytes < 1024
+            || self.maximum_sort_bytes > 67_108_864
+            || self.maximum_result_bytes < 1024
+            || self.maximum_result_bytes > 67_108_864
+        {
+            return Err(failure(ErrorCode::Limit));
+        }
+        Ok(())
+    }
+}
+pub struct QueryOutput {
+    pub rows: Vec<QueryRow>,
+    pub scanned_records: usize,
+}
+impl BoundScript<'_, '_> {
+    pub fn execute_query<R: PageReader + ?Sized>(
+        &self,
+        catalog: &PinnedCatalog<'_, '_, R>,
+        limits: QueryExecutionLimits,
+        cancel: &CancellationToken,
+    ) -> Result<QueryOutput, ExecutionError> {
+        self.execute_query_in(catalog, None, limits, cancel)
+    }
+    pub(crate) fn execute_query_in<R: PageReader + ?Sized>(
+        &self,
+        catalog: &PinnedCatalog<'_, '_, R>,
+        mut transaction: Option<&mut Transaction<'_, '_, R>>,
+        limits: QueryExecutionLimits,
+        cancel: &CancellationToken,
+    ) -> Result<QueryOutput, ExecutionError> {
+        limits.validate()?;
+        if transaction.is_none()
+            && self
+                .script
+                .statements()
+                .get(catalog.statement() - 1)
+                .is_some_and(|s| s.using().is_some())
+        {
+            return Err(failure(ErrorCode::InvalidTransactionHandle));
+        }
+        if let Some(tx) = transaction.as_deref() {
+            catalog.check_transaction(tx)?;
+        }
+        let plan = if transaction.is_some() {
+            self.logical_plan(catalog, cancel)?
+        } else {
+            self.plan_query(catalog, cancel)?
+        };
+        let read = self.read_request(plan.statement())?;
+        if read.cursor.is_some() {
+            return Err(failure(ErrorCode::ExecutionUnsupported));
+        }
+        self.run_query(&plan, catalog, &mut transaction, limits, cancel)
+    }
+    fn run_query<R: PageReader + ?Sized>(
+        &self,
+        plan: &QueryPlan,
+        catalog: &PinnedCatalog<'_, '_, R>,
+        transaction: &mut Option<&mut Transaction<'_, '_, R>>,
+        limits: QueryExecutionLimits,
+        cancel: &CancellationToken,
+    ) -> Result<QueryOutput, ExecutionError> {
+        let pagination = self.pagination(plan.statement())?;
+        let mut collection_cursor = None;
+        let mut index_cursor = None;
+        let mut scanned = 0usize;
+        let mut rows = Vec::new();
+        let mut matching = 0u64;
+        let mut retained_bytes = 0usize;
+        let blocking = plan.blocking_sort();
+        let scan_bound = plan.operators().iter().find_map(|o| {
+            if let LogicalOperator::Limit(l) = o {
+                l.scan_row_bound
+            } else {
+                None
+            }
+        });
+        loop {
+            crate::lexer::check_cancel(cancel, 0)?;
+            let remaining = limits.maximum_scanned_records.saturating_sub(scanned);
+            if remaining == 0 {
+                return Err(failure(ErrorCode::Limit));
+            }
+            let count = limits
+                .batch_records
+                .min(remaining)
+                .min(scan_bound.map_or(usize::MAX, |b| b.saturating_sub(scanned as u64) as usize));
+            if count == 0 {
+                break;
+            }
+            let batch_limits = DocumentScanLimits {
+                maximum_records: count,
+                maximum_bytes: limits.batch_bytes,
+                maximum_scan_pages: 65536,
+            };
+            let (raw, examined, more) = match plan.scan()? {
+                LogicalScan::Collection { .. } => {
+                    let batch = match transaction.as_deref_mut() {
+                        Some(tx) => tx.scan_documents(
+                            plan.collection(),
+                            collection_cursor.as_ref(),
+                            batch_limits,
+                            orven_document::ValueLimits::default(),
+                            cancel,
+                        )?,
+                        None => self.scan_collection_batch(
+                            plan,
+                            catalog,
+                            collection_cursor.as_ref(),
+                            batch_limits,
+                            cancel,
+                        )?,
+                    };
+                    collection_cursor = batch.next;
+                    let rows = batch
+                        .records
+                        .into_iter()
+                        .map(query_row)
+                        .collect::<Result<Vec<_>, _>>()?;
+                    (rows, batch.examined, collection_cursor.is_some())
+                }
+                LogicalScan::Index { .. } => {
+                    let batch = self.scan_index_batch(
+                        plan,
+                        catalog,
+                        index_cursor.as_ref(),
+                        batch_limits,
+                        cancel,
+                    )?;
+                    index_cursor = batch.next;
+                    (batch.rows, batch.examined, index_cursor.is_some())
+                }
+            };
+            scanned = scanned.saturating_add(examined);
+            if examined == 0 && more {
+                return Err(failure(ErrorCode::Limit));
+            }
+            let filtered = self.filter_batch(plan, catalog, raw, cancel)?;
+            for row in filtered {
+                let keep = blocking
+                    || (matching >= pagination.offset
+                        && matching.saturating_sub(pagination.offset) < pagination.limit);
+                matching = matching.saturating_add(1);
+                if keep {
+                    retained_bytes = retained_bytes
+                        .saturating_add(
+                            orven_document::measure_value(
+                                &row.body,
+                                orven_document::ValueLimits::default(),
+                            )?
+                            .estimated_memory_bytes,
+                        )
+                        .saturating_add(1024);
+                    if retained_bytes
+                        > if blocking {
+                            limits.maximum_sort_bytes
+                        } else {
+                            limits.maximum_result_bytes
+                        }
+                        || blocking && rows.len() >= limits.maximum_sort_rows
+                    {
+                        return Err(failure(ErrorCode::Limit));
+                    }
+                    rows.try_reserve(1)?;
+                    rows.push(row);
+                }
+            }
+            if !more {
+                break;
+            }
+        }
+        if blocking {
+            rows = self.sort_rows(plan, catalog, rows, limits.maximum_sort_bytes, cancel)?;
+            rows = rows
+                .into_iter()
+                .skip(pagination.offset as usize)
+                .take(pagination.limit as usize)
+                .collect();
+        }
+        let mut projected = Vec::new();
+        let mut iter = rows.into_iter();
+        let mut bytes = 0usize;
+        loop {
+            let batch: Vec<_> = iter.by_ref().take(limits.batch_records).collect();
+            if batch.is_empty() {
+                break;
+            }
+            let output = self.project_batch(plan, catalog, batch, cancel)?;
+            for row in output {
+                bytes = bytes
+                    .saturating_add(
+                        orven_document::measure_value(
+                            &row.body,
+                            orven_document::ValueLimits::default(),
+                        )?
+                        .estimated_memory_bytes,
+                    )
+                    .saturating_add(1024);
+                if bytes > limits.maximum_result_bytes {
+                    return Err(failure(ErrorCode::Limit));
+                }
+                projected.try_reserve(1)?;
+                projected.push(row);
+            }
+        }
+        Ok(QueryOutput {
+            rows: projected,
+            scanned_records: scanned,
+        })
+    }
+}

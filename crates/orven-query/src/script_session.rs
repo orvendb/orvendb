@@ -55,6 +55,7 @@ pub struct StatementResult {
     pub operation: Operation,
     pub status: StatementStatus,
     pub row: Option<QueryRow>,
+    pub rows: Vec<QueryRow>,
     pub explanation: Option<serde_json::Value>,
     pub document: Option<StagedDocumentChange>,
     pub catalog: Option<StagedCatalogChange>,
@@ -157,6 +158,7 @@ impl BoundScript<'_, '_> {
                     operation: statement.operation(),
                     status: StatementStatus::Read,
                     row: None,
+                    rows: Vec::new(),
                     explanation: None,
                     document: None,
                     catalog: None,
@@ -223,12 +225,51 @@ impl BoundScript<'_, '_> {
                     P::DocumentExplain(_) => {
                         result.explanation = Some(self.explain_plan(&pinned, cancel)?);
                     }
-                    P::DocumentRead(_) => {
-                        result.row = match lease.as_mut() {
-                            Some(lease) => lease.read_exact(self, &pinned, cancel)?,
-                            None => self.read_exact(&pinned, cancel)?,
-                        };
-                        result.affected = Some(usize::from(result.row.is_some()));
+                    P::DocumentRead(read) => {
+                        let pagination = self.pagination(number)?;
+                        if self.point_id(read.filter).is_ok()
+                            && pagination.offset == 0
+                            && read.cursor.is_none()
+                        {
+                            result.row = match lease.as_mut() {
+                                Some(lease) => lease.read_exact(self, &pinned, cancel)?,
+                                None => self.read_exact(&pinned, cancel)?,
+                            };
+                        } else {
+                            result.rows = match lease.as_mut() {
+                                Some(lease) => {
+                                    lease
+                                        .execute_query(
+                                            self,
+                                            &pinned,
+                                            crate::QueryExecutionLimits::default(),
+                                            cancel,
+                                        )?
+                                        .rows
+                                }
+                                None => {
+                                    self.execute_query(
+                                        &pinned,
+                                        crate::QueryExecutionLimits::default(),
+                                        cancel,
+                                    )?
+                                    .rows
+                                }
+                            };
+                        }
+                        result.affected =
+                            Some(result.rows.len() + usize::from(result.row.is_some()));
+                        for row in &result.rows {
+                            self.script.arena().budget.charge(
+                                orven_document::measure_value(
+                                    &row.body,
+                                    orven_document::ValueLimits::default(),
+                                )?
+                                .estimated_memory_bytes
+                                .saturating_add(1024),
+                                statement.span(),
+                            )?;
+                        }
                         if let Some(row) = &result.row {
                             self.script.arena().budget.charge(
                                 orven_document::measure_value(
@@ -357,6 +398,7 @@ impl BoundScript<'_, '_> {
                         operation: statement.operation(),
                         status,
                         row: None,
+                        rows: Vec::new(),
                         explanation: None,
                         document: None,
                         catalog: None,

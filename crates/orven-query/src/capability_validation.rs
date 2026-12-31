@@ -24,11 +24,8 @@ impl BoundScript<'_, '_> {
             let mut requirement = None;
             let mut anchor = None;
             match statement.parsed() {
-                P::DocumentRead(read) => {
-                    anchor = Some(read.filter);
-                    if read.cursor.is_some() || self.pagination(index + 1)?.offset != 0 {
-                        requirement = Some("phase_09_query_execution");
-                    }
+                P::DocumentRead(read) if read.cursor.is_some() => {
+                    requirement = Some("phase_09_query_execution");
                 }
                 P::DocumentExplain(_) => {}
                 P::DocumentUpdate(update) => {

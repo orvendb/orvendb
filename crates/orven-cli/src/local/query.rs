@@ -54,23 +54,27 @@ pub fn failure(
 ) -> Value {
     json!(error.envelope(source, cancel))
 }
+fn row_json(row: orven_query::QueryRow) -> Result<Value, LocalError> {
+    let body = DocumentBody::new(row.body, ValueLimits::default())?;
+    let mut bytes = Vec::new();
+    write_json_document(
+        &mut bytes,
+        Some(row.identity.record()),
+        &body,
+        ValueLimits::default(),
+        8_388_608,
+    )?;
+    Ok(
+        json!({"identity":{"store":row.identity.store().as_str(),"namespace":row.identity.database().namespace.as_str(),"database":row.identity.database().database.as_str(),"collection":row.identity.collection().as_str(),"record":row.identity.record().as_str()},"revision":row.revision.to_string(),"schema_version":row.schema.map(|s|s.version().get()),"document":({let mut decoder=serde_json::Deserializer::from_slice(&bytes);decoder.disable_recursion_limit();let value=Value::deserialize(&mut decoder).map_err(|_|LocalError::input("result encoding failed"))?;decoder.end().map_err(|_|LocalError::input("result encoding failed"))?;value})}),
+    )
+}
 pub fn result_json(result: StatementResult) -> Result<Value, LocalError> {
-    let row = if let Some(row) = result.row {
-        let body = DocumentBody::new(row.body, ValueLimits::default())?;
-        let mut bytes = Vec::new();
-        write_json_document(
-            &mut bytes,
-            Some(row.identity.record()),
-            &body,
-            ValueLimits::default(),
-            8_388_608,
-        )?;
-        Some(
-            json!({"identity":{"store":row.identity.store().as_str(),"namespace":row.identity.database().namespace.as_str(),"database":row.identity.database().database.as_str(),"collection":row.identity.collection().as_str(),"record":row.identity.record().as_str()},"revision":row.revision.to_string(),"schema_version":row.schema.map(|s|s.version().get()),"document":({let mut decoder=serde_json::Deserializer::from_slice(&bytes);decoder.disable_recursion_limit();let value=Value::deserialize(&mut decoder).map_err(|_|LocalError::input("result encoding failed"))?;decoder.end().map_err(|_|LocalError::input("result encoding failed"))?;value})}),
-        )
-    } else {
-        None
-    };
+    let row = result.row.map(row_json).transpose()?;
+    let rows = result
+        .rows
+        .into_iter()
+        .map(row_json)
+        .collect::<Result<Vec<_>, _>>()?;
     let catalog = match result.catalog {
         Some(C::CollectionCreated(c) | C::CollectionRetired(c)) => {
             Some(super::catalog::collection_json(&c))
@@ -87,7 +91,7 @@ pub fn result_json(result: StatementResult) -> Result<Value, LocalError> {
         None => None,
     };
     Ok(
-        json!({"statement":result.statement,"operation":result.operation.spelling(),"status":result.status,"row":row,"explain":result.explanation,"documents":result.documents,"affected":result.affected,"transaction":result.transaction,"branch":result.branch.map(|b|b.id().as_str().to_owned()),"catalog":catalog,"receipt":result.receipt}),
+        json!({"statement":result.statement,"operation":result.operation.spelling(),"status":result.status,"row":row,"rows":rows,"explain":result.explanation,"documents":result.documents,"affected":result.affected,"transaction":result.transaction,"branch":result.branch.map(|b|b.id().as_str().to_owned()),"catalog":catalog,"receipt":result.receipt}),
     )
 }
 pub fn run(path: &Path, args: &QueryArgs) -> Result<Value, LocalError> {

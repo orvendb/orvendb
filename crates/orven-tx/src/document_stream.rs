@@ -6,10 +6,10 @@ use orven_document::{StoredDocument, ValueLimits};
 use orven_storage::tree::TreeRoot;
 #[derive(Clone)]
 pub struct DocumentScanCursor {
-    root: TreeRoot,
-    branch: BranchIdentity,
-    collection: CollectionId,
-    after: RecordId,
+    pub(crate) root: TreeRoot,
+    pub(crate) branch: BranchIdentity,
+    pub(crate) collection: CollectionId,
+    pub(crate) after: RecordId,
 }
 impl DocumentScanCursor {
     pub fn after(&self) -> &RecordId {
