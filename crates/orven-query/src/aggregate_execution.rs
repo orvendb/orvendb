@@ -52,7 +52,7 @@ impl AggregateAccumulator {
                 .ok_or_else(|| failure(ErrorCode::NumericOverflow))?;
             match spec.kind {
                 AggregateKind::Count => {}
-                AggregateKind::Sum => {
+                AggregateKind::Sum | AggregateKind::Average => {
                     let value = value.ok_or_else(|| failure(ErrorCode::TypeMismatch))?;
                     if !matches!(
                         value,
@@ -78,9 +78,40 @@ impl AggregateAccumulator {
             let value = match spec.kind {
                 AggregateKind::Count => V::Unsigned(slot.count),
                 AggregateKind::Sum => slot.value.unwrap_or(V::Null),
+                AggregateKind::Average => average(slot.value, slot.count)?,
             };
             values.insert(spec.alias.clone(), value);
         }
         Ok(V::Object(values))
     }
+}
+
+fn average(sum: Option<V>, count: u64) -> Result<V, ExecutionError> {
+    let Some(sum) = sum else {
+        return Ok(V::Null);
+    };
+    if count == 0 {
+        return Err(failure(ErrorCode::DivisionByZero));
+    }
+    let (sum, count) = match sum {
+        V::Float(value) => (
+            V::Float(value),
+            V::Float(orven_core::value::FiniteFloat::new(count as f64)?),
+        ),
+        V::Integer(value) => (
+            V::Decimal(orven_core::value::Decimal::new(i128::from(value), 0)?),
+            V::Decimal(orven_core::value::Decimal::new(i128::from(count), 0)?),
+        ),
+        V::Unsigned(value) => (
+            V::Decimal(orven_core::value::Decimal::new(i128::from(value), 0)?),
+            V::Decimal(orven_core::value::Decimal::new(i128::from(count), 0)?),
+        ),
+        V::Decimal(value) => (
+            V::Decimal(value),
+            V::Decimal(orven_core::value::Decimal::new(i128::from(count), 0)?),
+        ),
+        _ => return Err(failure(ErrorCode::TypeMismatch)),
+    };
+    Ok(arithmetic(ArithmeticOperator::Divide, &sum, &count)
+        .map_err(|e| crate::evaluation::numeric_error(e, crate::Span::at(0, 0)))?)
 }

@@ -4,12 +4,14 @@ use orven_core::cancellation::CancellationToken;
 pub enum AggregateKind {
     Count,
     Sum,
+    Average,
 }
 impl AggregateKind {
     pub fn label(self) -> &'static str {
         match self {
             Self::Count => "count",
             Self::Sum => "sum",
+            Self::Average => "avg",
         }
     }
 }
@@ -45,6 +47,7 @@ impl ExprArena {
             let kind = match self.string_value(op)? {
                 "count" => AggregateKind::Count,
                 "sum" => AggregateKind::Sum,
+                "avg" => AggregateKind::Average,
                 _ => {
                     return Err(LanguageError::new(
                         ErrorCode::ExecutionUnsupported,
@@ -113,6 +116,12 @@ impl AggregateKind {
                 crate::ErrorCode::TypeMismatch,
             ));
         }
-        Ok(input.filter(|k| *k != crate::ValueType::Any))
+        Ok(input.filter(|k| *k != crate::ValueType::Any).map(|kind| {
+            if self == Self::Average && kind != crate::ValueType::Float {
+                crate::ValueType::Decimal
+            } else {
+                kind
+            }
+        }))
     }
 }
