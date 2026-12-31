@@ -1,5 +1,7 @@
 mod aggregate;
 mod arguments;
+mod branch_syntax;
+pub use branch_syntax::{BranchCreate, BranchSource};
 mod binding;
 mod binding_constants;
 mod binding_types;

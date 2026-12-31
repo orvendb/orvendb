@@ -12,6 +12,7 @@ pub struct DocumentCreate {
 }
 pub enum ParsedOperation {
     Pending,
+    BranchCreate(crate::BranchCreate),
     CollectionCreate(CollectionCreate),
     CollectionDrop(CollectionDrop),
     IndexCreate(crate::IndexCreate),
@@ -38,6 +39,7 @@ pub(crate) fn describe(
     };
     crate::lexer::check_cancel(cancel, arena.syntax(root)?.span().start())?;
     Ok(match operation {
+        Operation::BranchCreate => ParsedOperation::BranchCreate(arena.branch_create(root)?),
         Operation::DocumentRead => {
             ParsedOperation::DocumentRead(arena.document_read(root, cancel)?)
         }

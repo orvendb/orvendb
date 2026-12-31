@@ -431,6 +431,21 @@ impl<'a, 'source> BoundScript<'a, 'source> {
                     }
                 }
                 match statement.parsed() {
+                    P::BranchCreate(request) => {
+                        orven_branch::validate_branch_name(self.string(request.name)?)
+                            .map_err(|_| self.bad(request.name))?;
+                        match request.source {
+                            crate::BranchSource::Branch(id) => {
+                                orven_branch::validate_branch_name(self.string(id)?)
+                                    .map_err(|_| self.bad(id))?
+                            }
+                            crate::BranchSource::Snapshot(id) => {
+                                self.string(id)?
+                                    .parse::<orven_core::identifier::SnapshotId>()
+                                    .map_err(|_| self.bad(id))?;
+                            }
+                        }
+                    }
                     P::CollectionCreate(request) => {
                         self.string(request.name)?
                             .parse::<orven_core::CollectionId>()

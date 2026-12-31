@@ -9,6 +9,10 @@ repository.workspace = true
 publish.workspace = true
 
 [dependencies]
+orven-branch.workspace = true
+orven-catalog.workspace = true
+orven-storage.workspace = true
+orven-tx.workspace = true
 orven-core.workspace = true
 orven-document.workspace = true
 orven-index.workspace = true
