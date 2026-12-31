@@ -83,6 +83,8 @@ fn aggregate_json(value: orven_core::value::DocumentValue) -> Result<Value, Loca
         .as_object_mut()
         .and_then(|v| v.get_mut("body"))
         .and_then(Value::as_object_mut)
+        .and_then(|v| v.get_mut("value"))
+        .and_then(Value::as_object_mut)
         .and_then(|v| v.remove("value"))
         .ok_or_else(|| LocalError::input("aggregate output encoding failed"))
 }
