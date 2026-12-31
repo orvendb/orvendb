@@ -1,3 +1,5 @@
+mod plan_cache;
+pub use plan_cache::{CachedQueryOutput, PlanCache, PlanCacheLimits, PlanCacheUsage};
 mod plan_cache_key;
 pub use plan_cache_key::PlanCacheKey;
 mod explain_analyze;
