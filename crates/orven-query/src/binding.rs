@@ -1,6 +1,6 @@
 use crate::{
     ErrorCode, ExprId, ExprKind, FieldPath, LanguageError, ParameterProvider, ParsedOperation as P,
-    QueryCount, QueryCursor, Script, Span, StatementBody,
+    QueryCount, QueryCursor, Script, Span,
 };
 use orven_core::{cancellation::CancellationToken, value::DocumentValue as V};
 use orven_document::{ValueLimits, ValueType};
@@ -412,7 +412,7 @@ impl<'a, 'source> BoundScript<'a, 'source> {
         for (index, statement) in script.statements().iter().enumerate() {
             crate::lexer::check_cancel(cancel, statement.span().start())?;
             let result = (|| {
-                if let StatementBody::SchemaSyntax { declaration, .. } = statement.body() {
+                if let Some(declaration) = statement.body().schema() {
                     let version = declaration
                         .version
                         .map(|id| self.natural(id, true))

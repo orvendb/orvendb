@@ -1,5 +1,5 @@
 use crate::{
-    BoundScript, ErrorCode, ExecutionError, ParsedOperation as P, PinnedCatalog, StatementBody,
+    BoundScript, ErrorCode, ExecutionError, ParsedOperation as P, PinnedCatalog,
     execution_error::failure,
 };
 use orven_branch::{BranchCatalog, BranchIdentity, PreparedCatalog, RootRegistry};
@@ -37,6 +37,9 @@ impl<'reader, 'source, R: PageReader + ?Sized> PinnedCatalog<'reader, 'source, R
         cancel: &CancellationToken,
     ) -> Result<Transaction<'reader, 'source, R>, ExecutionError> {
         self.selection().require_writable()?;
+        if !coordinator.uses_registry(&self.registry) {
+            return Err(TransactionError::ScopeMismatch.into());
+        }
         let tx = coordinator.begin_with_options(
             self.reader(),
             self.selection().branch(),
@@ -58,7 +61,8 @@ impl<'reader, 'source, R: PageReader + ?Sized> PinnedCatalog<'reader, 'source, R
         tx: &Transaction<'_, '_, R>,
     ) -> Result<(), ExecutionError> {
         self.selection().require_writable()?;
-        if tx.identity().branch() != self.selection().branch()
+        if !tx.uses_registry(&self.registry)
+            || tx.identity().branch() != self.selection().branch()
             || !tx.snapshot_root().same_version(self.root())
         {
             return Err(TransactionError::ScopeMismatch.into());
@@ -160,7 +164,7 @@ impl BoundScript<'_, '_> {
             .statements()
             .get(catalog.statement() - 1)
             .ok_or_else(|| failure(ErrorCode::InvalidArgument))?;
-        if let StatementBody::SchemaSyntax { declaration, .. } = statement.body() {
+        if let Some(declaration) = statement.body().schema() {
             let collection = catalog
                 .collection()
                 .ok_or_else(|| failure(ErrorCode::InvalidTarget))?;
@@ -285,6 +289,9 @@ impl BoundScript<'_, '_> {
         cancel: &CancellationToken,
     ) -> Result<(PreparedCatalog, BranchIdentity), ExecutionError> {
         selected.check(self, selected.statement())?;
+        if !selected.registry.same_authority(registry) {
+            return Err(failure(ErrorCode::TransactionScope));
+        }
         let statement = self
             .script
             .statements()

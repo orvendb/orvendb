@@ -75,6 +75,9 @@ impl Builder<'_, '_, '_, '_> {
                 self.charge(16, 1, 128)?;
                 let mut output = BTreeMap::new();
                 for field in fields {
+                    if field.assignment_path().is_some() {
+                        return Err(failure(ErrorCode::ExecutionUnsupported));
+                    }
                     self.charge(
                         field.name().len().saturating_add(16),
                         0,

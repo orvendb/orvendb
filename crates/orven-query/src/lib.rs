@@ -1,5 +1,10 @@
 mod aggregate;
 mod arguments;
+mod structured;
+pub use structured::{
+    StructuredAssignment, StructuredAttribute, StructuredBody, StructuredField, StructuredNode,
+    StructuredRequest, StructuredSchema, StructuredSegment, StructuredStatement,
+};
 mod document_dispatch;
 pub use document_dispatch::{QueryRow, StagedDocumentChange};
 mod catalog_dispatch;

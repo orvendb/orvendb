@@ -61,6 +61,9 @@ impl ExprArena {
             }
             ExprKind::Object(fields) => {
                 for field in fields {
+                    if field.assignment_path().is_some() {
+                        return Err(self.invalid(id));
+                    }
                     self.data_expression(field.value(), bindings, cancel)?;
                 }
                 Ok(())
@@ -86,7 +89,7 @@ impl ExprArena {
     }
     pub(crate) fn arguments(&self, id: ExprId, allowed: &[&str]) -> Result<(), LanguageError> {
         for field in self.object_fields(id)? {
-            if !allowed.contains(&field.name()) {
+            if field.assignment_path().is_some() || !allowed.contains(&field.name()) {
                 return Err(LanguageError::new(ErrorCode::InvalidArgument, field.span()));
             }
         }

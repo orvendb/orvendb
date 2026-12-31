@@ -1,4 +1,12 @@
 use crate::{Lexed, Span, TokenKind};
+pub(crate) fn valid_name(name: &str, maximum: usize) -> bool {
+    let mut chars = name.bytes();
+    name.len() <= maximum
+        && chars
+            .next()
+            .is_some_and(|c| c.is_ascii_alphabetic() || c == b'_')
+        && chars.all(|c| c.is_ascii_alphanumeric() || c == b'_')
+}
 
 #[derive(Clone, Copy, Eq, PartialEq)]
 pub struct NamedParameter<'source> {

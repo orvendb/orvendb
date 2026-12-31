@@ -92,6 +92,9 @@ pub struct RootRegistry {
     pub(crate) state: Arc<Mutex<RegistryState>>,
 }
 impl RootRegistry {
+    pub fn owns_pin(&self, pin: &super::RootPin) -> bool {
+        Arc::ptr_eq(&self.state, &pin.state)
+    }
     pub fn same_authority(&self, other: &Self) -> bool {
         Arc::ptr_eq(&self.state, &other.state)
     }

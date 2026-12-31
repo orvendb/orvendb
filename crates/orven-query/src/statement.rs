@@ -24,8 +24,19 @@ pub enum StatementBody {
         span: Span,
         declaration: crate::SchemaDeclaration,
     },
+    Schema {
+        declaration: crate::SchemaDeclaration,
+    },
 }
 impl StatementBody {
+    pub fn schema(&self) -> Option<&crate::SchemaDeclaration> {
+        match self {
+            Self::SchemaSyntax { declaration, .. } | Self::Schema { declaration } => {
+                Some(declaration)
+            }
+            _ => None,
+        }
+    }
     pub fn expression(&self) -> Option<ExprId> {
         match self {
             Self::Expression { root, .. } => Some(*root),
@@ -44,6 +55,54 @@ pub struct Statement {
     span: Span,
 }
 impl Statement {
+    pub(crate) fn structured(
+        target: ResourcePath,
+        operation: Operation,
+        body: StatementBody,
+        using: Option<Identifier>,
+        alias: Option<Identifier>,
+        arena: &ExprArena,
+        cancel: &CancellationToken,
+    ) -> Result<Self, LanguageError> {
+        let span = Span::at(0, 0);
+        if !target.matches(operation.target_kind()) {
+            return Err(LanguageError::new(ErrorCode::InvalidTarget, span));
+        }
+        if using.is_some() && !operation.allows_using()
+            || alias.is_some() != (operation == Operation::TransactionBegin)
+        {
+            return Err(LanguageError::new(ErrorCode::InvalidClause, span));
+        }
+        if let Some(declaration) = body.schema() {
+            if !matches!(operation, Operation::SchemaDefine | Operation::SchemaAlter) {
+                return Err(LanguageError::new(ErrorCode::InvalidArgument, span));
+            }
+            declaration.validate(arena, operation, span, cancel)?;
+        } else {
+            if matches!(operation, Operation::SchemaDefine | Operation::SchemaAlter) {
+                return Err(LanguageError::new(ErrorCode::InvalidArgument, span));
+            }
+            let root = body
+                .expression()
+                .ok_or_else(|| LanguageError::new(ErrorCode::InvalidArgument, span))?;
+            if !(matches!(arena.syntax(root)?.kind(), ExprKind::Object(_))
+                || operation == Operation::DocumentCreate && arena.binding(root)?)
+            {
+                return Err(arena.invalid(root));
+            }
+        }
+        let parsed = crate::operations::describe(arena, operation, &body, cancel)?;
+        Ok(Self {
+            target,
+            operation,
+            using,
+            alias,
+            body,
+            parsed,
+            transaction_handle: None,
+            span,
+        })
+    }
     pub fn transaction_handle(&self) -> Option<crate::TransactionHandleId> {
         self.transaction_handle.clone()
     }
@@ -80,6 +139,21 @@ pub struct Script<'source> {
     transactions: Vec<crate::TransactionHandle>,
 }
 impl Script<'_> {
+    pub(crate) fn structured(
+        arena: ExprArena,
+        mut statements: Vec<Statement>,
+        cancel: &CancellationToken,
+    ) -> Result<Script<'static>, LanguageError> {
+        let transactions =
+            crate::transaction_syntax::resolve_transactions(&mut statements, &arena, cancel)?;
+        Ok(Script {
+            source: "",
+            tokens: Vec::new(),
+            arena,
+            statements,
+            transactions,
+        })
+    }
     pub fn transactions(&self) -> &[crate::TransactionHandle] {
         &self.transactions
     }

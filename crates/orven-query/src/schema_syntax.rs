@@ -88,33 +88,7 @@ impl ExpressionParser<'_, '_> {
                 opening.span(),
             ));
         }
-        if operation == Operation::SchemaDefine {
-            if declaration.if_version.is_some() || declaration.if_revision.is_some() {
-                return Err(LanguageError::new(
-                    ErrorCode::InvalidArgument,
-                    opening.span(),
-                ));
-            }
-            if let Some(id) = declaration.version
-                && self.arena.natural(id, true)?.is_some_and(|n| n != 1)
-            {
-                return Err(self.arena.invalid(id));
-            }
-        } else {
-            let previous = declaration
-                .if_version
-                .ok_or_else(|| LanguageError::new(ErrorCode::InvalidArgument, opening.span()))?;
-            let next = declaration
-                .version
-                .ok_or_else(|| LanguageError::new(ErrorCode::InvalidArgument, opening.span()))?;
-            if let (Some(previous), Some(next_value)) = (
-                self.arena.natural(previous, true)?,
-                self.arena.natural(next, true)?,
-            ) && next_value <= previous
-            {
-                return Err(self.arena.invalid(next));
-            }
-        }
+        declaration.validate(&self.arena, operation, opening.span(), self.cursor.cancel)?;
         Ok(crate::StatementBody::SchemaSyntax {
             tokens: start..self.cursor.position,
             span: Span::at(opening.span().start(), end),
@@ -289,6 +263,109 @@ impl ExpressionParser<'_, '_> {
             }
         }
         self.cursor.expect(Symbol::RightBrace)?;
+        Ok(())
+    }
+}
+
+impl SchemaDeclaration {
+    pub(crate) fn validate(
+        &self,
+        arena: &crate::ExprArena,
+        operation: Operation,
+        span: Span,
+        cancel: &orven_core::cancellation::CancellationToken,
+    ) -> Result<(), LanguageError> {
+        if self.attributes.len() > arena.budget.limits().maximum_fields.min(256) {
+            return Err(LanguageError::new(ErrorCode::Limit, span));
+        }
+        for (index, attribute) in self.attributes.iter().enumerate() {
+            crate::lexer::check_cancel(cancel, span.start())?;
+            orven_document::check_field_name(&attribute.name)
+                .map_err(|_| LanguageError::new(ErrorCode::InvalidIdentifier, attribute.span))?;
+            if attribute.name.len() > arena.budget.limits().maximum_name_bytes {
+                return Err(LanguageError::new(ErrorCode::Limit, attribute.span));
+            }
+            if self
+                .attributes
+                .iter()
+                .take(index)
+                .any(|other| other.name == attribute.name)
+            {
+                return Err(LanguageError::new(ErrorCode::DuplicateKey, attribute.span));
+            }
+            if attribute.enumeration.len() > arena.budget.limits().maximum_array_entries {
+                return Err(LanguageError::new(ErrorCode::Limit, attribute.span));
+            }
+            if !attribute.enumeration.is_empty() && attribute.kind != ValueType::String {
+                return Err(LanguageError::new(
+                    ErrorCode::InvalidSchemaType,
+                    attribute.span,
+                ));
+            }
+            for (index, id) in attribute.enumeration.iter().enumerate() {
+                let value = arena.string_value(*id)?;
+                if attribute
+                    .enumeration
+                    .iter()
+                    .take(index)
+                    .any(|other| arena.string_value(*other).is_ok_and(|other| other == value))
+                {
+                    return Err(LanguageError::new(ErrorCode::DuplicateKey, attribute.span));
+                }
+            }
+            if let Some(id) = attribute.default {
+                arena.data_expression(id, false, cancel)?;
+            }
+            for id in [attribute.minimum, attribute.maximum].into_iter().flatten() {
+                if !matches!(
+                    attribute.kind,
+                    ValueType::Integer
+                        | ValueType::Unsigned
+                        | ValueType::Float
+                        | ValueType::Decimal
+                ) {
+                    return Err(arena.invalid(id));
+                }
+                let crate::ExprKind::Literal(value) = arena.syntax(id)?.kind() else {
+                    return Err(arena.invalid(id));
+                };
+                if value.kind() != attribute.kind.label() {
+                    return Err(arena.invalid(id));
+                }
+            }
+        }
+        if let Some(id) = self.version {
+            arena.natural(id, true)?;
+        }
+        if let Some(id) = self.if_version {
+            arena.natural(id, true)?;
+        }
+        if let Some(id) = self.if_revision {
+            arena.revision(id)?;
+        }
+        if operation == Operation::SchemaDefine {
+            if self.if_version.is_some() || self.if_revision.is_some() {
+                return Err(LanguageError::new(ErrorCode::InvalidArgument, span));
+            }
+            if let Some(id) = self.version
+                && arena.natural(id, true)?.is_some_and(|n| n != 1)
+            {
+                return Err(arena.invalid(id));
+            }
+        } else {
+            let previous = self
+                .if_version
+                .ok_or_else(|| LanguageError::new(ErrorCode::InvalidArgument, span))?;
+            let next = self
+                .version
+                .ok_or_else(|| LanguageError::new(ErrorCode::InvalidArgument, span))?;
+            if let (Some(previous), Some(next_value)) =
+                (arena.natural(previous, true)?, arena.natural(next, true)?)
+                && next_value <= previous
+            {
+                return Err(arena.invalid(next));
+            }
+        }
         Ok(())
     }
 }

@@ -64,6 +64,7 @@ pub struct PinnedCatalog<'reader, 'source, R: PageReader + ?Sized> {
     schema: Option<CollectionSchema>,
     indexes: Vec<IndexDefinition>,
     session: crate::limits::Budget,
+    pub(crate) registry: RootRegistry,
     statement: usize,
 }
 impl<'reader, 'source, R: PageReader + ?Sized> PinnedCatalog<'reader, 'source, R> {
@@ -183,6 +184,7 @@ impl<'reader, 'source, R: PageReader + ?Sized> PinnedCatalog<'reader, 'source, R
         Ok(Self {
             reader,
             directory: directory.pin.clone(),
+            registry: registry.clone(),
             name: name.clone(),
             database,
             selection,

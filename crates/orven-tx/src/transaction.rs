@@ -67,6 +67,9 @@ pub struct Transaction<'reader, 'source, R: PageReader + ?Sized> {
 }
 
 impl<'reader, 'source, R: PageReader + ?Sized> Transaction<'reader, 'source, R> {
+    pub fn uses_registry(&self, registry: &orven_branch::RootRegistry) -> bool {
+        registry.owns_pin(&self.pin)
+    }
     pub fn abort(self) -> Result<(), TransactionError> {
         let Self {
             pin,
