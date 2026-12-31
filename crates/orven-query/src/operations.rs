@@ -20,6 +20,7 @@ pub enum ParsedOperation {
     DocumentCreate(DocumentCreate),
     DocumentUpdate(crate::DocumentUpdate),
     DocumentDelete(crate::DocumentDelete),
+    DocumentCreateMany(crate::DocumentCreateMany),
 }
 pub(crate) fn describe(
     arena: &ExprArena,
@@ -32,6 +33,9 @@ pub(crate) fn describe(
     };
     crate::lexer::check_cancel(cancel, arena.syntax(root)?.span().start())?;
     Ok(match operation {
+        Operation::DocumentCreateMany => {
+            ParsedOperation::DocumentCreateMany(arena.document_create_many(root, cancel)?)
+        }
         Operation::DocumentDelete => {
             ParsedOperation::DocumentDelete(arena.document_delete(root, cancel)?)
         }

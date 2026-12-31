@@ -1,5 +1,7 @@
 mod aggregate;
 mod arguments;
+mod bulk_syntax;
+pub use bulk_syntax::{BatchAtomicity, DocumentCreateMany, ExpectationCondition};
 mod mutation_syntax;
 pub use mutation_syntax::{
     Assignment, DocumentDelete, DocumentUpdate, MutationExpectation, MutationMode,
