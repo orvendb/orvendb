@@ -1,3 +1,5 @@
+mod migrations;
+pub use migrations::{Migration, MigrationPlan, MigrationSource};
 mod script_session;
 pub use script_session::{
     ScriptCommitReceipt, ScriptOutcome, ScriptRuntime, StatementFailure, StatementResult,
