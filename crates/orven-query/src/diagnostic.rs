@@ -42,6 +42,9 @@ pub enum ErrorCode {
     InvalidClause,
     InvalidArgument,
     InvalidSchemaType,
+    UnsupportedIsolation,
+    InvalidTransactionHandle,
+    TransactionScope,
     Limit,
     Cancelled,
     Allocation,
@@ -67,6 +70,9 @@ impl ErrorCode {
             Self::InvalidClause => "orvenql.clause",
             Self::InvalidArgument => "orvenql.argument",
             Self::InvalidSchemaType => "orvenql.schema_type",
+            Self::UnsupportedIsolation => "orvenql.isolation_unsupported",
+            Self::InvalidTransactionHandle => "orvenql.transaction_handle",
+            Self::TransactionScope => "orvenql.transaction_scope",
             Self::Limit => "orvenql.resource_limit",
             Self::Cancelled => "orvenql.cancelled",
             Self::Allocation => "orvenql.allocation",
@@ -211,6 +217,13 @@ impl ErrorCode {
                 "Invalid schema type; choose an explicit native type such as integer, unsigned, float, or decimal."
             }
             Self::Limit => "Language resource limit exceeded.",
+            Self::UnsupportedIsolation => "Unsupported isolation mode; use snapshot or validated.",
+            Self::InvalidTransactionHandle => {
+                "Unknown, duplicate, completed, or unfinished transaction handle."
+            }
+            Self::TransactionScope => {
+                "Transaction targets must use the same namespace, database, and branch."
+            }
             Self::Cancelled => "Language processing was cancelled.",
             Self::Allocation => "Language processing could not reserve memory.",
         }

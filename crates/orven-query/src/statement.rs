@@ -40,9 +40,16 @@ pub struct Statement {
     alias: Option<Identifier>,
     body: StatementBody,
     parsed: crate::ParsedOperation,
+    transaction_handle: Option<crate::TransactionHandleId>,
     span: Span,
 }
 impl Statement {
+    pub fn transaction_handle(&self) -> Option<crate::TransactionHandleId> {
+        self.transaction_handle.clone()
+    }
+    pub(crate) fn set_transaction_handle(&mut self, handle: Option<crate::TransactionHandleId>) {
+        self.transaction_handle = handle;
+    }
     pub fn target(&self) -> &ResourcePath {
         &self.target
     }
@@ -70,8 +77,15 @@ pub struct Script<'source> {
     tokens: Vec<Token>,
     arena: ExprArena,
     statements: Vec<Statement>,
+    transactions: Vec<crate::TransactionHandle>,
 }
 impl Script<'_> {
+    pub fn transactions(&self) -> &[crate::TransactionHandle] {
+        &self.transactions
+    }
+    pub fn transaction(&self, id: crate::TransactionHandleId) -> Option<&crate::TransactionHandle> {
+        self.transactions.iter().find(|handle| handle.id() == id)
+    }
     pub fn source(&self) -> &str {
         self.source
     }
@@ -135,11 +149,14 @@ pub fn parse_script_with_limits<'source>(
             return Err(LanguageError::new(ErrorCode::UnexpectedToken, token.span()));
         }
     }
+    let transactions =
+        crate::transaction_syntax::resolve_transactions(&mut statements, &parser.arena, cancel)?;
     Ok(Script {
         source,
         tokens: parser.cursor.lexed.tokens,
         arena: parser.arena,
         statements,
+        transactions,
     })
 }
 impl ExpressionParser<'_, '_> {
@@ -273,6 +290,7 @@ impl ExpressionParser<'_, '_> {
             alias,
             body,
             parsed,
+            transaction_handle: None,
             span: Span::at(target_token.span().start(), end),
         })
     }

@@ -100,6 +100,9 @@ impl Drop for Temporary {
     }
 }
 impl Budget {
+    pub(crate) fn same_session(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
+    }
     pub(crate) fn new(source_bytes: usize, limits: LanguageLimits) -> Result<Self, LanguageError> {
         let limits = limits.validate()?;
         let initial = source_bytes

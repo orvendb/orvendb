@@ -1,5 +1,10 @@
 mod aggregate;
 mod arguments;
+mod transaction_syntax;
+pub use transaction_syntax::{
+    TransactionBegin, TransactionFinish, TransactionHandle, TransactionHandleId,
+    TransactionIsolation,
+};
 mod bulk_syntax;
 pub use bulk_syntax::{BatchAtomicity, DocumentCreateMany, ExpectationCondition};
 mod mutation_syntax;
