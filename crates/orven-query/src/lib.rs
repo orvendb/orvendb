@@ -1,3 +1,5 @@
+mod query_statistics;
+pub use query_statistics::QueryStatistics;
 mod query_memory;
 mod result_encoding;
 pub use query_memory::QueryMemoryUsage;

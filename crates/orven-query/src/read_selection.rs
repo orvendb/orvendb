@@ -2,6 +2,7 @@ use crate::{BoundScript, ErrorCode, ExecutionError, ParsedOperation, execution_e
 use orven_branch::{BranchIdentity, RootPin, RootPinKind, RootRegistry};
 use orven_core::{cancellation::CancellationToken, identifier::SnapshotId, value::DocumentValue};
 
+#[derive(Clone)]
 pub struct PinnedSelection {
     pin: std::sync::Arc<RootPin>,
     branch: BranchIdentity,

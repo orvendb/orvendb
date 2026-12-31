@@ -67,6 +67,7 @@ impl QueryExecutionLimits {
     }
 }
 pub struct QueryOutput {
+    pub statistics: crate::QueryStatistics,
     pub encoded_result_bytes: usize,
     pub memory: crate::QueryMemoryUsage,
     pub aggregate_sums: Vec<Option<orven_core::value::DocumentValue>>,
@@ -93,12 +94,21 @@ impl BoundScript<'_, '_> {
         limits: QueryExecutionLimits,
         cancel: &CancellationToken,
     ) -> Result<QueryOutput, ExecutionError> {
+        let start = std::time::Instant::now();
         let token = crate::query_deadline::window(limits, cancel)?;
+        let counted = catalog.reader().fork_reader();
+        let pinned = catalog.with_reader(&counted);
+        let transactional = transaction.is_some();
         let mut output = crate::query_deadline::finish(
-            self.execute_query_bounded(catalog, transaction, limits, &token),
+            self.execute_query_bounded(&pinned, transaction, limits, &token),
             &token,
         )?;
         output.bound_result(limits.maximum_response_bytes, &token)?;
+        output.finish_statistics(
+            start,
+            (!transactional)
+                .then_some((counted.page_read_requests(), counted.page_bytes_returned())),
+        );
         crate::query_deadline::finish(Ok(output), &token)
     }
     fn execute_query_bounded<R: PageReader + ?Sized>(
@@ -170,6 +180,7 @@ impl BoundScript<'_, '_> {
         let mut collection_cursor = None;
         let mut index_cursor = None;
         let mut scanned = 0usize;
+        let mut statistics = crate::QueryStatistics::default();
         let mut rows = Vec::new();
         let mut matching = 0u64;
         let mut retained_bytes = 0usize;
@@ -245,7 +256,10 @@ impl BoundScript<'_, '_> {
             if examined == 0 && more {
                 return Err(failure(ErrorCode::Limit));
             }
+            statistics.filter_input_rows = statistics.filter_input_rows.saturating_add(raw.len());
             let filtered = self.filter_batch(plan, catalog, raw, cancel)?;
+            statistics.filter_output_rows =
+                statistics.filter_output_rows.saturating_add(filtered.len());
             for row in filtered {
                 if !specs.is_empty() {
                     if keys.is_empty() {
@@ -315,6 +329,7 @@ impl BoundScript<'_, '_> {
                     .estimated_memory_bytes,
             )?;
             return Ok(QueryOutput {
+                statistics,
                 encoded_result_bytes: 0,
                 memory: memory.usage(),
                 aggregate_sums,
@@ -327,6 +342,7 @@ impl BoundScript<'_, '_> {
             });
         }
         if blocking {
+            statistics.sort_input_rows = rows.len();
             memory.set(MemoryClass::Sort, 0)?;
             let (sorted, charged) = self.sort_rows_counted(
                 plan,
@@ -382,6 +398,7 @@ impl BoundScript<'_, '_> {
             None
         };
         Ok(QueryOutput {
+            statistics,
             encoded_result_bytes: 0,
             memory: memory.usage(),
             aggregate_sums: Vec::new(),

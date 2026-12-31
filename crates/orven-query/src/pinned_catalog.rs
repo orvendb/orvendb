@@ -279,6 +279,24 @@ impl<'reader, 'source, R: PageReader + ?Sized> PinnedCatalog<'reader, 'source, R
     pub fn root(&self) -> &TreeRoot {
         self.selection.pin().root()
     }
+    pub(crate) fn with_reader<'new>(
+        &self,
+        reader: &'new TreeReader<'source, R>,
+    ) -> PinnedCatalog<'new, 'source, R> {
+        PinnedCatalog {
+            reader,
+            directory: self.directory.clone(),
+            name: self.name.clone(),
+            database: self.database.clone(),
+            selection: self.selection.clone(),
+            collection: self.collection.clone(),
+            schema: self.schema.clone(),
+            indexes: self.indexes.clone(),
+            session: self.session.clone(),
+            registry: self.registry.clone(),
+            statement: self.statement,
+        }
+    }
     pub fn directory_root(&self) -> &TreeRoot {
         self.directory.root()
     }

@@ -58,6 +58,7 @@ pub struct StatementResult {
     pub rows: Vec<QueryRow>,
     pub next_cursor: Option<crate::QueryCursor>,
     pub aggregate: Option<orven_core::value::DocumentValue>,
+    pub statistics: Option<crate::QueryStatistics>,
     pub explanation: Option<serde_json::Value>,
     pub document: Option<StagedDocumentChange>,
     pub catalog: Option<StagedCatalogChange>,
@@ -163,6 +164,7 @@ impl BoundScript<'_, '_> {
                     rows: Vec::new(),
                     next_cursor: None,
                     aggregate: None,
+                    statistics: None,
                     explanation: None,
                     document: None,
                     catalog: None,
@@ -254,6 +256,7 @@ impl BoundScript<'_, '_> {
                                     cancel,
                                 )?,
                             };
+                            result.statistics = Some(output.statistics);
                             result.rows = output.rows;
                             result.next_cursor = output.next;
                             result.aggregate = output.aggregate;
@@ -415,6 +418,7 @@ impl BoundScript<'_, '_> {
                         rows: Vec::new(),
                         next_cursor: None,
                         aggregate: None,
+                        statistics: None,
                         explanation: None,
                         document: None,
                         catalog: None,

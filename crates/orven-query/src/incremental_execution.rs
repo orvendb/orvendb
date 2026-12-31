@@ -165,9 +165,12 @@ impl BoundScript<'_, '_> {
         limits: QueryExecutionLimits,
         cancel: &CancellationToken,
     ) -> Result<IncrementalOutput, ExecutionError> {
+        let start = std::time::Instant::now();
         let token = crate::query_deadline::window(limits, cancel)?;
+        let counted = catalog.reader().fork_reader();
+        let pinned = catalog.with_reader(&counted);
         let mut output = crate::query_deadline::finish(
-            self.execute_incremental_bounded(catalog, baseline, changes, semantics, limits, &token),
+            self.execute_incremental_bounded(&pinned, baseline, changes, semantics, limits, &token),
             &token,
         )?;
         if !matches!(output.strategy, QueryStrategy::Direct(_)) {
@@ -196,6 +199,23 @@ impl BoundScript<'_, '_> {
         output
             .output
             .bound_result(limits.maximum_response_bytes, &token)?;
+        let previous = output
+            .output
+            .statistics
+            .logical_page_read_requests
+            .unwrap_or(0);
+        let previous_bytes = output
+            .output
+            .statistics
+            .logical_page_bytes_returned
+            .unwrap_or(0);
+        output.output.finish_statistics(
+            start,
+            Some((
+                previous.saturating_add(counted.page_read_requests()),
+                previous_bytes.saturating_add(counted.page_bytes_returned()),
+            )),
+        );
         crate::query_deadline::finish(Ok(output), &token)
     }
     fn execute_incremental_bounded<R: PageReader + ?Sized>(
@@ -415,6 +435,7 @@ impl BoundScript<'_, '_> {
         }
         Ok(IncrementalOutput {
             output: QueryOutput {
+                statistics: crate::QueryStatistics::default(),
                 encoded_result_bytes: 0,
                 memory: delta_memory.usage(),
                 aggregate_sums,
