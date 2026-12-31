@@ -1,3 +1,5 @@
+mod lifecycle_diagnostics;
+pub use lifecycle_diagnostics::{LifecycleSchedulerCounts, LifecycleSchedulerDiagnostics};
 mod lifecycle_retention;
 pub use lifecycle_retention::{LifecyclePruneReport, LifecycleRetentionOptions};
 mod lifecycle_history;
