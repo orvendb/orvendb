@@ -123,6 +123,14 @@ impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
             .map_or(0, |m| m.event_sequence)
             .checked_add(1)
             .ok_or(orven_lifecycle::LifecycleError::Limit)?;
+        self.index_lifecycle_deadline(
+            crate::DeadlineKind::Activation,
+            collection,
+            id,
+            previous.as_ref(),
+            record,
+            cancel,
+        )?;
         self.persist_lifecycle_clock(cancel)?;
         self.append_lifecycle_event(collection, id, previous.as_ref(), record, cancel)?;
         self.stage_internal(
