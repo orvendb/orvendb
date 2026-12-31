@@ -161,6 +161,7 @@ impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
         &mut self,
         document: &orven_document::StoredDocument,
         allow_interval_change: bool,
+        lifecycle_reason: Option<&str>,
         cancel: &CancellationToken,
     ) -> Result<(), TransactionError> {
         let collection = document.identity().collection();
@@ -193,6 +194,13 @@ impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
             return Err(orven_lifecycle::LifecycleError::Archived.into());
         }
         if metadata.state == LifecycleState::Deleted && !document.is_deleted() {
+            return Err(orven_lifecycle::LifecycleError::Deleted.into());
+        }
+        if document.is_deleted()
+            && policy
+                .as_ref()
+                .is_some_and(|p| !p.permits(orven_lifecycle::LifecycleAction::Delete))
+        {
             return Err(orven_lifecycle::LifecycleError::Disallowed.into());
         }
         if let Some(policy) = &policy
@@ -234,6 +242,7 @@ impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
         metadata.revision = crate::catalog::catalog_revision()?.to_bytes();
         if document.is_deleted() {
             metadata.state = LifecycleState::Deleted;
+            metadata.reason = lifecycle_reason.map(str::to_owned);
         }
         self.save_lifecycle(collection, id, &metadata, cancel)?;
 

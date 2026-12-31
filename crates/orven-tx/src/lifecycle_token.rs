@@ -79,6 +79,9 @@ impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
         {
             return Err(LifecycleError::Conflict.into());
         }
+        if view.metadata.state == orven_lifecycle::LifecycleState::Deleted {
+            return Err(LifecycleError::Deleted.into());
+        }
         if view.metadata.state == orven_lifecycle::LifecycleState::Archived
             && action != LifecycleAction::Delete
         {

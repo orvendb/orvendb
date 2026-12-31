@@ -86,6 +86,7 @@ impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
             &document,
             orven_document::ValueLimits::default(),
             true,
+            None,
             cancel,
         )?;
         let metadata = self

@@ -209,20 +209,21 @@ impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
         limits: ValueLimits,
         cancel: &CancellationToken,
     ) -> Result<PendingDocumentWrite, TransactionError> {
-        self.stage_document_lifecycle(document, limits, false, cancel)
+        self.stage_document_lifecycle(document, limits, false, None, cancel)
     }
     pub(crate) fn stage_document_lifecycle(
         &mut self,
         document: &StoredDocument,
         limits: ValueLimits,
         allow_interval_change: bool,
+        lifecycle_reason: Option<&str>,
         cancel: &CancellationToken,
     ) -> Result<PendingDocumentWrite, TransactionError> {
         let key = orven_catalog::RootKey::new(
             orven_catalog::RootKind::Collection,
             document.identity().collection().as_str(),
         )?;
-        self.sync_lifecycle_document(document, allow_interval_change, cancel)?;
+        self.sync_lifecycle_document(document, allow_interval_change, lifecycle_reason, cancel)?;
         self.stage_internal(
             &key,
             document.identity().record().as_str().as_bytes(),
