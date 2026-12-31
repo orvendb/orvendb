@@ -215,6 +215,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "orven-query"
+version = "0.1.0-dev.0"
+dependencies = [
+ "orven-branch",
+ "orven-catalog",
+ "orven-core",
+ "orven-document",
+ "orven-index",
+ "orven-storage",
+ "orven-tx",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "orven-speculation"
 version = "0.1.0-dev.0"
 dependencies = [

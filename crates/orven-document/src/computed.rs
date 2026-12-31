@@ -156,7 +156,8 @@ impl PureExpression {
                         }
                         ExpressionOp::AddInteger => match (left, right) {
                             (Some(V::Integer(a)), Some(V::Integer(b))) => Some(V::Integer(
-                                a.checked_add(b).ok_or(DocumentError::TypeMismatch)?,
+                                orven_core::arithmetic::add_integer(a, b)
+                                    .map_err(|_| DocumentError::TypeMismatch)?,
                             )),
                             (None, _) | (_, None) => None,
                             _ => return Err(DocumentError::TypeMismatch),

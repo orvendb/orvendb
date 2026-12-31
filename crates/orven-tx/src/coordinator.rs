@@ -56,6 +56,9 @@ impl Drop for Admission {
 }
 
 impl TransactionCoordinator {
+    pub fn uses_registry(&self, registry: &RootRegistry) -> bool {
+        self.registry.same_authority(registry)
+    }
     pub(crate) fn check_admission<R: PageReader + ?Sized>(
         &self,
         transaction: &Transaction<'_, '_, R>,
