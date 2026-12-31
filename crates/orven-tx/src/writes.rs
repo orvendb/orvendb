@@ -100,6 +100,27 @@ impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
         after: Option<&[u8]>,
         cancel: &CancellationToken,
     ) -> Result<(), TransactionError> {
+        if root.kind() == orven_catalog::RootKind::Collection
+            && key.len() <= 128
+            && (self
+                .roots
+                .get(&crate::lifecycle_storage::lifecycle_root("records")?)
+                .is_some()
+                || self.writes.iter().any(|e| {
+                    e.root_key().name() == "lc_records"
+                        && e.root_key().kind() == orven_catalog::RootKind::Internal
+                }))
+            && self
+                .read_bytes(
+                    &crate::lifecycle_storage::lifecycle_root("records")?,
+                    &crate::lifecycle_storage::record_key(root.name(), key),
+                    65536,
+                    cancel,
+                )?
+                .is_some()
+        {
+            return Err(TransactionError::ScopeMismatch);
+        }
         if root.kind() == orven_catalog::RootKind::Internal && root.name().starts_with("lc_") {
             return Err(TransactionError::ScopeMismatch);
         }

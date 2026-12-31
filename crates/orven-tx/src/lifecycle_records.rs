@@ -1,0 +1,177 @@
+use crate::{
+    DocumentSnapshot, Transaction, TransactionError,
+    lifecycle_storage::{lifecycle_root, record_key},
+};
+use orven_core::{
+    CollectionId, RecordId, Revision, cancellation::CancellationToken, page::PageReader,
+};
+use orven_lifecycle::{
+    BranchClock, ClockMode, LifecycleState, LifecycleValue, RecordLifecycle, ValidityInterval,
+};
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum LifecycleOperation {
+    AssignValidity,
+}
+pub struct LifecycleRequirement {
+    pub operation: LifecycleOperation,
+    pub branch: orven_branch::BranchIdentity,
+    pub collection: CollectionId,
+    pub record: Option<RecordId>,
+}
+impl<R: PageReader + ?Sized> DocumentSnapshot<'_, '_, R> {
+    pub fn record_lifecycle(
+        &self,
+        collection: &CollectionId,
+        id: &RecordId,
+        cancel: &CancellationToken,
+    ) -> Result<Option<RecordLifecycle>, TransactionError> {
+        let record = crate::document_snapshot::snapshot_bytes(
+            self.reader,
+            self.root(),
+            &lifecycle_root("records")?,
+            &record_key(collection.as_str(), id.as_str().as_bytes()),
+            65536,
+            cancel,
+        )?
+        .map(|v| RecordLifecycle::decode(&v))
+        .transpose()?;
+        if let Some(meta) = &record {
+            let doc = self
+                .record(
+                    collection,
+                    id,
+                    orven_document::ValueLimits::default(),
+                    cancel,
+                )?
+                .ok_or(orven_lifecycle::LifecycleError::Missing)?;
+            if doc.revision() != meta.document_revision() {
+                return Err(orven_lifecycle::LifecycleError::Conflict.into());
+            }
+        }
+        Ok(record)
+    }
+}
+impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
+    pub fn record_lifecycle(
+        &mut self,
+        collection: &CollectionId,
+        id: &RecordId,
+        cancel: &CancellationToken,
+    ) -> Result<Option<RecordLifecycle>, TransactionError> {
+        self.read_bytes(
+            &lifecycle_root("records")?,
+            &record_key(collection.as_str(), id.as_str().as_bytes()),
+            65536,
+            cancel,
+        )?
+        .map(|v| RecordLifecycle::decode(&v).map_err(TransactionError::from))
+        .transpose()
+    }
+    pub(crate) fn authorize_lifecycle(
+        &self,
+        operation: LifecycleOperation,
+        collection: &CollectionId,
+        record: Option<&RecordId>,
+        authorize: &mut dyn FnMut(&LifecycleRequirement) -> bool,
+    ) -> Result<(), TransactionError> {
+        if !authorize(&LifecycleRequirement {
+            operation,
+            branch: self.identity().branch().clone(),
+            collection: collection.clone(),
+            record: record.cloned(),
+        }) {
+            return Err(orven_lifecycle::LifecycleError::Denied.into());
+        }
+        Ok(())
+    }
+    pub(crate) fn persist_lifecycle_clock(
+        &mut self,
+        cancel: &CancellationToken,
+    ) -> Result<(), TransactionError> {
+        if self
+            .branch_clock(cancel)?
+            .is_none_or(|c| c.mode() == ClockMode::Authoritative)
+        {
+            let clock = BranchClock::new(
+                ClockMode::Authoritative,
+                self.clock().effective_time(),
+                crate::catalog::catalog_revision()?,
+            );
+            self.stage_internal(
+                &lifecycle_root("clock")?,
+                b"clock",
+                Some(&clock.encode()?),
+                cancel,
+            )?;
+        }
+        Ok(())
+    }
+    pub(crate) fn save_lifecycle(
+        &mut self,
+        collection: &CollectionId,
+        id: &RecordId,
+        record: &RecordLifecycle,
+        cancel: &CancellationToken,
+    ) -> Result<(), TransactionError> {
+        self.persist_lifecycle_clock(cancel)?;
+        self.stage_internal(
+            &lifecycle_root("records")?,
+            &record_key(collection.as_str(), id.as_str().as_bytes()),
+            Some(&record.encode()?),
+            cancel,
+        )
+    }
+    pub fn assign_validity(
+        mut self,
+        collection: &CollectionId,
+        id: &RecordId,
+        expected: Revision,
+        interval: ValidityInterval,
+        authorize: &mut dyn FnMut(&LifecycleRequirement) -> bool,
+        cancel: &CancellationToken,
+    ) -> Result<(Self, RecordLifecycle), TransactionError> {
+        self.authorize_lifecycle(
+            LifecycleOperation::AssignValidity,
+            collection,
+            Some(id),
+            authorize,
+        )?;
+        let document = self
+            .document(
+                collection,
+                id,
+                orven_document::ValueLimits::default(),
+                cancel,
+            )?
+            .ok_or(orven_lifecycle::LifecycleError::Missing)?;
+        if document.revision() != expected
+            || self.record_lifecycle(collection, id, cancel)?.is_some()
+        {
+            return Err(orven_lifecycle::LifecycleError::Conflict.into());
+        }
+        let metadata =
+            RecordLifecycle::new(expected, crate::catalog::catalog_revision()?, interval);
+        self.save_lifecycle(collection, id, &metadata, cancel)?;
+        Ok((self, metadata))
+    }
+    pub(crate) fn sync_lifecycle_document(
+        &mut self,
+        document: &orven_document::StoredDocument,
+        cancel: &CancellationToken,
+    ) -> Result<(), TransactionError> {
+        let collection = document.identity().collection();
+        let id = document.identity().record();
+        if let Some(mut metadata) = self.record_lifecycle(collection, id, cancel)? {
+            if metadata.state == LifecycleState::Deleted && !document.is_deleted() {
+                return Err(orven_lifecycle::LifecycleError::Disallowed.into());
+            }
+            metadata.document = document.revision().to_bytes();
+            metadata.revision = crate::catalog::catalog_revision()?.to_bytes();
+            if document.is_deleted() {
+                metadata.state = LifecycleState::Deleted;
+            }
+            self.save_lifecycle(collection, id, &metadata, cancel)?;
+        }
+        Ok(())
+    }
+}

@@ -1,3 +1,5 @@
+mod lifecycle_records;
+pub use lifecycle_records::{LifecycleOperation, LifecycleRequirement};
 mod lifecycle_clock;
 mod lifecycle_storage;
 pub use lifecycle_storage::lifecycle_root;

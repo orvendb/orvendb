@@ -1,0 +1,52 @@
+use crate::{LifecycleError, LifecycleValue, ValidityInterval};
+use orven_core::Revision;
+use serde::{Deserialize, Serialize};
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub enum LifecycleState {
+    Enabled,
+    Expired,
+    Suspended,
+    Archived,
+    Deleted,
+}
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RecordLifecycle {
+    pub document: [u8; 16],
+    pub revision: [u8; 16],
+    pub interval: ValidityInterval,
+    pub state: LifecycleState,
+    pub reason: Option<String>,
+}
+impl RecordLifecycle {
+    pub fn new(document: Revision, revision: Revision, interval: ValidityInterval) -> Self {
+        Self {
+            document: document.to_bytes(),
+            revision: revision.to_bytes(),
+            interval,
+            state: LifecycleState::Enabled,
+            reason: None,
+        }
+    }
+    pub fn document_revision(&self) -> Revision {
+        Revision::from_bytes(self.document)
+    }
+    pub fn revision(&self) -> Revision {
+        Revision::from_bytes(self.revision)
+    }
+}
+impl LifecycleValue for RecordLifecycle {
+    const FORMAT: &'static str = "ORVLCRECORD1";
+    fn validate(&self) -> Result<(), LifecycleError> {
+        if self.document == [0; 16]
+            || self.revision == [0; 16]
+            || self
+                .reason
+                .as_ref()
+                .is_some_and(|r| r.is_empty() || r.len() > 512 || r.chars().any(char::is_control))
+        {
+            return Err(LifecycleError::Invalid);
+        }
+        Ok(())
+    }
+}

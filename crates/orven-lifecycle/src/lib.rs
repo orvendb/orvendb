@@ -1,3 +1,5 @@
+mod record;
+pub use record::{LifecycleState, RecordLifecycle};
 mod branch_clock;
 mod codec;
 pub use branch_clock::{BranchClock, ClockMode};

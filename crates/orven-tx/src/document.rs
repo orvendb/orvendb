@@ -213,7 +213,8 @@ impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
             orven_catalog::RootKind::Collection,
             document.identity().collection().as_str(),
         )?;
-        self.stage(
+        self.sync_lifecycle_document(document, cancel)?;
+        self.stage_internal(
             &key,
             document.identity().record().as_str().as_bytes(),
             Some(&document.encode(limits)?),
