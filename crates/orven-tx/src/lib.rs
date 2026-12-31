@@ -1,5 +1,6 @@
 mod lifecycle_activation;
 mod lifecycle_reads;
+mod lifecycle_renewal;
 pub use lifecycle_reads::LifecycleReadTime;
 mod lifecycle_token;
 pub use lifecycle_token::{LifecycleToken, LifecycleView};

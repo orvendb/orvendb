@@ -159,6 +159,7 @@ impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
     pub(crate) fn sync_lifecycle_document(
         &mut self,
         document: &orven_document::StoredDocument,
+        allow_interval_change: bool,
         cancel: &CancellationToken,
     ) -> Result<(), TransactionError> {
         let collection = document.identity().collection();
@@ -199,7 +200,13 @@ impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
                     .ok_or(orven_lifecycle::LifecycleError::Invalid)?,
             )?;
             if derived != metadata.interval {
-                return Err(orven_lifecycle::LifecycleError::Disallowed.into());
+                if !allow_interval_change {
+                    return Err(orven_lifecycle::LifecycleError::Disallowed.into());
+                }
+                metadata.interval = derived;
+            }
+            if allow_interval_change && metadata.state == LifecycleState::Expired {
+                metadata.state = LifecycleState::Enabled;
             }
         }
         if let Some(policy) = &policy
