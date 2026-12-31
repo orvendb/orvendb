@@ -34,6 +34,15 @@ impl<R: PageReader + ?Sized> DocumentSnapshot<'_, '_, R> {
             context,
         })
     }
+    pub(crate) fn check_lifecycle_time(
+        &self,
+        time: &LifecycleReadTime,
+    ) -> Result<(), TransactionError> {
+        if &time.branch != self.branch() || !time.root.same_version(self.root()) {
+            return Err(LifecycleError::Denied.into());
+        }
+        Ok(())
+    }
     fn evaluated_lifecycle(
         &self,
         collection: &CollectionId,
