@@ -17,6 +17,11 @@ pub struct IndexCursor {
     bounds: IndexBounds,
     after: Vec<u8>,
 }
+#[derive(Clone, Copy)]
+pub struct IndexScanLimits {
+    pub maximum_entries: usize,
+    pub maximum_pages: u64,
+}
 pub struct IndexEntry {
     pub key: Vec<u8>,
     pub record: RecordId,
@@ -137,6 +142,29 @@ impl<'reader, 'source, R: PageReader + ?Sized> IndexSnapshot<'reader, 'source, R
         cursor: Option<&IndexCursor>,
         cancel: &CancellationToken,
     ) -> Result<IndexPage, IndexError> {
+        self.scan_bounded(
+            definition,
+            bounds,
+            IndexScanLimits {
+                maximum_entries: maximum,
+                maximum_pages: 65536,
+            },
+            cursor,
+            cancel,
+        )
+    }
+    pub fn scan_bounded(
+        &self,
+        definition: &IndexDefinition,
+        bounds: &IndexBounds,
+        limits: IndexScanLimits,
+        cursor: Option<&IndexCursor>,
+        cancel: &CancellationToken,
+    ) -> Result<IndexPage, IndexError> {
+        let maximum = limits.maximum_entries;
+        if limits.maximum_pages == 0 || limits.maximum_pages > 65536 {
+            return Err(IndexError::Limit);
+        }
         if maximum == 0 || maximum > 256 {
             return Err(IndexError::Limit);
         }
@@ -155,7 +183,12 @@ impl<'reader, 'source, R: PageReader + ?Sized> IndexSnapshot<'reader, 'source, R
         entries.try_reserve_exact(maximum + 1)?;
         for entry in self
             .reader
-            .range_bounded(&root, range, TraversalLimits::new(65536)?, cancel.clone())?
+            .range_bounded(
+                &root,
+                range,
+                TraversalLimits::new(limits.maximum_pages)?,
+                cancel.clone(),
+            )?
             .take(maximum + 1)
         {
             let entry = entry?;

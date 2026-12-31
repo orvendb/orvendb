@@ -1,3 +1,5 @@
+mod index_operator;
+pub use index_operator::IndexDocumentBatch;
 mod collection_operator;
 mod plan_cost;
 mod plan_explain;
