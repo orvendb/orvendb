@@ -4,6 +4,7 @@ use orven_document::{DocumentBody, SchemaDefinition, ValueType};
 use serde::{Deserialize, Serialize};
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub enum LifecycleAction {
+    Activate,
     Renew,
     Suspend,
     Reactivate,
@@ -76,14 +77,15 @@ impl PolicyDefinition {
         }
     }
     pub fn permits(&self, action: LifecycleAction) -> bool {
-        action == LifecycleAction::Expire || self.rules.actions.contains(&action)
+        matches!(action, LifecycleAction::Expire | LifecycleAction::Activate)
+            || self.rules.actions.contains(&action)
     }
 }
 impl LifecycleValue for PolicyDefinition {
     const FORMAT: &'static str = "ORVLCPOLICY1";
     fn validate(&self) -> Result<(), LifecycleError> {
         self.reference.validate()?;
-        if self.rules.actions.len() > 7 || self.rules.reactivation_references.len() > 16 {
+        if self.rules.actions.len() > 8 || self.rules.reactivation_references.len() > 16 {
             return Err(LifecycleError::Limit);
         }
         for (i, action) in self.rules.actions.iter().enumerate() {

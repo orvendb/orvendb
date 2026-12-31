@@ -1,3 +1,4 @@
+mod lifecycle_activation;
 mod lifecycle_reads;
 pub use lifecycle_reads::LifecycleReadTime;
 mod lifecycle_token;

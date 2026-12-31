@@ -3,6 +3,7 @@ use orven_core::Revision;
 use serde::{Deserialize, Serialize};
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub enum LifecycleState {
+    Pending,
     Enabled,
     Expired,
     Suspended,

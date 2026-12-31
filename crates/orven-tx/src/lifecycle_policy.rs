@@ -124,6 +124,15 @@ impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
                     )?,
                 );
                 meta.policy = Some(policy.reference.clone());
+                if !meta.interval.contains(self.clock().effective_time())
+                    || !policy.conditions_allow(
+                        record
+                            .body()
+                            .ok_or(orven_lifecycle::LifecycleError::Invalid)?,
+                    )?
+                {
+                    meta.state = orven_lifecycle::LifecycleState::Pending;
+                }
                 self.save_lifecycle(collection, record.identity().record(), &meta, cancel)?;
             }
             cursor = batch.next;

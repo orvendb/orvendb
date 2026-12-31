@@ -202,6 +202,23 @@ impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
                 return Err(orven_lifecycle::LifecycleError::Disallowed.into());
             }
         }
+        if let Some(policy) = &policy
+            && !document.is_deleted()
+            && matches!(
+                metadata.state,
+                LifecycleState::Enabled | LifecycleState::Pending
+            )
+            && (!metadata
+                .effective_interval()
+                .contains(self.clock().effective_time())
+                || !policy.conditions_allow(
+                    document
+                        .body()
+                        .ok_or(orven_lifecycle::LifecycleError::Invalid)?,
+                )?)
+        {
+            metadata.state = LifecycleState::Pending;
+        }
         metadata.document = document.revision().to_bytes();
         metadata.revision = crate::catalog::catalog_revision()?.to_bytes();
         if document.is_deleted() {
