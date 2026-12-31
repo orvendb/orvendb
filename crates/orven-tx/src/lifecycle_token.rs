@@ -6,7 +6,7 @@ use orven_lifecycle::{
     LifecycleAction, LifecycleError, PolicyDefinition, PolicyReference, RecordLifecycle,
     ValidityInterval,
 };
-#[derive(Clone)]
+#[derive(Clone, Eq, PartialEq)]
 pub struct LifecycleToken {
     pub(crate) branch: orven_branch::BranchIdentity,
     pub(crate) collection: CollectionId,

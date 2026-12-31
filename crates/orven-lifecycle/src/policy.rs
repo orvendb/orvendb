@@ -35,6 +35,19 @@ pub struct PolicyDefinition {
     pub reference: PolicyReference,
     pub rules: LifecyclePolicy,
 }
+impl LifecyclePolicy {
+    pub fn compatible_update_from(&self, old: &Self) -> bool {
+        self.sources == old.sources
+            && self.reactivation_references == old.reactivation_references
+            && self.actions.iter().all(|a| old.actions.contains(a))
+            && (!self.allow_expired_renewal || old.allow_expired_renewal)
+            && match (self.maximum_renewal_micros, old.maximum_renewal_micros) {
+                (Some(a), Some(b)) => a <= b,
+                (None, _) => true,
+                _ => false,
+            }
+    }
+}
 impl PolicyDefinition {
     pub fn validate_schema(&self, schema: &SchemaDefinition) -> Result<(), LifecycleError> {
         self.validate()?;

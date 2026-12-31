@@ -12,6 +12,7 @@ use orven_lifecycle::{
 pub enum LifecycleOperation {
     AssignValidity,
     ConfigurePolicy,
+    MigratePolicy,
     ReadDependency,
     Transition(orven_lifecycle::LifecycleAction),
 }
@@ -171,6 +172,15 @@ impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
             Some(reference) => Some(self.lifecycle_policy_version(collection, reference, cancel)?),
             None => self.lifecycle_policy(collection, cancel)?,
         };
+        if let Some(existing) = &existing
+            && self
+                .lifecycle_policy(collection, cancel)?
+                .as_ref()
+                .map(|p| &p.reference)
+                != existing.policy.as_ref()
+        {
+            return Err(orven_lifecycle::LifecycleError::PolicyChanged.into());
+        }
         let mut metadata = match existing {
             Some(meta) => meta,
             None => {
