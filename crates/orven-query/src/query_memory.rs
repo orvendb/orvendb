@@ -94,3 +94,15 @@ pub(crate) fn rows_bytes(rows: &[QueryRow]) -> Result<usize, ExecutionError> {
         },
     )
 }
+
+pub(crate) fn lifecycle_bytes(row: &QueryRow) -> Result<usize, ExecutionError> {
+    Ok(row
+        .lifecycle
+        .as_ref()
+        .map(|v| {
+            orven_document::measure_value(v, orven_document::ValueLimits::default())
+                .map(|m| m.estimated_memory_bytes)
+        })
+        .transpose()?
+        .unwrap_or(0))
+}

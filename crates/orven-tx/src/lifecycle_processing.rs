@@ -7,6 +7,8 @@ use orven_lifecycle::{
 };
 #[derive(Clone, Copy)]
 pub struct LifecycleProcessingLimits {
+    pub maximum_page_requests: u64,
+    pub maximum_read_bytes: u64,
     pub maximum_items: usize,
     pub maximum_millis: u64,
     pub maximum_added_bytes: usize,
@@ -14,6 +16,8 @@ pub struct LifecycleProcessingLimits {
 impl Default for LifecycleProcessingLimits {
     fn default() -> Self {
         Self {
+            maximum_page_requests: 4096,
+            maximum_read_bytes: 16_777_216,
             maximum_items: 16,
             maximum_millis: 50,
             maximum_added_bytes: 1_048_576,
@@ -22,6 +26,9 @@ impl Default for LifecycleProcessingLimits {
 }
 #[derive(Default)]
 pub struct LifecycleProcessingReport {
+    pub page_requests: u64,
+    pub read_bytes: u64,
+    pub staged_bytes: usize,
     pub processed: usize,
     pub failed: usize,
     pub superseded: usize,
@@ -34,7 +41,11 @@ impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
         authorize: &mut dyn FnMut(&LifecycleRequirement) -> bool,
         cancel: &CancellationToken,
     ) -> Result<(Self, LifecycleProcessingReport), TransactionError> {
-        if limits.maximum_items == 0
+        if limits.maximum_page_requests == 0
+            || limits.maximum_page_requests > 65536
+            || limits.maximum_read_bytes == 0
+            || limits.maximum_read_bytes > 67_108_864
+            || limits.maximum_items == 0
             || limits.maximum_items > 64
             || leases.len() > limits.maximum_items
             || limits.maximum_millis == 0
@@ -46,6 +57,10 @@ impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
         }
         let start = std::time::Instant::now();
         let before = self.tracked_bytes();
+        let read_start = (
+            self.reader().page_read_requests(),
+            self.reader().page_bytes_returned(),
+        );
         let mut report = LifecycleProcessingReport::default();
         for lease in leases {
             cancel.check()?;
@@ -116,7 +131,20 @@ impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
             work.lease_owner = None;
             work.lease_until = None;
             self.save_lifecycle_work(&lease.id, &work, cancel)?;
-            if self.tracked_bytes().saturating_sub(before) > limits.maximum_added_bytes {
+            report.page_requests = self
+                .reader()
+                .page_read_requests()
+                .saturating_sub(read_start.0);
+            report.read_bytes = self
+                .reader()
+                .page_bytes_returned()
+                .saturating_sub(read_start.1);
+            report.staged_bytes = self.tracked_bytes().saturating_sub(before);
+            if report.page_requests > limits.maximum_page_requests
+                || report.read_bytes > limits.maximum_read_bytes
+                || report.staged_bytes > limits.maximum_added_bytes
+                || start.elapsed().as_millis() >= u128::from(limits.maximum_millis)
+            {
                 return Err(LifecycleError::Limit.into());
             }
         }

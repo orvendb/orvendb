@@ -149,8 +149,15 @@ pub fn run(
                 .as_ref()
                 .ok_or_else(|| LocalError::input("record ID is required"))?;
             let pin = scope.registry.pin_reader(&branch, &scope.cancel)?;
-            let document = DocumentSnapshot::new(scope.reader, &pin)?
-                .document(collection.id(), id, limits(), &scope.cancel)?
+            let coordinator = scope.coordinator()?;
+            let snapshot = DocumentSnapshot::new(scope.reader, &pin)?;
+            let time = snapshot.capture_lifecycle_time(
+                &WallClock,
+                coordinator.lifecycle_clock_tracker(),
+                &scope.cancel,
+            )?;
+            let document = snapshot
+                .effective_document(collection.id(), id, &time, &scope.cancel)?
                 .ok_or_else(|| {
                     LocalError::missing("document does not exist on the selected branch")
                 })?;

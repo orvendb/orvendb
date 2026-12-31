@@ -178,7 +178,12 @@ impl<R: PageReader + ?Sized> DocumentSnapshot<'_, '_, R> {
                     .parse()
                     .map_err(|_| LifecycleError::Encoding)?;
             let due = deadline(&metadata, kind).ok_or(LifecycleError::Encoding)?;
-            if entry.key != deadline_key(due, &collection, &record) {
+            if self
+                .record_lifecycle(&collection, &record, cancel)?
+                .as_ref()
+                != Some(&metadata)
+                || entry.key != deadline_key(due, &collection, &record)
+            {
                 return Err(LifecycleError::Encoding.into());
             }
             last = Some(entry.key.clone());

@@ -41,7 +41,8 @@ impl LifecycleValue for LifecycleWork {
         self.branch
             .parse::<orven_core::identifier::BranchId>()
             .map_err(|_| LifecycleError::Invalid)?;
-        if self.lifecycle_revision == [0; 16]
+        if (self.state == WorkState::Failed) != self.failure.is_some()
+            || self.lifecycle_revision == [0; 16]
             || self.lease_revision == [0; 16]
             || (self.state == WorkState::Leased)
                 != (self.lease_owner.is_some() && self.lease_until.is_some())

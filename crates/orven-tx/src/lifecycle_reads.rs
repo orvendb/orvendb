@@ -142,6 +142,24 @@ impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
             Some(reference) => Some(self.lifecycle_policy_version(collection, reference, cancel)?),
             None => self.lifecycle_policy(collection, cancel)?,
         };
+        if let Some(meta) = &meta
+            && matches!(
+                meta.state,
+                orven_lifecycle::LifecycleState::Enabled | orven_lifecycle::LifecycleState::Pending
+            )
+        {
+            let now = self.clock().effective_time();
+            let interval = meta.effective_interval();
+            let next = interval
+                .start()
+                .into_iter()
+                .chain(interval.end())
+                .filter(|t| *t > now)
+                .min();
+            if let Some(next) = next {
+                self.guard_deadline(Some(next));
+            }
+        }
         Ok(Some(orven_lifecycle::evaluate_validity(
             &doc,
             meta.as_ref(),

@@ -81,6 +81,10 @@ impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
             revision: work.lease_revision,
             owner: owner.into(),
         };
+        self.guard_deadline(
+            work.lease_until
+                .map(orven_core::clock::Timestamp::from_unix_micros),
+        );
         self.persist_lifecycle_clock(cancel)?;
         self.save_lifecycle_work(id, &work, cancel)?;
         Ok((self, lease))

@@ -3,7 +3,7 @@ use crate::{
 };
 use orven_core::cancellation::CancellationToken;
 use sha2::{Digest, Sha256};
-pub const QUERY_SEMANTIC_VERSION: u32 = 1;
+pub const QUERY_SEMANTIC_VERSION: u32 = 2;
 fn part(hash: &mut Sha256, bytes: &[u8]) {
     hash.update((bytes.len() as u64).to_be_bytes());
     hash.update(bytes);

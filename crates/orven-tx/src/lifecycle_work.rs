@@ -49,6 +49,31 @@ pub(crate) fn work_key(
     key
 }
 impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
+    pub fn ensure_lifecycle_schedule(
+        mut self,
+        collection: &CollectionId,
+        id: &RecordId,
+        expected: orven_core::Revision,
+        authorize: &mut dyn FnMut(&crate::LifecycleRequirement) -> bool,
+        cancel: &CancellationToken,
+    ) -> Result<Self, TransactionError> {
+        self.authorize_lifecycle(
+            crate::LifecycleOperation::Schedule,
+            collection,
+            Some(id),
+            authorize,
+        )?;
+        let view = self.inspect_lifecycle(collection, id, cancel)?;
+        if view.metadata.revision() != expected {
+            return Err(LifecycleError::Conflict.into());
+        }
+        for kind in [DeadlineKind::Activation, DeadlineKind::Expiration] {
+            self.index_lifecycle_deadline(kind, collection, id, None, &view.metadata, cancel)?;
+        }
+        self.schedule_lifecycle(collection, id, None, &view.metadata, cancel)?;
+        self.persist_lifecycle_clock(cancel)?;
+        Ok(self)
+    }
     pub fn lifecycle_work(
         &mut self,
         id: &LifecycleWorkId,
@@ -105,8 +130,15 @@ impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
                     branch: self.identity().branch().clone(),
                     key: work_key(kind, collection, id, after, at),
                 };
-                if self.lifecycle_work(&key, cancel)?.is_some() {
-                    return Err(LifecycleError::Conflict.into());
+                if let Some(existing) = self.lifecycle_work(&key, cancel)? {
+                    if existing.collection != collection.as_str()
+                        || existing.record != id.as_str()
+                        || existing.lifecycle_revision != after.revision
+                        || existing.due_micros != at.unix_micros()
+                    {
+                        return Err(LifecycleError::Encoding.into());
+                    }
+                    continue;
                 }
                 let work = LifecycleWork {
                     branch: self.identity().branch().id().as_str().into(),

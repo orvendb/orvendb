@@ -16,15 +16,14 @@ pub(crate) struct LifecycleCommitCheck {
 }
 impl LifecycleCommitCheck {
     pub(crate) fn recheck(&self) -> Result<(), TransactionError> {
-        if self.required
-            && let ClockContext::Authoritative(floor) = self.context
-        {
-            let source = self.source.as_ref().ok_or(LifecycleError::Disallowed)?;
-            let now = self
-                .tracker
-                .capture(source.as_ref(), Some(floor))?
-                .context()
-                .effective_time();
+        if self.required {
+            let now = match self.context {
+                ClockContext::Authoritative(floor) => {
+                    let source = self.source.as_ref().ok_or(LifecycleError::Disallowed)?;
+                    self.tracker.capture(source.as_ref(), Some(floor))?.time()
+                }
+                _ => self.context.effective_time(),
+            };
             if self.deadline.is_some_and(|end| now >= end) {
                 return Err(LifecycleError::Expired.into());
             }
@@ -55,14 +54,42 @@ impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
         if !self
             .lifecycle_guards
             .iter()
-            .any(|(c, r)| c == collection && r == id)
+            .any(|(c, r, _)| c == collection && r == id)
         {
             if self.lifecycle_guards.len() >= self.limits().maximum_keys() {
                 return Err(LifecycleError::Limit.into());
             }
+            let bytes =
+                std::mem::size_of::<(CollectionId, RecordId, Option<orven_core::Revision>)>()
+                    .saturating_mul(2)
+                    .saturating_add(collection.as_str().len())
+                    .saturating_add(id.as_str().len());
+            if self.tracked_bytes().saturating_add(bytes) > self.limits().maximum_bytes() {
+                return Err(LifecycleError::Limit.into());
+            }
             self.lifecycle_guards.try_reserve(1)?;
-            self.lifecycle_guards.push((collection.clone(), id.clone()));
+            self.read_bytes = self.read_bytes.saturating_add(bytes);
+            self.lifecycle_guards
+                .push((collection.clone(), id.clone(), None));
         }
+        Ok(())
+    }
+    pub(crate) fn guard_dependency(
+        &mut self,
+        collection: &CollectionId,
+        id: &RecordId,
+        revision: orven_core::Revision,
+    ) -> Result<(), TransactionError> {
+        self.guard_effective(collection, id)?;
+        let entry = self
+            .lifecycle_guards
+            .iter_mut()
+            .find(|(c, r, _)| c == collection && r == id)
+            .ok_or(LifecycleError::Invalid)?;
+        if entry.2.is_some_and(|old| old != revision) {
+            return Err(LifecycleError::DependenciesInvalid.into());
+        }
+        entry.2 = Some(revision);
         Ok(())
     }
     pub(crate) fn validate_lifecycle_guards(
@@ -70,7 +97,20 @@ impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
         cancel: &CancellationToken,
     ) -> Result<(), TransactionError> {
         let guards = std::mem::take(&mut self.lifecycle_guards);
-        for (collection, id) in guards {
+        for (collection, id, revision) in guards {
+            if let Some(expected) = revision {
+                let doc = self
+                    .document(
+                        &collection,
+                        &id,
+                        orven_document::ValueLimits::default(),
+                        cancel,
+                    )?
+                    .ok_or(LifecycleError::DependenciesInvalid)?;
+                if doc.revision() != expected {
+                    return Err(LifecycleError::DependenciesInvalid.into());
+                }
+            }
             if !self
                 .lifecycle_status(&collection, &id, cancel)?
                 .is_some_and(orven_lifecycle::EffectiveValidity::is_active)
@@ -78,6 +118,14 @@ impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
                 return Err(LifecycleError::ConditionFailed.into());
             }
             if let Some(meta) = self.record_lifecycle(&collection, &id, cancel)? {
+                if self
+                    .lifecycle_policy(&collection, cancel)?
+                    .as_ref()
+                    .map(|p| &p.reference)
+                    != meta.policy.as_ref()
+                {
+                    return Err(LifecycleError::PolicyChanged.into());
+                }
                 self.guard_deadline(meta.effective_interval().end());
             }
         }

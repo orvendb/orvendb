@@ -252,7 +252,10 @@ impl<R: PageReader + ?Sized> Scope<'_, '_, '_, R> {
     ) -> Result<CommitReceipt, LocalError> {
         Ok(self.journal.commit(
             coordinator
-                .validate(transaction, &self.cancel)?
+                .validate(
+                    transaction.with_commit_clock(std::sync::Arc::new(WallClock)),
+                    &self.cancel,
+                )?
                 .prepare(self.allocator, &self.cancel)?,
             self.allocator,
             &self.cancel,

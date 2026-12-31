@@ -9,7 +9,7 @@ impl SampledTime {
         self.0
     }
     pub fn context(self) -> ClockContext {
-        ClockContext::Pinned(self.0)
+        ClockContext::Authoritative(self.0)
     }
 }
 

@@ -57,7 +57,8 @@ impl BoundScript<'_, '_> {
                     )?
                     .estimated_memory_bytes,
                 )
-                .saturating_add(1024);
+                .saturating_add(1024)
+                .saturating_add(crate::query_memory::lifecycle_bytes(row)?);
             if bytes > 16_777_216 {
                 return Err(failure(ErrorCode::Limit));
             }

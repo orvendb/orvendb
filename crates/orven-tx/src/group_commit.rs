@@ -334,6 +334,14 @@ impl<I: JournalIo> Journal<I> {
                     }
                     committing = true;
                 }
+                if let Some(entry) = entries.get(positions.len())
+                    && let Err(error) = entry.lifecycle_commit.recheck()
+                {
+                    return Err(TransactionError::GroupCommitIndeterminate {
+                        identities,
+                        source: Box::new(error),
+                    });
+                }
                 match self.append_encoded(record.sequence, bytes) {
                     Ok(position) => positions.push(position),
                     Err(error) => {

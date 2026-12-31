@@ -83,6 +83,7 @@ impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
             let record = self
                 .effective_document(reference.collection(), reference.record(), cancel)?
                 .ok_or(LifecycleError::DependenciesInvalid)?;
+            self.guard_dependency(reference.collection(), reference.record(), guard.revision)?;
             if record.revision() != guard.revision {
                 return Err(LifecycleError::DependenciesInvalid.into());
             }

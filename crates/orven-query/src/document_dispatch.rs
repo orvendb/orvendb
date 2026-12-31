@@ -143,6 +143,9 @@ impl BoundScript<'_, '_> {
         }
         let id = self.point_id(read.filter)?;
         let collection = catalog.collection().ok_or(CatalogError::Missing)?;
+        if let Some(tx) = transaction.as_deref() {
+            catalog.check_transaction(tx)?;
+        }
         let lifecycle = match transaction.as_deref_mut() {
             Some(tx) => tx.lifecycle_inspection(collection.id(), &id, cancel)?,
             None => orven_tx::DocumentSnapshot::new(catalog.reader(), catalog.selection().pin())?
