@@ -12,6 +12,8 @@ pub enum LifecycleState {
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct RecordLifecycle {
+    #[serde(default)]
+    pub policy: Option<crate::PolicyReference>,
     pub document: [u8; 16],
     pub revision: [u8; 16],
     pub interval: ValidityInterval,
@@ -21,6 +23,7 @@ pub struct RecordLifecycle {
 impl RecordLifecycle {
     pub fn new(document: Revision, revision: Revision, interval: ValidityInterval) -> Self {
         Self {
+            policy: None,
             document: document.to_bytes(),
             revision: revision.to_bytes(),
             interval,
@@ -38,6 +41,9 @@ impl RecordLifecycle {
 impl LifecycleValue for RecordLifecycle {
     const FORMAT: &'static str = "ORVLCRECORD1";
     fn validate(&self) -> Result<(), LifecycleError> {
+        if let Some(policy) = &self.policy {
+            policy.validate()?;
+        }
         if self.document == [0; 16]
             || self.revision == [0; 16]
             || self
