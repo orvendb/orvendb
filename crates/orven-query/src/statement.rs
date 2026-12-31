@@ -217,7 +217,11 @@ impl ExpressionParser<'_, '_> {
         let body = if matches!(operation, Operation::SchemaDefine | Operation::SchemaAlter) {
             self.schema_declaration(operation)?
         } else {
-            let root = self.expression(0, 1)?;
+            let root = if operation == Operation::DocumentUpdate {
+                self.update_body()?
+            } else {
+                self.expression(0, 1)?
+            };
             let node = self
                 .arena
                 .node(root)

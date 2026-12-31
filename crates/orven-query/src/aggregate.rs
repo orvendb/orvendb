@@ -8,6 +8,7 @@ pub struct ObjectField {
     pub(crate) name: String,
     pub(crate) span: Span,
     pub(crate) value: ExprId,
+    pub(crate) assignment_path: Option<ExprId>,
 }
 impl ObjectField {
     pub fn name(&self) -> &str {
@@ -18,6 +19,9 @@ impl ObjectField {
     }
     pub fn value(&self) -> ExprId {
         self.value
+    }
+    pub fn assignment_path(&self) -> Option<ExprId> {
+        self.assignment_path
     }
     pub(crate) fn heap_bytes(&self) -> usize {
         self.name.capacity()
@@ -106,7 +110,12 @@ impl ExpressionParser<'_, '_> {
                     self.cursor.lexed.limits().maximum_fields,
                     span,
                 )?;
-                fields.push(ObjectField { name, span, value });
+                fields.push(ObjectField {
+                    name,
+                    span,
+                    value,
+                    assignment_path: None,
+                });
                 if self.cursor.current()?.kind() == TokenKind::Symbol(Symbol::RightBrace) {
                     break;
                 }

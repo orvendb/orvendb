@@ -10,6 +10,12 @@ pub struct Identifier {
     quoted: bool,
 }
 impl Identifier {
+    pub(crate) fn field(value: String) -> Self {
+        Self {
+            value,
+            quoted: true,
+        }
+    }
     pub(crate) fn into_string(self) -> String {
         self.value
     }
