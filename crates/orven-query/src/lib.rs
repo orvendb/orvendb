@@ -1,3 +1,7 @@
+mod query_semantics;
+pub use query_semantics::QuerySemantics;
+mod incremental_execution;
+pub use incremental_execution::{IncrementalOutput, QueryBaseline, QueryStrategy};
 mod incremental_eligibility;
 pub use incremental_eligibility::IncrementalEligibility;
 mod normalization;

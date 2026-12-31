@@ -272,6 +272,7 @@ dependencies = [
  "orven-core",
  "orven-document",
  "orven-index",
+ "orven-speculation",
  "orven-storage",
  "orven-tx",
  "serde",

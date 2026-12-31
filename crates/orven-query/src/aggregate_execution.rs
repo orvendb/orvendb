@@ -144,6 +144,9 @@ impl AggregateAccumulator {
         }
         Ok(())
     }
+    pub(crate) fn counts(&self) -> Vec<u64> {
+        self.slots.iter().map(|s| s.count).collect()
+    }
     pub(crate) fn memory_bytes(&self) -> usize {
         self.memory_bytes
     }

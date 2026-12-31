@@ -1,3 +1,5 @@
+mod exact_delta;
+pub use exact_delta::ExactDeltaAccumulator;
 mod aggregate;
 mod attribution;
 pub use attribution::ResultAttribution;

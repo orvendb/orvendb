@@ -54,6 +54,8 @@ impl QueryExecutionLimits {
     }
 }
 pub struct QueryOutput {
+    pub aggregate_counts: Vec<u64>,
+    pub matched_records: u64,
     pub aggregate: Option<orven_core::value::DocumentValue>,
     pub next: Option<crate::QueryCursor>,
     pub rows: Vec<QueryRow>,
@@ -252,6 +254,7 @@ impl BoundScript<'_, '_> {
             }
         }
         if !specs.is_empty() {
+            let aggregate_counts = aggregate.counts();
             let value = if keys.is_empty() {
                 aggregate.finish(specs)?
             } else {
@@ -264,6 +267,8 @@ impl BoundScript<'_, '_> {
                 return Err(failure(ErrorCode::Limit));
             }
             return Ok(QueryOutput {
+                aggregate_counts,
+                matched_records: matching,
                 aggregate: Some(value),
                 rows: Vec::new(),
                 next: None,
@@ -315,6 +320,8 @@ impl BoundScript<'_, '_> {
             None
         };
         Ok(QueryOutput {
+            aggregate_counts: Vec::new(),
+            matched_records: matching,
             aggregate: None,
             next,
             rows: projected,
