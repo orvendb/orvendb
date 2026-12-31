@@ -1,5 +1,5 @@
 mod plan;
-pub use plan::{LogicalOperator, LogicalScan, QueryPlan};
+pub use plan::{LogicalOperator, LogicalScan, PlannedField, PlannedProjection, QueryPlan};
 mod script_results;
 pub use script_results::ScriptDocumentOutcome;
 mod capability_report;

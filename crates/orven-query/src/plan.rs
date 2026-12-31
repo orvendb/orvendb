@@ -18,8 +18,18 @@ pub enum LogicalScan {
         bounds: IndexBounds,
     },
 }
+pub struct PlannedField {
+    pub path: crate::ExprId,
+    pub alias: String,
+    pub value: crate::InferredType,
+}
+pub enum PlannedProjection {
+    All,
+    Fields(Vec<PlannedField>),
+}
 pub enum LogicalOperator {
     Scan(LogicalScan),
+    Project(PlannedProjection),
     Filter {
         predicate: crate::TypedFilter,
         runtime_type_checks: bool,
@@ -99,6 +109,29 @@ impl BoundScript<'_, '_> {
                 runtime_type_checks: types.requires_runtime_checks,
             });
         }
+        let projection = match &read.projection {
+            crate::Projection::All => PlannedProjection::All,
+            crate::Projection::Fields(fields) => {
+                let mut planned = Vec::new();
+                planned.try_reserve_exact(fields.len())?;
+                for field in fields {
+                    let path = self.script.arena().field_path(field.path)?;
+                    let value = catalog.path_type(path, path.segments().len())?;
+                    let alias = self
+                        .script
+                        .arena()
+                        .budget
+                        .copy(&field.output, crate::Span::at(0, 0))?;
+                    planned.push(PlannedField {
+                        path: field.path,
+                        alias,
+                        value,
+                    });
+                }
+                PlannedProjection::Fields(planned)
+            }
+        };
+        operators.push(LogicalOperator::Project(projection));
         Ok(QueryPlan {
             operators,
             session: self.script.arena().budget.clone(),
