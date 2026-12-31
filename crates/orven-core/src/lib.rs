@@ -11,6 +11,7 @@ pub mod page;
 pub mod reference;
 pub mod revision;
 pub use reference::RecordReference;
+pub mod numeric;
 pub mod scope;
 pub mod storage_candidate;
 pub mod uuid;

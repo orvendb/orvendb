@@ -64,7 +64,21 @@ impl ExprArena {
                     return Err(self.invalid(id));
                 }
                 self.filter_node(*left, boolean, cancel)?;
-                self.filter_node(*right, boolean, cancel)
+                self.filter_node(*right, boolean, cancel)?;
+                if matches!(
+                    operator,
+                    B::Equal | B::NotEqual | B::Less | B::LessEqual | B::Greater | B::GreaterEqual
+                ) && let (ExprKind::Literal(left), ExprKind::Literal(right)) =
+                    (self.syntax(*left)?.kind(), self.syntax(*right)?.kind())
+                {
+                    crate::compare_values(*operator, left, right).map_err(|e| {
+                        LanguageError::new(
+                            e.category(),
+                            self.syntax(id).map_or(crate::Span::at(0, 0), |n| n.span()),
+                        )
+                    })?;
+                }
+                Ok(())
             }
             _ => Err(self.invalid(id)),
         }

@@ -1,5 +1,7 @@
 mod aggregate;
 mod arguments;
+mod comparison;
+pub use comparison::{compare_values, comparison_types, value_type};
 mod query_cursor;
 pub use query_cursor::{CursorContext, CursorScope, QueryCursor};
 mod pagination;
