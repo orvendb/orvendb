@@ -1,0 +1,96 @@
+use crate::{ErrorCode, ExecutionError, QueryOutput, execution_error::failure};
+use orven_core::cancellation::CancellationToken;
+use std::io::Write;
+struct BoundedWriter<W> {
+    writer: W,
+    bytes: usize,
+    maximum: usize,
+}
+impl<W: Write> BoundedWriter<W> {
+    fn raw(&mut self, bytes: &[u8]) -> Result<(), ExecutionError> {
+        let next = self
+            .bytes
+            .checked_add(bytes.len())
+            .filter(|n| *n <= self.maximum)
+            .ok_or_else(|| failure(ErrorCode::Limit))?;
+        self.writer
+            .write_all(bytes)
+            .map_err(|e| orven_core::Error::with_source(orven_core::ErrorKind::Io, e))?;
+        self.bytes = next;
+        Ok(())
+    }
+    fn part(&mut self, bytes: &[u8]) -> Result<(), ExecutionError> {
+        self.raw(&(bytes.len() as u64).to_be_bytes())?;
+        self.raw(bytes)
+    }
+}
+impl QueryOutput {
+    pub fn write_canonical_result<W: Write>(
+        &self,
+        writer: W,
+        maximum: usize,
+        cancel: &CancellationToken,
+    ) -> Result<usize, ExecutionError> {
+        let mut out = BoundedWriter {
+            writer,
+            bytes: 0,
+            maximum,
+        };
+        out.raw(b"ORVQUERY1")?;
+        if let Some(value) = &self.aggregate {
+            out.raw(&[1])?;
+            out.part(&orven_document::encode_value(
+                value,
+                orven_document::ValueLimits::default(),
+            )?)?;
+        } else {
+            out.raw(&[0])?;
+        }
+        out.raw(&(self.rows.len() as u64).to_be_bytes())?;
+        for row in &self.rows {
+            crate::lexer::check_cancel(cancel, 0)?;
+            for field in [
+                row.identity.store().as_str(),
+                row.identity.database().namespace.as_str(),
+                row.identity.database().database.as_str(),
+                row.identity.collection().as_str(),
+                row.identity.record().as_str(),
+            ] {
+                out.part(field.as_bytes())?;
+            }
+            out.raw(&row.revision.to_bytes())?;
+            if let Some(schema) = row.schema {
+                out.raw(&[1])?;
+                out.raw(&schema.version().get().to_be_bytes())?;
+                out.raw(&schema.revision().to_bytes())?;
+            } else {
+                out.raw(&[0])?;
+            }
+            out.part(&orven_document::encode_value(
+                &row.body,
+                orven_document::ValueLimits::default(),
+            )?)?;
+        }
+        out.raw(&[u8::from(self.next.is_some())])?;
+        crate::lexer::check_cancel(cancel, 0)?;
+        Ok(out.bytes)
+    }
+    pub fn canonical_result_bytes(
+        &self,
+        maximum: usize,
+        cancel: &CancellationToken,
+    ) -> Result<Vec<u8>, ExecutionError> {
+        let mut bytes = Vec::new();
+        self.write_canonical_result(&mut bytes, maximum, cancel)?;
+        Ok(bytes)
+    }
+    pub(crate) fn bound_result(
+        &mut self,
+        maximum: usize,
+        cancel: &CancellationToken,
+    ) -> Result<(), ExecutionError> {
+        self.encoded_result_bytes =
+            self.write_canonical_result(std::io::sink(), maximum, cancel)?;
+        Ok(())
+    }
+}

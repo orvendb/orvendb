@@ -7,6 +7,7 @@ use orven_core::{cancellation::CancellationToken, page::PageReader};
 use orven_tx::{DocumentScanLimits, Transaction};
 #[derive(Clone, Copy)]
 pub struct QueryExecutionLimits {
+    pub maximum_response_bytes: usize,
     pub maximum_memory_bytes: usize,
     pub timeout_millis: u64,
     pub maximum_groups: usize,
@@ -21,6 +22,7 @@ pub struct QueryExecutionLimits {
 impl Default for QueryExecutionLimits {
     fn default() -> Self {
         Self {
+            maximum_response_bytes: 16_777_216,
             maximum_memory_bytes: 67_108_864,
             timeout_millis: 30_000,
             maximum_groups: 1024,
@@ -36,7 +38,9 @@ impl Default for QueryExecutionLimits {
 }
 impl QueryExecutionLimits {
     pub fn validate(self) -> Result<(), ExecutionError> {
-        if self.maximum_memory_bytes < 1024
+        if self.maximum_response_bytes == 0
+            || self.maximum_response_bytes > 67_108_864
+            || self.maximum_memory_bytes < 1024
             || self.maximum_memory_bytes > 268_435_456
             || self.timeout_millis == 0
             || self.timeout_millis > 600_000
@@ -63,6 +67,7 @@ impl QueryExecutionLimits {
     }
 }
 pub struct QueryOutput {
+    pub encoded_result_bytes: usize,
     pub memory: crate::QueryMemoryUsage,
     pub aggregate_sums: Vec<Option<orven_core::value::DocumentValue>>,
     pub aggregate_counts: Vec<u64>,
@@ -89,10 +94,12 @@ impl BoundScript<'_, '_> {
         cancel: &CancellationToken,
     ) -> Result<QueryOutput, ExecutionError> {
         let token = crate::query_deadline::window(limits, cancel)?;
-        crate::query_deadline::finish(
+        let mut output = crate::query_deadline::finish(
             self.execute_query_bounded(catalog, transaction, limits, &token),
             &token,
-        )
+        )?;
+        output.bound_result(limits.maximum_response_bytes, &token)?;
+        crate::query_deadline::finish(Ok(output), &token)
     }
     fn execute_query_bounded<R: PageReader + ?Sized>(
         &self,
@@ -308,6 +315,7 @@ impl BoundScript<'_, '_> {
                     .estimated_memory_bytes,
             )?;
             return Ok(QueryOutput {
+                encoded_result_bytes: 0,
                 memory: memory.usage(),
                 aggregate_sums,
                 aggregate_counts,
@@ -374,6 +382,7 @@ impl BoundScript<'_, '_> {
             None
         };
         Ok(QueryOutput {
+            encoded_result_bytes: 0,
             memory: memory.usage(),
             aggregate_sums: Vec::new(),
             aggregate_counts: Vec::new(),

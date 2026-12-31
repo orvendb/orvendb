@@ -193,7 +193,10 @@ impl BoundScript<'_, '_> {
             }
             output.output.memory = memory.usage();
         }
-        Ok(output)
+        output
+            .output
+            .bound_result(limits.maximum_response_bytes, &token)?;
+        crate::query_deadline::finish(Ok(output), &token)
     }
     fn execute_incremental_bounded<R: PageReader + ?Sized>(
         &self,
@@ -412,6 +415,7 @@ impl BoundScript<'_, '_> {
         }
         Ok(IncrementalOutput {
             output: QueryOutput {
+                encoded_result_bytes: 0,
                 memory: delta_memory.usage(),
                 aggregate_sums,
                 aggregate_counts,

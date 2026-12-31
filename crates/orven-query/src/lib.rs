@@ -1,4 +1,5 @@
 mod query_memory;
+mod result_encoding;
 pub use query_memory::QueryMemoryUsage;
 mod branch_strategy;
 mod query_deadline;
