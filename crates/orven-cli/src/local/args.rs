@@ -24,6 +24,8 @@ impl LocalArgs {
 }
 #[derive(Subcommand)]
 pub enum LocalCommand {
+    #[command(about = "Execute a bounded UTF-8 OrvenQL file offline; use --file - for stdin")]
+    Query(QueryArgs),
     #[command(about = "Build, inspect, scan, and verify branch-local transactional indexes")]
     Index {
         #[command(subcommand)]
@@ -244,4 +246,16 @@ pub enum DocumentCommand {
     },
     #[command(about = "Read revision/schema metadata, including a deleted record's tombstone")]
     Revision { path: String, id: String },
+}
+
+#[derive(Args)]
+pub struct QueryArgs {
+    #[arg(long)]
+    pub file: PathBuf,
+    #[arg(long)]
+    pub namespace: Option<String>,
+    #[arg(long)]
+    pub database: Option<String>,
+    #[arg(long, help = "Separate plain JSON object of named parameter values")]
+    pub params_file: Option<PathBuf>,
 }

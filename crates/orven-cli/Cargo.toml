@@ -13,6 +13,7 @@ name = "orvendb"
 path = "src/main.rs"
 
 [dependencies]
+orven-query.workspace = true
 orven-index.workspace = true
 orven-core.workspace = true
 orven-storage.workspace = true
