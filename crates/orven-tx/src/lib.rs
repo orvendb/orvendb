@@ -1,3 +1,5 @@
+mod lifecycle_lease;
+pub use lifecycle_lease::LifecycleLease;
 mod lifecycle_work;
 pub use lifecycle_work::LifecycleWorkId;
 mod lifecycle_deadlines;
