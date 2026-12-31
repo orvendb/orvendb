@@ -27,8 +27,14 @@ pub enum PlannedProjection {
     All,
     Fields(Vec<PlannedField>),
 }
+pub struct PlannedOrdering {
+    pub keys: Vec<crate::SortKey>,
+    pub record_id_tiebreaker: orven_index::Direction,
+    pub natural_collection_order: bool,
+}
 pub enum LogicalOperator {
     Scan(LogicalScan),
+    Sort(PlannedOrdering),
     Project(PlannedProjection),
     Filter {
         predicate: crate::TypedFilter,
@@ -131,6 +137,22 @@ impl BoundScript<'_, '_> {
                 PlannedProjection::Fields(planned)
             }
         };
+        let natural_collection_order = read.ordering.is_empty()
+            || matches!(
+                read.ordering.as_slice(),
+                [crate::SortKey {
+                    path: crate::SortPath::RecordId,
+                    direction: orven_index::Direction::Ascending
+                }]
+            );
+        let mut keys = Vec::new();
+        keys.try_reserve_exact(read.ordering.len())?;
+        keys.extend(read.ordering.iter().cloned());
+        operators.push(LogicalOperator::Sort(PlannedOrdering {
+            keys,
+            record_id_tiebreaker: orven_index::Direction::Ascending,
+            natural_collection_order,
+        }));
         operators.push(LogicalOperator::Project(projection));
         Ok(QueryPlan {
             operators,

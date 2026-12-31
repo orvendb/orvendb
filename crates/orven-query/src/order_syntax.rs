@@ -1,10 +1,12 @@
 use crate::{ExprArena, ExprId, ExprKind, LanguageError, PathRoot, PathSegment};
 use orven_index::Direction;
 
+#[derive(Clone)]
 pub enum SortPath {
     RecordId,
     Field { expression: ExprId, segments: usize },
 }
+#[derive(Clone)]
 pub struct SortKey {
     pub path: SortPath,
     pub direction: Direction,
