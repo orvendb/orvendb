@@ -133,6 +133,7 @@ impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
             .lifecycle_status(collection, id, cancel)?
             .is_some_and(EffectiveValidity::is_active)
         {
+            self.guard_effective(collection, id)?;
             self.document(
                 collection,
                 id,

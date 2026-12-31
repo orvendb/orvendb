@@ -46,6 +46,7 @@ impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
                 .lifecycle_status(collection, record.identity().record(), cancel)?
                 .is_some_and(orven_lifecycle::EffectiveValidity::is_active)
             {
+                self.guard_effective(collection, record.identity().record())?;
                 records.push(record);
             }
         }

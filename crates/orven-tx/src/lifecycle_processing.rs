@@ -53,6 +53,10 @@ impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
                 return Err(LifecycleError::Limit.into());
             }
             let mut work = self.check_lifecycle_lease(lease, cancel)?;
+            self.guard_deadline(
+                work.lease_until
+                    .map(orven_core::clock::Timestamp::from_unix_micros),
+            );
             let collection = work
                 .collection
                 .parse()
@@ -91,6 +95,9 @@ impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
                 (WorkKind::Activate, EffectiveValidity::Active)
                     | (WorkKind::Expire, EffectiveValidity::Expired)
             ) {
+                if work.kind == WorkKind::Activate {
+                    self.guard_deadline(view.metadata.effective_interval().end());
+                }
                 let mut meta = view.metadata;
                 meta.state = if work.kind == WorkKind::Activate {
                     LifecycleState::Enabled

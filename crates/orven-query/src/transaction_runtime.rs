@@ -79,6 +79,8 @@ impl<'reader, 'source, R: PageReader + ?Sized> TransactionLease<'reader, 'source
             clock,
             cancel,
         )?;
+        let transaction =
+            transaction.with_commit_clock(std::sync::Arc::new(orven_tx::lifecycle::WallClock));
         catalog.check_transaction(&transaction)?;
         Ok(Self {
             transaction,

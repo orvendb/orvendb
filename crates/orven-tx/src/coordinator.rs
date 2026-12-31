@@ -98,6 +98,7 @@ impl TransactionCoordinator {
                 error
             });
         }
+        transaction.validate_lifecycle_guards(cancel)?;
         transaction.maintain_indexes(cancel)?;
         Ok(crate::ValidatedTransaction {
             transaction,
@@ -214,6 +215,14 @@ impl TransactionCoordinator {
         let roots = orven_catalog::CatalogRoots::load(reader, pin.root(), cancel)?;
         cancel.check()?;
         Ok(Transaction {
+            lifecycle_commit: crate::lifecycle_commit::LifecycleCommitCheck {
+                source: None,
+                tracker: self.clock_tracker.clone(),
+                context: clock,
+                deadline: None,
+                required: false,
+            },
+            lifecycle_guards: Vec::new(),
             isolation,
             predicates: Vec::new(),
             root_removals: Vec::new(),

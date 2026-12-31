@@ -35,6 +35,7 @@ impl CommitResources {
     }
 }
 pub(crate) struct ReservedTransaction {
+    pub(crate) lifecycle_commit: crate::lifecycle_commit::LifecycleCommitCheck,
     pub(crate) writes: Vec<crate::WriteEntry>,
     pub(crate) guard: PublicationGuard,
     pub(crate) resources: CommitResources,
@@ -250,6 +251,7 @@ impl<I: JournalIo> Journal<I> {
             roots_sequence: roots,
             commit_sequence: sequence.nonzero(),
         })?;
+        reserved.lifecycle_commit.recheck()?;
         let encoded = self.preflight(&records)?;
         let mut marker = None;
         for (index, (record, bytes)) in records.iter().zip(&encoded).enumerate() {
@@ -264,6 +266,10 @@ impl<I: JournalIo> Journal<I> {
                 });
             }
             if matches!(record.body, JournalBody::Commit { .. }) {
+                if let Err(error) = reserved.lifecycle_commit.recheck() {
+                    self.abort_prefix(records.get(..index).ok_or(JournalError::Corruption)?)?;
+                    return Err(error);
+                }
                 if let Err(error) = reserved.guard.begin_commit(cancel) {
                     if cancel.is_cancelled() {
                         let cleanup = self

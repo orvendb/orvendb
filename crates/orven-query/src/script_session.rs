@@ -407,7 +407,12 @@ impl BoundScript<'_, '_> {
                                 result.prepare_output(self, statement.span())?;
                                 let receipt = journal.commit(
                                     coordinator
-                                        .validate(tx, cancel)?
+                                        .validate(
+                                            tx.with_commit_clock(std::sync::Arc::new(
+                                                orven_tx::lifecycle::WallClock,
+                                            )),
+                                            cancel,
+                                        )?
                                         .prepare(allocator, cancel)?,
                                     allocator,
                                     cancel,

@@ -81,6 +81,7 @@ impl GroupCommitReceipt {
 }
 
 pub(crate) struct GroupEntry {
+    pub(crate) lifecycle_commit: crate::lifecycle_commit::LifecycleCommitCheck,
     pub(crate) writes: Vec<crate::WriteEntry>,
     pub(crate) registry: RootRegistry,
     pub(crate) resources: CommitResources,
@@ -310,6 +311,14 @@ impl<I: JournalIo> Journal<I> {
             }
             if matches!(record.body, JournalBody::Commit { .. }) {
                 if !committing {
+                    for entry in &entries {
+                        if let Err(error) = entry.lifecycle_commit.recheck() {
+                            self.abort_prefix(
+                                records.get(..index).ok_or(JournalError::Corruption)?,
+                            )?;
+                            return Err(error);
+                        }
+                    }
                     if let Err(error) = guard.begin_commit(cancel) {
                         if cancel.is_cancelled() {
                             let cleanup = self

@@ -87,6 +87,7 @@ impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
                 return Err(LifecycleError::DependenciesInvalid.into());
             }
         }
+        self.guard_deadline(meta.effective_interval().end());
         meta.revision = crate::catalog::catalog_revision()?.to_bytes();
         self.save_lifecycle(&token.collection, &token.record, &mut meta, cancel)?;
         Ok((self, meta))

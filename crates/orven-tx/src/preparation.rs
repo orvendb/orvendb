@@ -21,6 +21,7 @@ use crate::{
 
 #[must_use = "preparation does not publish or acknowledge a durable commit"]
 pub struct PreparedTransaction {
+    lifecycle_commit: crate::lifecycle_commit::LifecycleCommitCheck,
     pub(crate) allocations: Vec<orven_core::page::PageId>,
     registry: RootRegistry,
     permit: WriterPermit,
@@ -43,6 +44,7 @@ impl PreparedTransaction {
     ) -> Result<crate::group_commit::GroupEntry, TransactionError> {
         self.recheck(cancel)?;
         let Self {
+            lifecycle_commit,
             registry,
             catalog,
             admission,
@@ -59,6 +61,7 @@ impl PreparedTransaction {
         drop(catalog);
         let identity = admission.identity.clone();
         Ok(crate::group_commit::GroupEntry {
+            lifecycle_commit,
             writes,
             registry,
             resources: crate::commit::CommitResources {
@@ -81,6 +84,7 @@ impl PreparedTransaction {
     ) -> Result<crate::commit::ReservedTransaction, TransactionError> {
         self.recheck(cancel)?;
         let Self {
+            lifecycle_commit,
             registry,
             catalog,
             admission,
@@ -97,6 +101,7 @@ impl PreparedTransaction {
         let identity = admission.identity.clone();
         let guard = registry.reserve_publication(&expected_catalog, catalog, cancel)?;
         Ok(crate::commit::ReservedTransaction {
+            lifecycle_commit,
             writes,
             guard,
             resources: crate::commit::CommitResources {
@@ -144,6 +149,7 @@ impl PreparedTransaction {
     }
 
     pub fn recheck(&self, cancel: &CancellationToken) -> Result<(), TransactionError> {
+        self.lifecycle_commit.recheck()?;
         crate::validation::check_head(&self.permit, &self.expected, cancel)?;
         if !self.registry.root()?.same_version(&self.expected_catalog) {
             return Err(orven_branch::BranchError::StaleCatalog.into());
@@ -209,6 +215,7 @@ impl<R: PageReader + ?Sized> ValidatedTransaction<'_, '_, R> {
             transaction,
         } = self;
         let Transaction {
+            lifecycle_commit,
             reader,
             admission,
             expected,
@@ -320,6 +327,7 @@ impl<R: PageReader + ?Sized> ValidatedTransaction<'_, '_, R> {
         let catalog = edit.prepare(allocator, cancel)?;
         add_allocations(&mut allocations, catalog.allocated_pages())?;
         let prepared = PreparedTransaction {
+            lifecycle_commit,
             allocations,
             registry,
             permit,

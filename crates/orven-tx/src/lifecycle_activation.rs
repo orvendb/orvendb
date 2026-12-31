@@ -56,6 +56,7 @@ impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
         {
             return Err(LifecycleError::ConditionFailed.into());
         }
+        self.guard_deadline(view.metadata.effective_interval().end());
         let mut metadata = view.metadata;
         metadata.state = LifecycleState::Enabled;
         metadata.revision = crate::catalog::catalog_revision()?.to_bytes();

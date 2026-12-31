@@ -38,6 +38,10 @@ impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
         {
             return Err(LifecycleError::Expired.into());
         }
+        if !policy.rules.allow_expired_renewal {
+            self.guard_deadline(view.metadata.effective_interval().end());
+        }
+        self.guard_deadline(Some(until));
         let now = self.clock().effective_time();
         let maximum = now
             .checked_add(std::time::Duration::from_micros(
