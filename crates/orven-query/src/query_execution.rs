@@ -135,6 +135,9 @@ impl BoundScript<'_, '_> {
         });
         loop {
             crate::lexer::check_cancel(cancel, 0)?;
+            if scan_bound.is_some_and(|bound| matching >= bound) {
+                break;
+            }
             let remaining = limits.maximum_scanned_records.saturating_sub(scanned);
             if remaining == 0 {
                 return Err(failure(ErrorCode::Limit));
@@ -142,7 +145,7 @@ impl BoundScript<'_, '_> {
             let count = limits
                 .batch_records
                 .min(remaining)
-                .min(scan_bound.map_or(usize::MAX, |b| b.saturating_sub(scanned as u64) as usize));
+                .min(scan_bound.map_or(usize::MAX, |b| b.saturating_sub(matching) as usize));
             if count == 0 {
                 break;
             }
