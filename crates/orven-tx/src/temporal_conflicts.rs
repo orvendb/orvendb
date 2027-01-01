@@ -79,3 +79,17 @@ impl<R: PageReader + ?Sized> DocumentSnapshot<'_, '_, R> {
         Ok(conflicts)
     }
 }
+
+impl ThreeWayChange {
+    pub fn update_conflict(&self) -> Option<MergeConflict> {
+        (self.kind == ThreeWayKind::Diverged
+            && visible(&self.base)
+            && visible(&self.source)
+            && visible(&self.destination))
+        .then(|| MergeConflict {
+            kind: MergeConflictKind::Update,
+            record: Some(self.record.clone()),
+            detail: "Both branches independently modified this record revision".into(),
+        })
+    }
+}
