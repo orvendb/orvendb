@@ -1,6 +1,6 @@
 mod propagation;
 pub use propagation::{
-    DependencyFailure, DependencyNode, DependencyState, evaluate_dependency_graph,
+    DependencyCause, DependencyFailure, DependencyNode, DependencyState, evaluate_dependency_graph,
 };
 pub use reservation::DependencyWalk;
 mod limits;

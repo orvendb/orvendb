@@ -9,12 +9,22 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
+pub struct DependencyCause {
+    pub edge: DependencyId,
+    pub policy: DependencyPolicyVersion,
+    pub source: DependencyRecord,
+    pub source_revision: Option<[u8; 16]>,
+    pub reason: DependencyEvaluation,
+}
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct DependencyFailure {
     pub edge: DependencyId,
     pub policy: DependencyPolicyVersion,
     pub source_revision: Option<[u8; 16]>,
     pub reason: DependencyEvaluation,
     pub action: DependencyInvalidation,
+    pub chain: Vec<DependencyCause>,
 }
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -32,13 +42,17 @@ impl DependencyState {
         state.record = state.record.rebind(scope.clone())?;
         for failure in &mut state.failures {
             failure.edge = failure.edge.rebind(scope.clone())?;
+            for cause in &mut failure.chain {
+                cause.edge = cause.edge.rebind(scope.clone())?;
+                cause.source = cause.source.rebind(scope.clone())?;
+            }
         }
         state.validate()?;
         Ok(state)
     }
 }
 impl DependencyValue for DependencyState {
-    const FORMAT: &'static str = "ORVDEPSTATE1";
+    const FORMAT: &'static str = "ORVDEPSTATE2";
     fn validate(&self) -> Result<(), DependencyError> {
         self.record.validate()?;
         if self.revision == [0; 16] || self.failures.is_empty() || self.failures.len() > 256 {
@@ -52,6 +66,30 @@ impl DependencyValue for DependencyState {
                 || failure.reason.is_satisfied()
                 || failure.source_revision == Some([0; 16])
                 || previous.is_some_and(|id| id >= &failure.edge)
+            {
+                return Err(DependencyError::Invalid);
+            }
+            if failure.chain.is_empty() || failure.chain.len() > 64 {
+                return Err(DependencyError::Depth);
+            }
+            let mut seen = std::collections::BTreeSet::new();
+            for cause in &failure.chain {
+                cause.edge.validate()?;
+                cause.policy.validate()?;
+                cause.source.validate_scope(self.record.scope())?;
+                if cause.edge.scope() != self.record.scope()
+                    || cause.reason.is_satisfied()
+                    || cause.source_revision == Some([0; 16])
+                    || !seen.insert(&cause.edge)
+                {
+                    return Err(DependencyError::Invalid);
+                }
+            }
+            let last = failure.chain.last().ok_or(DependencyError::Invalid)?;
+            if last.edge != failure.edge
+                || last.policy != failure.policy
+                || last.reason != failure.reason
+                || last.source_revision != failure.source_revision
             {
                 return Err(DependencyError::Invalid);
             }
@@ -133,12 +171,37 @@ pub fn evaluate_dependency_graph<E: From<DependencyError>>(
                 },
             )?;
             if !reason.is_satisfied() {
+                let upstream = source
+                    .failures
+                    .first()
+                    .or_else(|| source.previous.as_ref().and_then(|s| s.failures.first()));
+                let mut chain = if reason == DependencyEvaluation::IneffectiveSource
+                    && source
+                        .observation
+                        .validity
+                        .is_some_and(EffectiveValidity::is_active)
+                {
+                    upstream.map_or_else(Vec::new, |f| f.chain.clone())
+                } else {
+                    Vec::new()
+                };
+                chain.push(DependencyCause {
+                    edge: edge.definition.id.clone(),
+                    policy: edge.policy.clone(),
+                    source: edge.definition.source.record.clone(),
+                    source_revision: source.observation.revision.map(Revision::to_bytes),
+                    reason,
+                });
+                if chain.len() > limits.maximum_depth {
+                    return Err(DependencyError::Depth.into());
+                }
                 failures.push(DependencyFailure {
                     edge: edge.definition.id.clone(),
                     policy: edge.policy.clone(),
                     source_revision: source.observation.revision.map(Revision::to_bytes),
                     reason,
                     action: edge.definition.on_invalid,
+                    chain,
                 });
             }
         }
