@@ -1,3 +1,5 @@
+mod condition;
+pub use condition::{DependencyCondition, DependencyEvaluation, DependencyObservation};
 mod target;
 pub use target::DependencyTarget;
 mod source;
