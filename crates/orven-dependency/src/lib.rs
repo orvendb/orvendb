@@ -1,3 +1,4 @@
+pub use reservation::DependencyWalk;
 mod limits;
 mod reservation;
 pub use limits::{DependencyGraphConfiguration, DependencyGraphLimits};

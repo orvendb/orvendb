@@ -50,21 +50,19 @@ impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
         let limits = self.dependency_graph_limits(cancel)?;
         limits.check_shape(shape)?;
         let mut affected = std::collections::BTreeSet::new();
+        let mut seeds = Vec::new();
         for edge in previous.iter().chain(after) {
             affected.insert(edge.definition.target.record.clone());
-            for seed in [
-                &edge.definition.source.record,
-                &edge.definition.target.record,
-            ] {
-                affected.extend(topology.reserve_dependents(
-                    seed,
-                    limits.maximum_affected,
-                    cancel,
-                )?);
-            }
-            if affected.len() > limits.maximum_affected {
-                return Err(orven_dependency::DependencyError::FanOut.into());
-            }
+            seeds.push(edge.definition.source.record.clone());
+            seeds.push(edge.definition.target.record.clone());
+        }
+        affected.extend(
+            topology
+                .reserve_union(&seeds, limits.maximum_affected, cancel)?
+                .records,
+        );
+        if affected.len() > limits.maximum_affected {
+            return Err(orven_dependency::DependencyError::FanOut.into());
         }
         if let Some(id) = after.map(|e| &e.definition.id).or(before) {
             let bytes = affected.iter().fold(1024usize, |sum, r| {
