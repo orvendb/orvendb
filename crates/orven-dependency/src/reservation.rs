@@ -13,6 +13,7 @@ impl DependencyTopology {
         maximum: usize,
         cancel: &CancellationToken,
     ) -> Result<DependencyWalk, DependencyError> {
+        cancel.check().map_err(|_| DependencyError::Cancelled)?;
         if maximum == 0 || maximum > 4096 || sources.len() > 4096 {
             return Err(DependencyError::Invalid);
         }

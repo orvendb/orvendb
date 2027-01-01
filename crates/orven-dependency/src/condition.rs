@@ -33,6 +33,9 @@ impl DependencyCondition {
         observed: DependencyObservation,
     ) -> Result<DependencyEvaluation, DependencyError> {
         source.validate()?;
+        if self == Self::Revision && source.required_revision().is_none() {
+            return Err(DependencyError::Invalid);
+        }
         if !observed.present {
             return Ok(DependencyEvaluation::MissingSource);
         }

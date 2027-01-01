@@ -47,6 +47,7 @@ impl DependencyRecord {
         .map_err(|_| DependencyError::Invalid)
     }
     pub fn rebind(&self, scope: DependencyScope) -> Result<Self, DependencyError> {
+        self.validate()?;
         if !self.scope.same_database(&scope) {
             return Err(DependencyError::Scope);
         }

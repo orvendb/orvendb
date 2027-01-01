@@ -50,13 +50,25 @@ impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
         let limits = self.dependency_graph_limits(cancel)?;
         limits.check_shape(shape)?;
         topology.validate_reservations(limits.maximum_affected, cancel)?;
-        let mut affected = std::collections::BTreeSet::new();
-        let mut seeds = Vec::new();
+        let mut targets = std::collections::BTreeSet::new();
+        let mut seeds = std::collections::BTreeSet::new();
         for edge in previous.iter().chain(after) {
-            affected.insert(edge.definition.target.record.clone());
-            seeds.push(edge.definition.source.record.clone());
-            seeds.push(edge.definition.target.record.clone());
+            targets.insert(edge.definition.target.record.clone());
+            seeds.insert(edge.definition.source.record.clone());
+            seeds.insert(edge.definition.target.record.clone());
         }
+        let id = after.map(|e| &e.definition.id).or(before);
+        if let Some(existing) = self
+            .dependency_reservations
+            .iter()
+            .find(|r| Some(&r.edge) == id)
+        {
+            seeds.extend(existing.seeds.iter().cloned());
+            targets.extend(existing.targets.iter().cloned());
+        }
+        let seeds: Vec<_> = seeds.into_iter().collect();
+        let targets: Vec<_> = targets.into_iter().collect();
+        let mut affected: std::collections::BTreeSet<_> = targets.iter().cloned().collect();
         affected.extend(
             topology
                 .reserve_union(&seeds, limits.maximum_affected, cancel)?
@@ -66,11 +78,15 @@ impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
             return Err(orven_dependency::DependencyError::FanOut.into());
         }
         if let Some(id) = after.map(|e| &e.definition.id).or(before) {
-            let bytes = affected.iter().fold(1024usize, |sum, r| {
-                sum.saturating_add(r.collection().len())
-                    .saturating_add(r.record().len())
-                    .saturating_add(1024)
-            });
+            let bytes = affected
+                .iter()
+                .chain(seeds.iter())
+                .chain(targets.iter())
+                .fold(1024usize, |sum, r| {
+                    sum.saturating_add(r.collection().len())
+                        .saturating_add(r.record().len())
+                        .saturating_add(1024)
+                });
             if self.tracked_bytes().saturating_add(bytes) > self.limits().maximum_bytes()
                 || self.dependency_reservations.len() >= self.limits().maximum_keys()
             {
@@ -81,6 +97,8 @@ impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
             self.dependency_reservations.retain(|r| &r.edge != id);
             self.dependency_reservations
                 .push(crate::DependencyReservation {
+                    seeds,
+                    targets,
                     edge: id.clone(),
                     affected: affected.into_iter().collect(),
                     shape,

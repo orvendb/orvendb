@@ -31,6 +31,7 @@ impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
         record: Option<&DependencyRecord>,
         authorize: &mut dyn FnMut(&DependencyRequirement) -> bool,
     ) -> Result<(), TransactionError> {
+        self.check_document_database()?;
         if !authorize(&DependencyRequirement {
             operation,
             branch: self.identity().branch().clone(),

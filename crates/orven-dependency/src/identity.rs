@@ -94,6 +94,7 @@ impl DependencyId {
         &self.name
     }
     pub fn rebind(&self, scope: DependencyScope) -> Result<Self, DependencyError> {
+        self.validate()?;
         if !self.scope.same_database(&scope) {
             return Err(DependencyError::Scope);
         }

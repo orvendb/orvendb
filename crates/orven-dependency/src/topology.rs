@@ -19,6 +19,7 @@ impl DependencyTopology {
         edges: &[DependencyEdge],
         cancel: &CancellationToken,
     ) -> Result<Self, DependencyError> {
+        cancel.check().map_err(|_| DependencyError::Cancelled)?;
         if edges.len() > 8192 {
             return Err(DependencyError::Limit);
         }
@@ -71,6 +72,7 @@ impl DependencyTopology {
         &self,
         cancel: &CancellationToken,
     ) -> Result<DependencyGraphShape, DependencyError> {
+        cancel.check().map_err(|_| DependencyError::Cancelled)?;
         let mut pending = self.incoming.clone();
         let mut ready: BTreeSet<_> = pending
             .iter()

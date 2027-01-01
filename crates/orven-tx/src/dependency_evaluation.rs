@@ -16,6 +16,13 @@ impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
         let edge = self
             .dependency_edge(id, cancel)?
             .ok_or(DependencyError::Missing)?;
+        if self
+            .dependency_policy_version(id, edge.policy.version(), cancel)?
+            .as_ref()
+            != Some(&edge)
+        {
+            return Err(DependencyError::Policy.into());
+        }
         self.evaluate_dependency_edge(&edge, cancel)
     }
     pub(crate) fn evaluate_dependency_edge(
@@ -93,6 +100,7 @@ impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
         &mut self,
         cancel: &CancellationToken,
     ) -> Result<(), TransactionError> {
+        self.validate_dependency_reservations(cancel)?;
         for id in std::mem::take(&mut self.dependency_guards) {
             cancel.check()?;
             let edge = self

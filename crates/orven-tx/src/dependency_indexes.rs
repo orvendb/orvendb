@@ -6,7 +6,7 @@ use crate::{
     },
 };
 use orven_core::{cancellation::CancellationToken, page::PageReader};
-use orven_dependency::{DependencyEdge, DependencyError, DependencyRecord};
+use orven_dependency::{DependencyEdge, DependencyError, DependencyRecord, DependencyValue};
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum DependencyDirection {
     Sources,
@@ -80,6 +80,7 @@ impl<R: PageReader + ?Sized> DocumentSnapshot<'_, '_, R> {
         maximum: usize,
         cancel: &CancellationToken,
     ) -> Result<DependencyPage, TransactionError> {
+        record.validate()?;
         if maximum == 0 || maximum > 256 {
             return Err(DependencyError::Limit.into());
         }
@@ -201,6 +202,7 @@ impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
         maximum: usize,
         cancel: &CancellationToken,
     ) -> Result<DependencyPage, TransactionError> {
+        record.validate()?;
         if maximum == 0 || maximum > 256 {
             return Err(DependencyError::Limit.into());
         }

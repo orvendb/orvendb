@@ -4,6 +4,7 @@ use orven_catalog::{RootKey, RootKind};
 use orven_core::{cancellation::CancellationToken, page::PageReader};
 use orven_dependency::{
     DependencyEdge, DependencyError, DependencyId, DependencyRecord, DependencyScope,
+    DependencyValue,
 };
 use orven_storage::tree::{KeyRange, TraversalLimits, TreeReader, TreeRoot};
 use std::ops::Bound;
@@ -56,6 +57,7 @@ pub(crate) fn snapshot_dependency_keys<R: PageReader + ?Sized>(
     maximum: usize,
     cancel: &CancellationToken,
 ) -> Result<DependencyKeys, TransactionError> {
+    cancel.check()?;
     if maximum == 0 || maximum > 65536 {
         return Err(DependencyError::Limit.into());
     }
@@ -71,7 +73,11 @@ pub(crate) fn snapshot_dependency_keys<R: PageReader + ?Sized>(
         &root,
         KeyRange::new(
             after.map_or(Bound::Included(prefix), Bound::Excluded),
-            Bound::Excluded(upper.as_slice()),
+            if prefix.is_empty() {
+                Bound::Unbounded
+            } else {
+                Bound::Excluded(upper.as_slice())
+            },
         )?,
         TraversalLimits::new(65536)?,
         cancel.clone(),
@@ -133,6 +139,7 @@ impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
         id: &DependencyId,
         cancel: &CancellationToken,
     ) -> Result<Option<DependencyEdge>, TransactionError> {
+        id.validate()?;
         let scope = dependency_scope(self.identity().branch())?;
         if id.scope() != &scope {
             return Err(DependencyError::Scope.into());
@@ -152,8 +159,12 @@ impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
         version: u64,
         cancel: &CancellationToken,
     ) -> Result<Option<DependencyEdge>, TransactionError> {
+        id.validate()?;
         let scope = dependency_scope(self.identity().branch())?;
-        if id.scope() != &scope || version == 0 {
+        if version == 0 {
+            return Err(DependencyError::Invalid.into());
+        }
+        if id.scope() != &scope {
             return Err(DependencyError::Scope.into());
         }
         let edge = self
@@ -170,7 +181,7 @@ impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
         }
         Ok(edge)
     }
-    pub fn dependency_edge_ids(
+    pub(crate) fn dependency_edge_ids(
         &self,
         maximum: usize,
         cancel: &CancellationToken,
@@ -184,7 +195,10 @@ impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
             .into_iter()
             .map(|key| {
                 let name = std::str::from_utf8(&key).map_err(|_| DependencyError::Encoding)?;
-                Ok(DependencyId::new(scope.clone(), name)?)
+                Ok(
+                    DependencyId::new(scope.clone(), name)
+                        .map_err(|_| DependencyError::Encoding)?,
+                )
             })
             .collect()
     }
@@ -195,6 +209,7 @@ impl<R: PageReader + ?Sized> DocumentSnapshot<'_, '_, R> {
         id: &DependencyId,
         cancel: &CancellationToken,
     ) -> Result<Option<DependencyEdge>, TransactionError> {
+        id.validate()?;
         let scope = dependency_scope(self.branch())?;
         if id.scope() != &scope {
             return Err(DependencyError::Scope.into());
@@ -216,8 +231,12 @@ impl<R: PageReader + ?Sized> DocumentSnapshot<'_, '_, R> {
         version: u64,
         cancel: &CancellationToken,
     ) -> Result<Option<DependencyEdge>, TransactionError> {
+        id.validate()?;
         let scope = dependency_scope(self.branch())?;
-        if id.scope() != &scope || version == 0 {
+        if version == 0 {
+            return Err(DependencyError::Invalid.into());
+        }
+        if id.scope() != &scope {
             return Err(DependencyError::Scope.into());
         }
         let edge = crate::document_snapshot::snapshot_bytes(
