@@ -90,6 +90,9 @@ impl<R: PageReader + ?Sized> CatalogEdit<'_, '_, R> {
         cancel: &CancellationToken,
     ) -> Result<(), BranchError> {
         policy.validate()?;
+        if self.history_retention_lock.is_some_and(|p| p != policy) {
+            return Err(BranchError::InvalidState);
+        }
         if !authorize(&HistoryRequirement {
             operation: HistoryOperation::ConfigureRetention,
             database: self.tree.base().database().clone(),
@@ -98,8 +101,23 @@ impl<R: PageReader + ?Sized> CatalogEdit<'_, '_, R> {
         }) {
             return Err(BranchError::ScopeMismatch);
         }
-        self.tree
-            .insert(b"F", LeafValue::Inline(&policy.encode()?), cancel)?;
+        self.history_put(b"F", &policy.encode()?, cancel)?;
+        Ok(())
+    }
+}
+
+impl<R: PageReader + ?Sized> CatalogEdit<'_, '_, R> {
+    pub(crate) fn history_put(
+        &mut self,
+        key: &[u8],
+        bytes: &[u8],
+        cancel: &CancellationToken,
+    ) -> Result<(), BranchError> {
+        if self.tree.lookup(key, cancel)?.is_some() {
+            self.tree.replace(key, LeafValue::Inline(bytes), cancel)?;
+        } else {
+            self.tree.insert(key, LeafValue::Inline(bytes), cancel)?;
+        }
         Ok(())
     }
 }

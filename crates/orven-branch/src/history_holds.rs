@@ -5,7 +5,7 @@ use orven_core::{
     Revision, cancellation::CancellationToken, clock::Timestamp, page::PageReader,
     scope::SnapshotReference,
 };
-use orven_storage::tree::{LeafValue, TraversalLimits};
+use orven_storage::tree::{LeafValue, Mutation, TraversalLimits};
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct RetentionHold {
     pub snapshot: SnapshotReference,
@@ -32,18 +32,19 @@ fn key(reference: &SnapshotReference, name: &str) -> Result<Vec<u8>, BranchError
     Ok(key)
 }
 pub(crate) fn count(bytes: Option<Vec<u8>>) -> Result<u16, BranchError> {
-    bytes
+    let count = bytes
         .map(|b| {
-            u16::from_be_bytes(
-                b.as_slice()
-                    .try_into()
-                    .map_err(|_| BranchError::InvalidEncoding)?,
-            )
-            .checked_add(0)
-            .ok_or(BranchError::InvalidEncoding)
+            b.as_slice()
+                .try_into()
+                .map(u16::from_be_bytes)
+                .map_err(|_| BranchError::InvalidEncoding)
         })
-        .transpose()
-        .map(|n| n.unwrap_or(0))
+        .transpose()?
+        .unwrap_or(0);
+    if count > 64 {
+        return Err(BranchError::InvalidEncoding);
+    }
+    Ok(count)
 }
 impl RetentionHold {
     pub fn encode(&self) -> Result<Vec<u8>, BranchError> {
@@ -148,10 +149,14 @@ impl<R: PageReader + ?Sized> CatalogEdit<'_, '_, R> {
         if count >= 64 {
             return Err(BranchError::RegistryLimit);
         }
-        self.tree.insert(&key, LeafValue::Inline(&bytes), cancel)?;
-        self.tree.insert(
-            &count_key,
-            LeafValue::Inline(&(count + 1).to_be_bytes()),
+        let value = (count + 1).to_be_bytes();
+        let update = if self.tree.lookup(&count_key, cancel)?.is_some() {
+            Mutation::Replace(&count_key, LeafValue::Inline(&value))
+        } else {
+            Mutation::Insert(&count_key, LeafValue::Inline(&value))
+        };
+        self.tree.apply_batch(
+            &[Mutation::Insert(&key, LeafValue::Inline(&bytes)), update],
             cancel,
         )?;
         Ok(hold)
@@ -185,10 +190,11 @@ impl<R: PageReader + ?Sized> CatalogEdit<'_, '_, R> {
         if count == 0 {
             return Err(BranchError::InvalidEncoding);
         }
-        self.tree.remove(&key, cancel)?;
-        self.tree.insert(
-            &count_key,
-            LeafValue::Inline(&(count - 1).to_be_bytes()),
+        self.tree.apply_batch(
+            &[
+                Mutation::Remove(&key),
+                Mutation::Replace(&count_key, LeafValue::Inline(&(count - 1).to_be_bytes())),
+            ],
             cancel,
         )?;
         Ok(())

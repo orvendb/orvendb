@@ -115,6 +115,8 @@ impl RootRegistry {
             .checked_add(1)
             .ok_or(BranchError::SequenceExhausted)?;
         state.next_publication = id;
+        state.history_release =
+            !super::history_publication::removed_snapshots(&state, &prepared)?.is_empty();
         state.publication = Some(id);
         Ok(PublicationGuard {
             registry: self.clone(),
@@ -173,6 +175,7 @@ impl PublicationGuard {
         state.entries = prepared.entries;
         state.epoch = self.epoch;
         state.publication = None;
+        state.history_release = false;
         self.finished = true;
         let root = state.root.clone();
         drop(state);
@@ -191,6 +194,7 @@ impl Drop for PublicationGuard {
                     state.fail_closed = true;
                 } else {
                     state.publication = None;
+                    state.history_release = false;
                 }
             }
             Err(poisoned) => poisoned.into_inner().fail_closed = true,

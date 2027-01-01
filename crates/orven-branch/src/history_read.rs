@@ -48,6 +48,9 @@ impl RootRegistry {
     pub fn pin_catalog(&self, cancel: &CancellationToken) -> Result<RootPin, BranchError> {
         cancel.check()?;
         let mut state = self.lock()?;
+        if state.history_release {
+            return Err(BranchError::PublicationBusy);
+        }
         if state.closed {
             return Err(BranchError::Closed);
         }

@@ -1,4 +1,6 @@
+mod history_deletion;
 mod history_holds;
+mod history_publication;
 pub use history_holds::RetentionHold;
 mod history_expiry;
 pub use history_expiry::{HistoryExpiryCandidate, HistoryExpiryCursor, HistoryExpiryPage};

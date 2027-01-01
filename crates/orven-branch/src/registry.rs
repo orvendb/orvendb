@@ -68,6 +68,7 @@ impl PreparedCatalog {
     }
 }
 pub(crate) struct RegistryState {
+    pub(crate) history_release: bool,
     pub(crate) read_only: bool,
     pub(crate) maintenance: bool,
     pub(crate) publication: Option<u64>,
@@ -104,6 +105,7 @@ impl RootRegistry {
     ) -> Result<Self, BranchError> {
         Ok(Self {
             state: Arc::new(Mutex::new(RegistryState {
+                history_release: false,
                 read_only: false,
                 maintenance: false,
                 publication: None,
@@ -207,6 +209,7 @@ impl RootRegistry {
         if state.read_only {
             return Err(BranchError::ReadOnly);
         }
+        super::history_publication::validate_removals(state, prepared)?;
         if prepared
             .guards
             .iter()

@@ -147,6 +147,9 @@ impl RootRegistry {
     ) -> Result<RootPin, BranchError> {
         cancel.check()?;
         let mut state = self.lock()?;
+        if state.history_release {
+            return Err(BranchError::PublicationBusy);
+        }
         if state.closed {
             return Err(BranchError::Closed);
         }
@@ -187,6 +190,9 @@ impl RootRegistry {
     ) -> Result<RootPin, BranchError> {
         cancel.check()?;
         let mut state = self.lock()?;
+        if state.history_release {
+            return Err(BranchError::PublicationBusy);
+        }
         if kind == RootPinKind::Transaction && state.read_only {
             return Err(BranchError::ReadOnly);
         }

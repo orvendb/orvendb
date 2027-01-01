@@ -3,6 +3,7 @@ use std::{collections::TryReserveError, error::Error as StdError, fmt};
 use orven_core::{Error, ErrorKind};
 
 pub enum BranchError {
+    SnapshotPinned,
     HistoryMissing,
     HistoryExpired,
     ReadOnly,
@@ -48,6 +49,7 @@ pub enum BranchError {
 impl BranchError {
     pub fn kind(&self) -> ErrorKind {
         match self {
+            Self::SnapshotPinned => ErrorKind::Conflict,
             Self::HistoryMissing | Self::HistoryExpired => ErrorKind::NotFound,
             Self::ReadOnly => ErrorKind::PermissionDenied,
             Self::PublicationBusy => ErrorKind::Conflict,
@@ -89,6 +91,7 @@ impl BranchError {
     }
     pub fn code(&self) -> &'static str {
         match self {
+            Self::SnapshotPinned => "temporal_snapshot_pinned",
             Self::HistoryMissing => "temporal_history_missing",
             Self::HistoryExpired => "temporal_history_expired",
             Self::ReadOnly => "branch_read_only",

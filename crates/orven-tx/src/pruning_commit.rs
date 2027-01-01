@@ -15,7 +15,31 @@ use crate::{
     },
 };
 
+#[derive(Clone, Copy)]
+enum CatalogChange {
+    Pruning,
+    Additions,
+    History,
+}
 impl<I: JournalIo> Journal<I> {
+    pub fn commit_history_maintenance(
+        &mut self,
+        prepared: PreparedCatalog,
+        registry: &RootRegistry,
+        allocator: &AppendAllocator<'_>,
+        clock: Timestamp,
+        cancel: &CancellationToken,
+    ) -> Result<CommitReceipt, TransactionError> {
+        self.commit_catalog_change(
+            prepared,
+            registry,
+            allocator,
+            clock,
+            CatalogChange::History,
+            cancel,
+        )
+    }
+
     pub fn commit_pruning(
         &mut self,
         prepared: PreparedCatalog,
@@ -24,7 +48,14 @@ impl<I: JournalIo> Journal<I> {
         clock: Timestamp,
         cancel: &CancellationToken,
     ) -> Result<CommitReceipt, TransactionError> {
-        self.commit_catalog_change(prepared, registry, allocator, clock, false, cancel)
+        self.commit_catalog_change(
+            prepared,
+            registry,
+            allocator,
+            clock,
+            CatalogChange::Pruning,
+            cancel,
+        )
     }
     pub fn commit_catalog_additions(
         &mut self,
@@ -34,7 +65,14 @@ impl<I: JournalIo> Journal<I> {
         clock: Timestamp,
         cancel: &CancellationToken,
     ) -> Result<CommitReceipt, TransactionError> {
-        self.commit_catalog_change(prepared, registry, allocator, clock, true, cancel)
+        self.commit_catalog_change(
+            prepared,
+            registry,
+            allocator,
+            clock,
+            CatalogChange::Additions,
+            cancel,
+        )
     }
     fn commit_catalog_change(
         &mut self,
@@ -42,7 +80,7 @@ impl<I: JournalIo> Journal<I> {
         registry: &RootRegistry,
         allocator: &AppendAllocator<'_>,
         clock: Timestamp,
-        additions: bool,
+        change: CatalogChange,
         cancel: &CancellationToken,
     ) -> Result<CommitReceipt, TransactionError> {
         cancel.check()?;
@@ -63,10 +101,14 @@ impl<I: JournalIo> Journal<I> {
         allocations.try_reserve_exact(prepared.allocated_pages().len())?;
         allocations.extend_from_slice(prepared.allocated_pages());
         let _persisted = allocator.persist_prepared_pages(prepared.root(), &allocations, cancel)?;
-        let (mut guard, branch, head) = if additions {
-            registry.reserve_catalog_additions(&base, prepared, cancel)?
-        } else {
-            registry.reserve_pruning(&base, prepared, cancel)?
+        let (mut guard, branch, head) = match change {
+            CatalogChange::Additions => {
+                registry.reserve_catalog_additions(&base, prepared, cancel)?
+            }
+            CatalogChange::Pruning => registry.reserve_pruning(&base, prepared, cancel)?,
+            CatalogChange::History => {
+                registry.reserve_history_maintenance(&base, prepared, cancel)?
+            }
         };
         let identity = TransactionIdentity::generate(branch.clone())?;
         let mut records = Vec::new();
