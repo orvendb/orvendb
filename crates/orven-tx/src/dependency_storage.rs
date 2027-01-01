@@ -255,3 +255,19 @@ impl<R: PageReader + ?Sized> DocumentSnapshot<'_, '_, R> {
         Ok(edge)
     }
 }
+
+pub(crate) fn dependency_record(
+    branch: &BranchIdentity,
+    collection: &orven_core::CollectionId,
+    id: &orven_core::RecordId,
+) -> Result<DependencyRecord, TransactionError> {
+    let scope = dependency_scope(branch)?;
+    let reference = orven_core::RecordReference::parse_parts(
+        scope.store(),
+        scope.namespace(),
+        scope.database(),
+        collection.as_str(),
+        id.as_str(),
+    )?;
+    Ok(DependencyRecord::new(scope, &reference)?)
+}

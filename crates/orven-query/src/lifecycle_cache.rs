@@ -27,6 +27,14 @@ impl<R: PageReader + ?Sized> PinnedCatalog<'_, '_, R> {
                 cancel,
             )?);
         }
+        for name in ["edges", "states", "limits"] {
+            roots.push(orven_catalog::CatalogRoots::lookup(
+                self.reader(),
+                self.root(),
+                &orven_tx::dependency_root(name)?,
+                cancel,
+            )?);
+        }
         let managed = roots.iter().any(Option::is_some);
         Ok(LifecycleCacheKey {
             roots,

@@ -115,9 +115,19 @@ impl<R: PageReader + ?Sized> DocumentSnapshot<'_, '_, R> {
         time: &LifecycleReadTime,
         cancel: &CancellationToken,
     ) -> Result<Option<orven_document::StoredDocument>, TransactionError> {
-        Ok(self
-            .evaluated_lifecycle(collection, id, time, cancel)?
-            .and_then(|(doc, status)| status.is_active().then_some(doc)))
+        if self
+            .lifecycle_status(collection, id, time, cancel)?
+            .is_some_and(EffectiveValidity::is_active)
+        {
+            self.document(
+                collection,
+                id,
+                orven_document::ValueLimits::default(),
+                cancel,
+            )
+        } else {
+            Ok(None)
+        }
     }
 }
 impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
@@ -198,7 +208,8 @@ impl<R: PageReader + ?Sized> DocumentSnapshot<'_, '_, R> {
         time: &LifecycleReadTime,
         cancel: &CancellationToken,
     ) -> Result<Option<EffectiveValidity>, TransactionError> {
-        self.base_lifecycle_status(collection, id, time, cancel)
+        let record = crate::dependency_storage::dependency_record(self.branch(), collection, id)?;
+        self.dependency_validity(&record, time, cancel)
     }
 }
 impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
@@ -208,6 +219,8 @@ impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
         id: &RecordId,
         cancel: &CancellationToken,
     ) -> Result<Option<EffectiveValidity>, TransactionError> {
-        self.base_lifecycle_status(collection, id, cancel)
+        let record =
+            crate::dependency_storage::dependency_record(self.identity().branch(), collection, id)?;
+        self.dependency_validity(&record, cancel)
     }
 }
