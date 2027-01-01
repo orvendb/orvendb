@@ -42,6 +42,8 @@ impl StateValue for StateTransitionId {
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct StateTransition {
+    #[serde(default)]
+    pub guard: crate::StateGuard,
     pub id: StateTransitionId,
     #[serde(default)]
     pub terminal_exit: bool,
@@ -50,6 +52,7 @@ impl StateTransition {
     pub fn new(id: StateTransitionId) -> Result<Self, StateError> {
         id.validate()?;
         Ok(Self {
+            guard: crate::StateGuard::default(),
             id,
             terminal_exit: false,
         })

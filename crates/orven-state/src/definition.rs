@@ -87,6 +87,7 @@ impl StateValue for StateMachineDefinition {
         let mut rules = BTreeSet::new();
         for transition in &self.transitions {
             transition.id.validate()?;
+            transition.guard.validate_for(&self.id)?;
             if transition.id.machine != self.id || !rules.insert(&transition.id.name) {
                 return Err(StateError::Invalid);
             }

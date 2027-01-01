@@ -1,3 +1,5 @@
+mod guard;
+pub use guard::{StateGuard, StateGuardClause};
 mod retirement;
 pub use retirement::StateRetirement;
 mod record;
