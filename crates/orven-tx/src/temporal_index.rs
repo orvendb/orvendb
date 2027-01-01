@@ -16,15 +16,11 @@ impl<R: PageReader + ?Sized> DocumentSnapshot<'_, '_, R> {
         cancel: &CancellationToken,
     ) -> Result<Vec<IndexDefinitionDifference>, TransactionError> {
         self.comparison_scope(other)?;
-        let before: BTreeMap<_, _> = self
-            .indexes()
-            .definitions(collection, cancel)?
+        let before: BTreeMap<_, _> = definitions(self, collection, cancel)?
             .into_iter()
             .map(|d| (d.name().to_owned(), d))
             .collect();
-        let after: BTreeMap<_, _> = other
-            .indexes()
-            .definitions(collection, cancel)?
+        let after: BTreeMap<_, _> = definitions(other, collection, cancel)?
             .into_iter()
             .map(|d| (d.name().to_owned(), d))
             .collect();
@@ -52,4 +48,18 @@ impl<R: PageReader + ?Sized> DocumentSnapshot<'_, '_, R> {
         }
         Ok(differences)
     }
+}
+
+fn definitions<R: PageReader + ?Sized>(
+    snapshot: &DocumentSnapshot<'_, '_, R>,
+    collection: &CollectionId,
+    cancel: &CancellationToken,
+) -> Result<Vec<IndexDefinition>, TransactionError> {
+    if orven_catalog::CatalogView::new(snapshot.reader, snapshot.root())
+        .collection(orven_catalog::CollectionSelector::Id(collection), cancel)?
+        .is_none_or(|m| m.is_retired())
+    {
+        return Ok(Vec::new());
+    }
+    Ok(snapshot.indexes().definitions(collection, cancel)?)
 }

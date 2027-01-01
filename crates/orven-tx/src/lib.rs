@@ -1,3 +1,5 @@
+mod temporal_comparison;
+pub use temporal_comparison::{BranchComparison, ComparisonCursor, ComparisonPage};
 mod temporal_index;
 pub use temporal_index::IndexDefinitionDifference;
 mod temporal_schema;

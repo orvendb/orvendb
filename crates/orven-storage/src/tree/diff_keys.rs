@@ -21,6 +21,7 @@ impl Default for DiffKeyLimits {
         }
     }
 }
+#[derive(Clone)]
 pub struct TreeDiffCursor {
     left: TreeRoot,
     right: TreeRoot,
