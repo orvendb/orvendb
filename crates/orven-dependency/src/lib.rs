@@ -1,3 +1,5 @@
+mod action;
+pub use action::DependencyInvalidation;
 mod conditions;
 pub use conditions::DependencyConditions;
 mod condition;
