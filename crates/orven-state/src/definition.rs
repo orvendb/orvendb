@@ -1,0 +1,81 @@
+use crate::{StateError, StateMachineId, StateValue};
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeSet;
+#[derive(Clone, Debug, Eq, PartialEq, Ord, PartialOrd, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct StateName(String);
+impl StateName {
+    pub fn new(name: &str) -> Result<Self, StateError> {
+        crate::identity::check_name(name)?;
+        Ok(Self(name.into()))
+    }
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+    pub fn validate(&self) -> Result<(), StateError> {
+        crate::identity::check_name(&self.0)
+    }
+}
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct StateDefinition {
+    pub name: StateName,
+}
+impl StateDefinition {
+    pub fn new(name: &str) -> Result<Self, StateError> {
+        Ok(Self {
+            name: StateName::new(name)?,
+        })
+    }
+}
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct StateMachineDefinition {
+    pub id: StateMachineId,
+    pub states: Vec<StateDefinition>,
+    pub initial: StateName,
+}
+impl StateMachineDefinition {
+    pub fn new(
+        id: StateMachineId,
+        states: Vec<StateDefinition>,
+        initial: StateName,
+    ) -> Result<Self, StateError> {
+        let value = Self {
+            id,
+            states,
+            initial,
+        };
+        value.validate()?;
+        Ok(value)
+    }
+    pub fn state(&self, name: &StateName) -> Option<&StateDefinition> {
+        self.states.iter().find(|s| &s.name == name)
+    }
+    pub fn rebind(mut self, scope: crate::StateScope) -> Result<Self, StateError> {
+        self.validate()?;
+        self.id = self.id.rebind(scope)?;
+        Ok(self)
+    }
+}
+impl StateValue for StateMachineDefinition {
+    const FORMAT: &'static str = "ORVSTATEDEFINITION1";
+    fn validate(&self) -> Result<(), StateError> {
+        self.id.validate()?;
+        self.initial.validate()?;
+        if self.states.is_empty() || self.states.len() > 64 {
+            return Err(StateError::Limit);
+        }
+        let mut names = BTreeSet::new();
+        for state in &self.states {
+            state.name.validate()?;
+            if !names.insert(&state.name) {
+                return Err(StateError::Invalid);
+            }
+        }
+        if self.state(&self.initial).is_none() {
+            return Err(StateError::Invalid);
+        }
+        Ok(())
+    }
+}

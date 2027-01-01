@@ -1,3 +1,5 @@
+mod definition;
+pub use definition::{StateDefinition, StateMachineDefinition, StateName};
 mod codec;
 mod error;
 mod identity;
