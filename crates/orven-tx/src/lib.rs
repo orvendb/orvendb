@@ -1,4 +1,5 @@
 mod temporal_conflicts;
+mod temporal_policy;
 pub use temporal_conflicts::{MergeConflict, MergeConflictKind};
 mod temporal_three_way;
 pub use temporal_three_way::{ThreeWayChange, ThreeWayKind};
