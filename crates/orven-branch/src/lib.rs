@@ -1,3 +1,5 @@
+mod history_read;
+pub use history_read::HistoricalRoot;
 mod checkpoint;
 pub use checkpoint::NamedCheckpoint;
 mod history_index;
