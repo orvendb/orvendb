@@ -4,6 +4,7 @@ use orven_document::{StoredDocument, ValueLimits};
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum RecordDifferenceKind {
     Added,
+    Deleted,
 }
 pub struct RecordDifference {
     pub kind: RecordDifferenceKind,
@@ -38,6 +39,31 @@ impl<R: PageReader + ?Sized> DocumentSnapshot<'_, '_, R> {
             return Ok(None);
         }
         self.record(collection, id, ValueLimits::default(), cancel)
+    }
+    pub fn deleted_record_difference(
+        &self,
+        other: &Self,
+        collection: &CollectionId,
+        id: &RecordId,
+        cancel: &CancellationToken,
+    ) -> Result<Option<RecordDifference>, TransactionError> {
+        self.comparison_scope(other)?;
+        let before = self.comparison_record(collection, id, cancel)?;
+        let after = other.comparison_record(collection, id, cancel)?;
+        if before.as_ref().is_none_or(StoredDocument::is_deleted)
+            || after.as_ref().is_some_and(|d| !d.is_deleted())
+        {
+            return Ok(None);
+        }
+        Ok(Some(RecordDifference {
+            kind: RecordDifferenceKind::Deleted,
+            collection: collection.clone(),
+            record: id.clone(),
+            before_branch: self.branch().clone(),
+            after_branch: other.branch().clone(),
+            before,
+            after,
+        }))
     }
     pub fn added_record_difference(
         &self,
