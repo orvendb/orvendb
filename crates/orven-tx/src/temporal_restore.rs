@@ -67,6 +67,13 @@ impl<'r, 's, R: PageReader + ?Sized> Transaction<'r, 's, R> {
                 observed,
             });
         }
+        if current.as_ref().is_some_and(|d| !d.is_deleted())
+            && !self
+                .lifecycle_status(&request.collection, &request.record, cancel)?
+                .is_some_and(orven_lifecycle::EffectiveValidity::is_active)
+        {
+            return Err(orven_lifecycle::LifecycleError::ConditionFailed.into());
+        }
         let body = old
             .into_body()
             .ok_or(orven_document::DocumentError::Missing)?
@@ -98,6 +105,7 @@ impl<'r, 's, R: PageReader + ?Sized> Transaction<'r, 's, R> {
             .read_stored_document(&metadata, &request.record, ValueLimits::default(), cancel)?
             .ok_or(TransactionError::Poisoned)?;
         transaction.validate_temporal_unique(&request.collection, &restored, cancel)?;
+        transaction.guard_effective(&request.collection, &request.record)?;
         transaction.guard_temporal_authority(TemporalCommitAuthority {
             registry: registry.clone(),
             heads: vec![transaction.expected.clone()],
