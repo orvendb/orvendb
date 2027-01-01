@@ -1,3 +1,4 @@
+pub use diff::{ChangedTreeSpan, TreeDiffLimits, TreeDiffPlan};
 mod bounds;
 mod diff;
 mod edit;
