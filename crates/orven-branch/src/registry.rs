@@ -68,6 +68,7 @@ impl PreparedCatalog {
     }
 }
 pub(crate) struct RegistryState {
+    pub(crate) history_release: bool,
     pub(crate) read_only: bool,
     pub(crate) maintenance: bool,
     pub(crate) publication: Option<u64>,
@@ -104,6 +105,7 @@ impl RootRegistry {
     ) -> Result<Self, BranchError> {
         Ok(Self {
             state: Arc::new(Mutex::new(RegistryState {
+                history_release: false,
                 read_only: false,
                 maintenance: false,
                 publication: None,
@@ -207,6 +209,7 @@ impl RootRegistry {
         if state.read_only {
             return Err(BranchError::ReadOnly);
         }
+        super::history_publication::validate_removals(state, prepared)?;
         if prepared
             .guards
             .iter()
@@ -359,7 +362,22 @@ impl<R: PageReader + ?Sized> CatalogEdit<'_, '_, R> {
             entry.metadata().updated(head, entry.metadata().state())?,
             entry.name(),
         )?;
-        self.replace_descriptor(&replacement, cancel)
+        let previous = self.record_history_head(
+            identity,
+            expected.head(),
+            None,
+            entry.metadata().lineage().base().cloned(),
+            cancel,
+        )?;
+        self.replace_descriptor(&replacement, cancel)?;
+        self.record_history_head(
+            identity,
+            replacement.metadata().head(),
+            Some(previous.recorded_at.map_or(now, |old| old.max(now))),
+            Some(previous.snapshot.reference().clone()),
+            cancel,
+        )?;
+        Ok(())
     }
     pub fn apply_write(
         &mut self,
@@ -404,8 +422,22 @@ impl<R: PageReader + ?Sized> CatalogEdit<'_, '_, R> {
                 .updated(head.clone(), entry.metadata().state())?,
             entry.name(),
         )?;
+        let previous = self.record_history_head(
+            &prepared.identity,
+            &prepared.expected,
+            None,
+            entry.metadata().lineage().base().cloned(),
+            cancel,
+        )?;
         self.guards.try_reserve(1)?;
         self.replace_descriptor(&replacement, cancel)?;
+        self.record_history_head(
+            &prepared.identity,
+            &head,
+            Some(previous.recorded_at.map_or(now, |old| old.max(now))),
+            Some(previous.snapshot.reference().clone()),
+            cancel,
+        )?;
         if let Some(pin) = prepared.pin {
             self.guards.push(pin);
         }

@@ -227,6 +227,8 @@ impl<'reader, 'source, R: PageReader + ?Sized> BranchCatalog<'reader, 'source, R
     ) -> Result<CatalogEdit<'reader, 'source, R>, BranchError> {
         let reader: &'reader TreeReader<'source, R> = self.reader;
         Ok(CatalogEdit {
+            history_retention_lock: None,
+            snapshot_releases: 0,
             guards: Vec::new(),
             reader,
             tree: reader.edit(&self.root, owner, limits, cancel)?,
@@ -236,6 +238,8 @@ impl<'reader, 'source, R: PageReader + ?Sized> BranchCatalog<'reader, 'source, R
 }
 
 pub struct CatalogEdit<'reader, 'source, R: PageReader + ?Sized> {
+    pub(crate) history_retention_lock: Option<crate::HistoryRetention>,
+    pub(crate) snapshot_releases: usize,
     pub(crate) guards: Vec<super::RootPin>,
     pub(crate) reader: &'reader TreeReader<'source, R>,
     pub(crate) tree: TreeEdit<'reader, 'source, R>,

@@ -18,6 +18,21 @@ impl LifecycleReadTime {
     }
 }
 impl<R: PageReader + ?Sized> DocumentSnapshot<'_, '_, R> {
+    pub fn historical_lifecycle_time(
+        &self,
+        at: orven_core::clock::Timestamp,
+        cancel: &CancellationToken,
+    ) -> Result<LifecycleReadTime, TransactionError> {
+        cancel.check()?;
+        if self.pin.reference().snapshot().is_none() {
+            return Err(TransactionError::ScopeMismatch);
+        }
+        Ok(LifecycleReadTime {
+            root: self.root().clone(),
+            branch: self.branch().clone(),
+            context: ClockContext::Pinned(at),
+        })
+    }
     pub fn capture_historical_lifecycle_time(
         &self,
         cancel: &CancellationToken,

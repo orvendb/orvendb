@@ -9,6 +9,7 @@ use orven_lifecycle::{ClockTracker, LifecycleError};
 use orven_state::StateValue;
 use std::sync::Arc;
 pub(crate) struct LifecycleCommitCheck {
+    pub(crate) temporal_authorities: Vec<crate::temporal_authority::TemporalCommitAuthority>,
     pub(crate) state_authorities: Vec<crate::state_commit::StateCommitAuthority>,
     pub(crate) state_deadline: Option<crate::state_guards::StateDeadline>,
     pub(crate) source: Option<Arc<dyn AuthoritativeClock>>,
@@ -19,6 +20,9 @@ pub(crate) struct LifecycleCommitCheck {
 }
 impl LifecycleCommitCheck {
     pub(crate) fn recheck(&self) -> Result<(), TransactionError> {
+        for authority in &self.temporal_authorities {
+            authority.recheck()?;
+        }
         for authority in &self.state_authorities {
             authority.recheck()?;
         }

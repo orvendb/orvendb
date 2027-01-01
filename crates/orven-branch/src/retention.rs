@@ -10,6 +10,7 @@ pub(crate) fn snapshot_references<R: PageReader + ?Sized>(
     catalog: &BranchCatalog<'_, '_, R>,
     cancel: &CancellationToken,
 ) -> Result<Vec<RootReference>, BranchError> {
+    catalog.historic_reachability(cancel)?;
     let mut references = Vec::new();
     for item in catalog.reader.range_prefix(
         catalog.root(),

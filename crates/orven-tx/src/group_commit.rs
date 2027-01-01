@@ -157,6 +157,19 @@ impl<I: JournalIo> Journal<I> {
             self.check_branch(transaction.identity().branch())?;
             entries.push(transaction.into_group(cancel)?);
         }
+        for owner in &entries {
+            for authority in &owner.lifecycle_commit.temporal_authorities {
+                for expected in &authority.heads {
+                    if expected.identity() != owner.identity.branch()
+                        && entries
+                            .iter()
+                            .any(|entry| entry.identity.branch() == expected.identity())
+                    {
+                        return Err(crate::TemporalError::StalePlan.into());
+                    }
+                }
+            }
+        }
         let registry = entries
             .first()
             .ok_or(TransactionError::Limit)?

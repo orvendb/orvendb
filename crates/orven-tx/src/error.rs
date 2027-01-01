@@ -3,6 +3,7 @@ use std::{collections::TryReserveError, error::Error as StdError, fmt};
 use orven_core::{Error, ErrorKind};
 
 pub enum TransactionError {
+    Temporal(crate::TemporalError),
     State(orven_state::StateError),
     Dependency(orven_dependency::DependencyError),
     Lifecycle(orven_lifecycle::LifecycleError),
@@ -88,6 +89,7 @@ impl TransactionError {
     }
     pub fn kind(&self) -> ErrorKind {
         match self {
+            Self::Temporal(error) => error.kind(),
             Self::State(error) => error.kind(),
             Self::Dependency(error) => error.kind(),
             Self::Lifecycle(error) => error.kind(),
@@ -119,6 +121,7 @@ impl TransactionError {
 
     pub fn code(&self) -> &'static str {
         match self {
+            Self::Temporal(error) => error.code(),
             Self::State(error) => error.code(),
             Self::Dependency(error) => error.code(),
             Self::Lifecycle(error) => error.code(),
@@ -178,6 +181,7 @@ impl fmt::Display for TransactionError {
 impl StdError for TransactionError {
     fn source(&self) -> Option<&(dyn StdError + 'static)> {
         match self {
+            Self::Temporal(error) => Some(error),
             Self::State(error) => Some(error),
             Self::Dependency(error) => Some(error),
             Self::Lifecycle(error) => Some(error),
@@ -227,3 +231,5 @@ convert!(orven_lifecycle::LifecycleError, Lifecycle);
 convert!(orven_dependency::DependencyError, Dependency);
 
 convert!(orven_state::StateError, State);
+
+convert!(crate::TemporalError, Temporal);
