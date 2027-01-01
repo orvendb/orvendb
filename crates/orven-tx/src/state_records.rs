@@ -15,7 +15,37 @@ impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
         }
         let collection = identity.collection();
         let id = identity.record();
+        if self.state_transitions.iter().any(|t| {
+            t.request.record.collection() == collection.as_str()
+                && t.request.record.record() == id.as_str()
+        }) {
+            return Err(StateError::Conflict.into());
+        }
         let metadata = self.record_state(collection, id, cancel)?;
+        if let Some(meta) = &metadata {
+            let version = self
+                .state_machine_version(&meta.binding.id, meta.binding.policy.version(), cancel)?
+                .ok_or(StateError::Encoding)?;
+            if version
+                .definition
+                .state(&meta.state)
+                .ok_or(StateError::Encoding)?
+                .read_only
+            {
+                let collection_meta = self.document_metadata(collection, cancel)?;
+                let old = self
+                    .read_stored_document(
+                        &collection_meta,
+                        id,
+                        orven_document::ValueLimits::default(),
+                        cancel,
+                    )?
+                    .ok_or(StateError::Encoding)?;
+                if old.body() != document.body() {
+                    return Err(StateError::Denied.into());
+                }
+            }
+        }
         let mut state = match metadata {
             Some(meta) => {
                 if meta.deleted && !document.is_deleted() {

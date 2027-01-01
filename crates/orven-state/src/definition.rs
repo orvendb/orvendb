@@ -20,6 +20,8 @@ impl StateName {
 #[serde(deny_unknown_fields)]
 pub struct StateDefinition {
     #[serde(default)]
+    pub read_only: bool,
+    #[serde(default)]
     pub terminal: bool,
     pub name: StateName,
 }
@@ -30,12 +32,14 @@ impl StateDefinition {
     pub fn terminal(name: &str) -> Result<Self, StateError> {
         Ok(Self {
             name: StateName::new(name)?,
+            read_only: false,
             terminal: true,
         })
     }
     pub fn new(name: &str) -> Result<Self, StateError> {
         Ok(Self {
             name: StateName::new(name)?,
+            read_only: false,
             terminal: false,
         })
     }
