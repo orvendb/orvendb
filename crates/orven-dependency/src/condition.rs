@@ -6,6 +6,7 @@ use serde::{Deserialize, Serialize};
 pub enum DependencyCondition {
     Exists,
     Revision,
+    Valid,
 }
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct DependencyObservation {
@@ -40,6 +41,14 @@ impl DependencyCondition {
         }
         match self {
             Self::Exists => Ok(DependencyEvaluation::Satisfied),
+            Self::Valid => {
+                let validity = observed.validity.ok_or(DependencyError::Evidence)?;
+                Ok(if validity.is_active() {
+                    DependencyEvaluation::Satisfied
+                } else {
+                    DependencyEvaluation::IneffectiveSource
+                })
+            }
             Self::Revision => {
                 let expected = source.required_revision().ok_or(DependencyError::Invalid)?;
                 Ok(if observed.revision == Some(expected) {
