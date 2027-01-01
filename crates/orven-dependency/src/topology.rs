@@ -68,10 +68,10 @@ impl DependencyTopology {
             shape,
         })
     }
-    pub fn analyze(
+    fn ordered_shape(
         &self,
         cancel: &CancellationToken,
-    ) -> Result<DependencyGraphShape, DependencyError> {
+    ) -> Result<(Vec<DependencyRecord>, DependencyGraphShape), DependencyError> {
         cancel.check().map_err(|_| DependencyError::Cancelled)?;
         let mut pending = self.incoming.clone();
         let mut ready: BTreeSet<_> = pending
@@ -80,11 +80,13 @@ impl DependencyTopology {
             .map(|(r, _)| r.clone())
             .collect();
         let mut depths = BTreeMap::new();
+        let mut order = Vec::new();
         let mut visited = 0;
         let mut result = self.shape;
         while let Some(source) = ready.pop_first() {
             cancel.check().map_err(|_| DependencyError::Cancelled)?;
             visited += 1;
+            order.push(source.clone());
             let depth = *depths.get(&source).unwrap_or(&0usize);
             for target in self
                 .outgoing
@@ -105,6 +107,18 @@ impl DependencyTopology {
         if visited != self.shape.nodes {
             return Err(DependencyError::Cycle);
         }
-        Ok(result)
+        Ok((order, result))
+    }
+    pub fn analyze(
+        &self,
+        cancel: &CancellationToken,
+    ) -> Result<DependencyGraphShape, DependencyError> {
+        Ok(self.ordered_shape(cancel)?.1)
+    }
+    pub fn topological_order(
+        &self,
+        cancel: &CancellationToken,
+    ) -> Result<Vec<DependencyRecord>, DependencyError> {
+        Ok(self.ordered_shape(cancel)?.0)
     }
 }
