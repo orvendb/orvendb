@@ -1,3 +1,5 @@
+mod history;
+pub use history::CommitHistory;
 mod ancestry;
 mod bulk;
 mod catalog;

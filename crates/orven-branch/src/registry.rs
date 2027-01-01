@@ -359,7 +359,22 @@ impl<R: PageReader + ?Sized> CatalogEdit<'_, '_, R> {
             entry.metadata().updated(head, entry.metadata().state())?,
             entry.name(),
         )?;
-        self.replace_descriptor(&replacement, cancel)
+        let previous = self.record_history_head(
+            identity,
+            expected.head(),
+            None,
+            entry.metadata().lineage().base().cloned(),
+            cancel,
+        )?;
+        self.replace_descriptor(&replacement, cancel)?;
+        self.record_history_head(
+            identity,
+            replacement.metadata().head(),
+            Some(now),
+            Some(previous.snapshot.reference().clone()),
+            cancel,
+        )?;
+        Ok(())
     }
     pub fn apply_write(
         &mut self,
@@ -404,8 +419,22 @@ impl<R: PageReader + ?Sized> CatalogEdit<'_, '_, R> {
                 .updated(head.clone(), entry.metadata().state())?,
             entry.name(),
         )?;
+        let previous = self.record_history_head(
+            &prepared.identity,
+            &prepared.expected,
+            None,
+            entry.metadata().lineage().base().cloned(),
+            cancel,
+        )?;
         self.guards.try_reserve(1)?;
         self.replace_descriptor(&replacement, cancel)?;
+        self.record_history_head(
+            &prepared.identity,
+            &head,
+            Some(now),
+            Some(previous.snapshot.reference().clone()),
+            cancel,
+        )?;
         if let Some(pin) = prepared.pin {
             self.guards.push(pin);
         }
