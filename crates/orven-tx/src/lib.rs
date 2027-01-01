@@ -1,5 +1,6 @@
 mod dependency_evaluation;
 mod dependency_mutation;
+mod dependency_removal;
 pub use dependency_mutation::{DependencyOperation, DependencyRequirement};
 mod dependency_indexes;
 mod dependency_storage;
