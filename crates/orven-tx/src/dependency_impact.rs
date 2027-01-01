@@ -44,6 +44,7 @@ impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
             .map(|e| e.definition.source.record.clone())
             .collect();
         let mut changes = Vec::new();
+        let mut bytes = 0usize;
         for record in sources {
             cancel.check()?;
             let reference = record.reference()?;
@@ -56,8 +57,10 @@ impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
             });
             let validity_changed = self.writes.iter().any(|w| {
                 w.root.kind() == orven_catalog::RootKind::Internal
-                    && (w.root.name() == "lc_clock"
-                        || w.root.name() == "lc_active_policy"
+                    && ((w.root.name() == "lc_clock"
+                        && self.clock() != self.lifecycle_commit.context)
+                        || (w.root.name() == "lc_active_policy"
+                            && w.key == record.collection().as_bytes())
                         || (w.root.name() == "lc_records"
                             && w.key
                                 == crate::lifecycle_storage::record_key(
@@ -126,6 +129,15 @@ impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
                     }
                 }
             }
+            bytes = fields.iter().fold(bytes.saturating_add(2048), |n, field| {
+                n.saturating_add(field.len().saturating_add(64))
+            });
+            if changes.len() >= self.limits.maximum_keys()
+                || self.tracked_bytes().saturating_add(bytes) > self.limits.maximum_bytes()
+            {
+                return Err(orven_dependency::DependencyError::Limit.into());
+            }
+            changes.try_reserve(1)?;
             changes.push(DependencySourceChange {
                 record,
                 presence_changed: before.is_some() != after.is_some(),

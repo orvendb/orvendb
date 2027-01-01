@@ -1,6 +1,6 @@
 use crate::{Transaction, TransactionError, dependency_storage::dependency_scope};
 use orven_core::{cancellation::CancellationToken, page::PageReader};
-use orven_dependency::{DependencyEdge, DependencyId, DependencyTopology};
+use orven_dependency::{DependencyEdge, DependencyId, DependencyTopology, DependencyValue};
 impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
     pub(crate) fn dependency_graph_edges(
         &mut self,
@@ -8,6 +8,7 @@ impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
     ) -> Result<Vec<DependencyEdge>, TransactionError> {
         let ids = self.dependency_edge_ids(16384, cancel)?;
         let mut edges = Vec::new();
+        let mut bytes = 0usize;
         for id in ids {
             cancel.check()?;
             if let Some(edge) = self.dependency_edge(&id, cancel)? {
@@ -17,6 +18,10 @@ impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
                     != Some(&edge)
                 {
                     return Err(orven_dependency::DependencyError::Policy.into());
+                }
+                bytes = bytes.saturating_add(edge.encode()?.len().saturating_mul(3));
+                if bytes > self.limits.maximum_bytes() {
+                    return Err(orven_dependency::DependencyError::Limit.into());
                 }
                 edges.try_reserve(1)?;
                 edges.push(edge);

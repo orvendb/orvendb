@@ -74,6 +74,7 @@ impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
                 continue;
             }
             updates.push(DependencyState {
+                action: node.action(),
                 record,
                 revision: crate::catalog::catalog_revision()?.to_bytes(),
                 failures: node.failures,

@@ -3,6 +3,7 @@ use crate::{
     dependency_storage::{dependency_root, dependency_scope, snapshot_dependency_keys},
 };
 use orven_core::{cancellation::CancellationToken, page::PageReader};
+use orven_dependency::DependencyValue;
 use orven_dependency::{
     DependencyError, DependencyId, DependencyNode, DependencyObservation, DependencyRecord,
     evaluate_dependency_graph,
@@ -30,6 +31,7 @@ impl<R: PageReader + ?Sized> DocumentSnapshot<'_, '_, R> {
         }
         let scope = dependency_scope(self.branch())?;
         let mut edges = Vec::new();
+        let mut bytes = 0usize;
         for key in keys.keys {
             let name = std::str::from_utf8(&key).map_err(|_| DependencyError::Encoding)?;
             let id = DependencyId::new(scope.clone(), name)?;
@@ -42,6 +44,10 @@ impl<R: PageReader + ?Sized> DocumentSnapshot<'_, '_, R> {
                 != Some(&edge)
             {
                 return Err(DependencyError::Policy.into());
+            }
+            bytes = bytes.saturating_add(edge.encode()?.len().saturating_mul(3));
+            if bytes > 67_108_864 {
+                return Err(DependencyError::Limit.into());
             }
             edges.push(edge);
         }

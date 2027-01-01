@@ -30,12 +30,13 @@ pub struct DependencyFailure {
 #[serde(deny_unknown_fields)]
 pub struct DependencyState {
     pub record: DependencyRecord,
+    pub action: DependencyInvalidation,
     pub revision: [u8; 16],
     pub failures: Vec<DependencyFailure>,
 }
 impl DependencyState {
     pub fn status(&self) -> EffectiveValidity {
-        failure_status(&self.failures)
+        self.action.validity()
     }
     pub fn decode_in_scope(bytes: &[u8], scope: DependencyScope) -> Result<Self, DependencyError> {
         let mut state = Self::decode(bytes)?;
@@ -52,7 +53,7 @@ impl DependencyState {
     }
 }
 impl DependencyValue for DependencyState {
-    const FORMAT: &'static str = "ORVDEPSTATE2";
+    const FORMAT: &'static str = "ORVDEPSTATE3";
     fn validate(&self) -> Result<(), DependencyError> {
         self.record.validate()?;
         if self.revision == [0; 16] || self.failures.is_empty() || self.failures.len() > 256 {
@@ -60,6 +61,9 @@ impl DependencyValue for DependencyState {
         }
         let mut previous = None;
         for failure in &self.failures {
+            if self.action.combine(failure.action) != self.action {
+                return Err(DependencyError::Invalid);
+            }
             failure.edge.validate()?;
             failure.policy.validate()?;
             if failure.edge.scope() != self.record.scope()
@@ -104,32 +108,21 @@ pub struct DependencyNode {
     pub failures: Vec<DependencyFailure>,
 }
 impl DependencyNode {
+    pub fn action(&self) -> DependencyInvalidation {
+        self.failures.iter().fold(
+            self.previous
+                .as_ref()
+                .map_or(DependencyInvalidation::Invalidate, |s| s.action),
+            |a, f| a.combine(f.action),
+        )
+    }
     pub fn status(&self) -> Option<EffectiveValidity> {
         let base = self.observation.validity?;
         if !base.is_active() {
             return Some(base);
         }
-        let failures = self
-            .previous
-            .as_ref()
-            .map(|s| s.failures.as_slice())
-            .unwrap_or(&[]);
-        if failures
-            .iter()
-            .chain(&self.failures)
-            .any(|f| f.action == DependencyInvalidation::Expire)
-        {
-            return Some(EffectiveValidity::Expired);
-        }
-        if failures
-            .iter()
-            .chain(&self.failures)
-            .any(|f| f.action == DependencyInvalidation::Suspend)
-        {
-            return Some(EffectiveValidity::Suspended);
-        }
-        if !failures.is_empty() || !self.failures.is_empty() {
-            return Some(EffectiveValidity::ConditionBlocked);
+        if self.previous.is_some() || !self.failures.is_empty() {
+            return Some(self.action().validity());
         }
         Some(base)
     }
@@ -142,6 +135,20 @@ pub fn evaluate_dependency_graph<E: From<DependencyError>>(
         &DependencyRecord,
     ) -> Result<(DependencyObservation, Option<DependencyState>), E>,
 ) -> Result<BTreeMap<DependencyRecord, DependencyNode>, E> {
+    cancel.check().map_err(|_| DependencyError::Cancelled)?;
+    limits.validate()?;
+    if edges.len() > limits.maximum_edges {
+        return Err(DependencyError::Limit.into());
+    }
+    let mut working_bytes = 0usize;
+    for edge in edges {
+        cancel.check().map_err(|_| DependencyError::Cancelled)?;
+        working_bytes = working_bytes
+            .saturating_add(edge.encode()?.len().saturating_mul(3).saturating_add(1024));
+        if working_bytes > 67_108_864 {
+            return Err(DependencyError::Limit.into());
+        }
+    }
     let topology = DependencyTopology::new(edges, cancel)?;
     limits.check_shape(topology.analyze(cancel)?)?;
     let mut incoming: BTreeMap<&DependencyRecord, Vec<&DependencyEdge>> = BTreeMap::new();
@@ -158,6 +165,18 @@ pub fn evaluate_dependency_graph<E: From<DependencyError>>(
     for record in topology.topological_order(cancel)? {
         cancel.check().map_err(|_| DependencyError::Cancelled)?;
         let (observation, previous) = observe(&record)?;
+        if observation.present != observation.revision.is_some()
+            || (observation.present && observation.validity.is_none())
+        {
+            return Err(DependencyError::Evidence.into());
+        }
+        if let Some(state) = &previous {
+            state.validate()?;
+            if state.record != record {
+                return Err(DependencyError::Scope.into());
+            }
+            working_bytes = working_bytes.saturating_add(state.encode()?.len().saturating_mul(3));
+        }
         let mut failures = Vec::new();
         for edge in incoming.get(&record).into_iter().flatten() {
             let source = result
@@ -205,6 +224,17 @@ pub fn evaluate_dependency_graph<E: From<DependencyError>>(
                 });
             }
         }
+        working_bytes = working_bytes
+            .saturating_add(
+                serde_json::to_vec(&failures)
+                    .map_err(|_| DependencyError::Encoding)?
+                    .len()
+                    .saturating_mul(3),
+            )
+            .saturating_add(4096);
+        if working_bytes > 67_108_864 {
+            return Err(DependencyError::Limit.into());
+        }
         result.insert(
             record,
             DependencyNode {
@@ -215,21 +245,4 @@ pub fn evaluate_dependency_graph<E: From<DependencyError>>(
         );
     }
     Ok(result)
-}
-
-fn failure_status(failures: &[DependencyFailure]) -> EffectiveValidity {
-    if failures
-        .iter()
-        .any(|f| f.action == DependencyInvalidation::Expire)
-    {
-        return EffectiveValidity::Expired;
-    }
-    if failures
-        .iter()
-        .any(|f| f.action == DependencyInvalidation::Suspend)
-    {
-        EffectiveValidity::Suspended
-    } else {
-        EffectiveValidity::ConditionBlocked
-    }
 }

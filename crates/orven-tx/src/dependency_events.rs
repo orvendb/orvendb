@@ -54,6 +54,7 @@ impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
                 (next, 1)
             }
         };
+        self.persist_lifecycle_clock(cancel)?;
         let event = DependencyEvent {
             record,
             origin_branch: self.identity().branch().id().as_str().into(),

@@ -33,9 +33,10 @@ impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
         if affected.len() > maximum {
             return Err(DependencyError::FanOut.into());
         }
-        let mut bytes = affected.iter().fold(0usize, |n, r| {
-            n.saturating_add(r.encode().map_or(65536, |b| b.len()).saturating_add(256))
-        });
+        let mut bytes = affected.iter().try_fold(0usize, |n, r| {
+            r.encode()
+                .map(|b| n.saturating_add(b.len().saturating_add(256)))
+        })?;
         let mut keys = self.writes.len();
         for state in updates {
             cancel.check()?;
