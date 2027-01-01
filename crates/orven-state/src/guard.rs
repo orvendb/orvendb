@@ -3,6 +3,7 @@ use serde::{Deserialize, Serialize};
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub enum StateGuardClause {
+    Field(crate::StateFieldGuard),
     Truth(bool),
 }
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
@@ -23,6 +24,12 @@ impl StateGuard {
         machine.validate()?;
         if self.all.is_empty() || self.all.len() > 64 {
             return Err(StateError::Limit);
+        }
+        for clause in &self.all {
+            match clause {
+                StateGuardClause::Field(f) => f.validate()?,
+                StateGuardClause::Truth(_) => {}
+            }
         }
         Ok(())
     }

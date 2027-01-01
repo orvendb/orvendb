@@ -1,3 +1,5 @@
+mod state_guards;
+pub use state_guards::{StateAuthorizer, StateGuardEvidence, StateGuardRequest};
 mod state_lookup;
 mod state_retirement;
 pub use state_lookup::StateRecordView;

@@ -104,6 +104,7 @@ impl TransactionCoordinator {
         transaction.validate_dependency_predicate_guards(cancel)?;
         transaction.propagate_dependencies(cancel)?;
         transaction.validate_dependency_reactivations(cancel)?;
+        transaction.validate_state_guards(cancel)?;
         transaction.validate_lifecycle_guards(cancel)?;
         transaction.maintain_indexes(cancel)?;
         Ok(crate::ValidatedTransaction {
@@ -221,6 +222,7 @@ impl TransactionCoordinator {
         let roots = orven_catalog::CatalogRoots::load(reader, pin.root(), cancel)?;
         cancel.check()?;
         Ok(Transaction {
+            state_guards: Vec::new(),
             dependency_predicate_guards: Vec::new(),
             dependency_event_sequence: None,
             dependency_reactivations: Vec::new(),

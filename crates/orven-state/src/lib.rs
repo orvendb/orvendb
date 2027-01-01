@@ -1,3 +1,7 @@
+mod field;
+pub use field::{
+    StateComparison, StateFieldGuard, StateFieldKind, StateFieldView, StateGuardLiteral,
+};
 mod guard;
 pub use guard::{StateGuard, StateGuardClause};
 mod retirement;
