@@ -45,6 +45,9 @@ pub struct RootPin {
     pub(crate) reference: RootReference,
 }
 impl RootPin {
+    pub fn same_authority(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.state, &other.state)
+    }
     pub fn release(mut self) -> Result<(), BranchError> {
         let mut state = self
             .state

@@ -1,3 +1,5 @@
+mod temporal_diff;
+pub use temporal_diff::{RecordDifference, RecordDifferenceKind};
 mod temporal_document;
 pub use temporal_document::HistoricalDocument;
 mod state_commit;
