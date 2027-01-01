@@ -215,6 +215,7 @@ impl TransactionCoordinator {
         let roots = orven_catalog::CatalogRoots::load(reader, pin.root(), cancel)?;
         cancel.check()?;
         Ok(Transaction {
+            dependency_generation: 0,
             lifecycle_commit: crate::lifecycle_commit::LifecycleCommitCheck {
                 source: None,
                 tracker: self.clock_tracker.clone(),

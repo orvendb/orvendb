@@ -1,3 +1,8 @@
+mod dependency_indexes;
+mod dependency_storage;
+pub use dependency_indexes::{DependencyCursor, DependencyDirection, DependencyPage};
+pub use dependency_storage::{dependency_root, dependency_scope};
+pub use orven_dependency as dependency;
 mod lifecycle_diagnostics;
 pub use lifecycle_diagnostics::{LifecycleSchedulerCounts, LifecycleSchedulerDiagnostics};
 mod lifecycle_retention;

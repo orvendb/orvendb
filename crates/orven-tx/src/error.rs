@@ -3,6 +3,7 @@ use std::{collections::TryReserveError, error::Error as StdError, fmt};
 use orven_core::{Error, ErrorKind};
 
 pub enum TransactionError {
+    Dependency(orven_dependency::DependencyError),
     Lifecycle(orven_lifecycle::LifecycleError),
     IsolationRequired,
     IsolationConflict(crate::ConflictCategory),
@@ -65,6 +66,7 @@ impl TransactionError {
     }
     pub fn retry_guidance(&self) -> &'static str {
         match self {
+            Self::Dependency(error) => error.retry_guidance(),
             Self::Lifecycle(error) => error.retry_guidance(),
             Self::CommitIndeterminate { .. } | Self::GroupCommitIndeterminate { .. } => {
                 "Reconcile the durable transaction outcome before retrying."
@@ -84,6 +86,7 @@ impl TransactionError {
     }
     pub fn kind(&self) -> ErrorKind {
         match self {
+            Self::Dependency(error) => error.kind(),
             Self::Lifecycle(error) => error.kind(),
             Self::IsolationRequired => ErrorKind::InvalidInput,
             Self::IsolationConflict(_) => ErrorKind::Conflict,
@@ -113,6 +116,7 @@ impl TransactionError {
 
     pub fn code(&self) -> &'static str {
         match self {
+            Self::Dependency(error) => error.code(),
             Self::Lifecycle(error) => error.code(),
             Self::IsolationRequired => "transaction_validated_mode_required",
             Self::IsolationConflict(category) => match category {
@@ -170,6 +174,7 @@ impl fmt::Display for TransactionError {
 impl StdError for TransactionError {
     fn source(&self) -> Option<&(dyn StdError + 'static)> {
         match self {
+            Self::Dependency(error) => Some(error),
             Self::Lifecycle(error) => Some(error),
             Self::Index(error) => Some(error),
             Self::Document(error) => Some(error),
@@ -213,3 +218,5 @@ convert!(TryReserveError, Allocation);
 convert!(crate::journal::JournalError, Journal);
 
 convert!(orven_lifecycle::LifecycleError, Lifecycle);
+
+convert!(orven_dependency::DependencyError, Dependency);

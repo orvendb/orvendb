@@ -331,6 +331,7 @@ dependencies = [
  "orven-branch",
  "orven-catalog",
  "orven-core",
+ "orven-dependency",
  "orven-document",
  "orven-index",
  "orven-lifecycle",

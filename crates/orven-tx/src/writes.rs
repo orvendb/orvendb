@@ -141,7 +141,9 @@ impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
         {
             return Err(TransactionError::ScopeMismatch);
         }
-        if root.kind() == orven_catalog::RootKind::Internal && root.name().starts_with("lc_") {
+        if root.kind() == orven_catalog::RootKind::Internal
+            && (root.name().starts_with("lc_") || root.name().starts_with("dp_"))
+        {
             return Err(TransactionError::ScopeMismatch);
         }
         if (root.kind() == orven_catalog::RootKind::Index && root.name().starts_with("ix_"))
