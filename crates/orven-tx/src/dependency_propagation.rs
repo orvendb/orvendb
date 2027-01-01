@@ -3,8 +3,7 @@ use crate::{
 };
 use orven_core::{cancellation::CancellationToken, page::PageReader};
 use orven_dependency::{
-    DependencyError, DependencyObservation, DependencyState, DependencyValue,
-    evaluate_dependency_graph_seeded,
+    DependencyObservation, DependencyState, DependencyValue, evaluate_dependency_graph_seeded,
 };
 impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
     pub(crate) fn dependency_graph_evaluation(
@@ -69,29 +68,17 @@ impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
     ) -> Result<(), TransactionError> {
         let evaluated = self.dependency_graph_evaluation(cancel)?;
         let edges = self.dependency_graph_edges(cancel)?;
-        let mut ordered: Vec<_> = evaluated.into_iter().collect();
-        ordered.sort_by_key(|(_, node)| node.rank);
         let maximum = self.dependency_graph_limits(cancel)?.maximum_affected;
+        let impacts =
+            crate::dependency_preview::planned_dependency_effects(evaluated, maximum, cancel)?;
         let mut updates = Vec::new();
-        for (record, node) in ordered {
-            if !node.observation.present
-                || node.failures.is_empty()
-                || node
-                    .previous
-                    .as_ref()
-                    .is_some_and(|s| s.failures == node.failures)
-            {
-                continue;
-            }
+        for impact in impacts {
             updates.push(DependencyState {
-                action: node.action(),
-                record,
+                record: impact.record,
+                action: impact.action,
+                failures: impact.failures,
                 revision: crate::catalog::catalog_revision()?.to_bytes(),
-                failures: node.failures,
             });
-            if updates.len() > maximum {
-                return Err(DependencyError::FanOut.into());
-            }
         }
         self.reserve_dependency_propagation(&edges, &updates, cancel)?;
         for state in updates {

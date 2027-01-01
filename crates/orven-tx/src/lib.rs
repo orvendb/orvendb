@@ -1,3 +1,5 @@
+mod dependency_preview;
+pub use dependency_preview::{DependencyImpact, DependencyImpactPreview};
 mod predicate_guards;
 pub use predicate_guards::DependencyPredicateEvidence;
 mod predicate_evidence;
