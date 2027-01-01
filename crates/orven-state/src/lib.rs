@@ -1,3 +1,5 @@
+mod capability;
+pub use capability::StateCapability;
 mod time;
 pub use time::StateTimeGuard;
 mod field;

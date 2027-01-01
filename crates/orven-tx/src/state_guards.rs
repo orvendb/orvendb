@@ -131,6 +131,7 @@ impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
             return Err(StateError::Scope.into());
         }
         if !authority.authorize(&StateRequirement {
+            capability: None,
             operation: StateOperation::ReadIndexed,
             branch: self.identity().branch().clone(),
             machine: request.transition.machine.clone(),
@@ -238,6 +239,20 @@ impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
             cancel.check()?;
             let pass = match clause {
                 StateGuardClause::Truth(value) => *value,
+                StateGuardClause::Capability(capability) => {
+                    if !authority.authorize(&StateRequirement {
+                        operation: StateOperation::RequireCapability,
+                        branch: self.identity().branch().clone(),
+                        machine: request.transition.machine.clone(),
+                        record: Some(request.record.clone()),
+                        dependency: None,
+                        indexed: None,
+                        capability: Some(capability.clone()),
+                    }) {
+                        return Err(StateError::Denied.into());
+                    }
+                    true
+                }
                 StateGuardClause::Indexed(id) => {
                     indexed.push(self.evaluate_state_indexed(request, id, authority, cancel)?);
                     true

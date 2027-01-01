@@ -3,6 +3,7 @@ use serde::{Deserialize, Serialize};
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub enum StateGuardClause {
+    Capability(crate::StateCapability),
     Dependency(orven_dependency::DependencyId),
     Indexed(orven_dependency::DependencyId),
     DeclaredIndexed { minimum: u16 },
@@ -54,6 +55,7 @@ impl StateGuard {
                         return Err(StateError::Limit);
                     }
                 }
+                StateGuardClause::Capability(c) => c.validate()?,
                 StateGuardClause::Field(f) => f.validate()?,
                 StateGuardClause::Time(t) => t.validate()?,
                 StateGuardClause::Truth(_) => {}
