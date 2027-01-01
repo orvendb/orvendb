@@ -1,3 +1,5 @@
+mod state_explanation;
+pub use state_explanation::StateTransitionExplanation;
 mod state_rollback;
 pub use state_rollback::StateRollbackPlan;
 mod state_migration;
