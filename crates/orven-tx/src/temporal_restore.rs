@@ -93,6 +93,11 @@ impl<'r, 's, R: PageReader + ?Sized> Transaction<'r, 's, R> {
         {
             return Err(TransactionError::Poisoned);
         }
+        let metadata = transaction.document_metadata(&request.collection, cancel)?;
+        let restored = transaction
+            .read_stored_document(&metadata, &request.record, ValueLimits::default(), cancel)?
+            .ok_or(TransactionError::Poisoned)?;
+        transaction.validate_temporal_unique(&request.collection, &restored, cancel)?;
         transaction.guard_temporal_authority(TemporalCommitAuthority {
             registry: registry.clone(),
             heads: vec![transaction.expected.clone()],

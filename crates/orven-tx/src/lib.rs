@@ -1,4 +1,5 @@
 mod temporal_restore;
+mod temporal_uniqueness;
 pub use temporal_restore::RestoreRecord;
 mod temporal_inspection;
 pub use temporal_inspection::{
