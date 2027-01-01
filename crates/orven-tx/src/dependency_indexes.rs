@@ -42,6 +42,21 @@ pub struct DependencyPage {
     pub next: Option<DependencyCursor>,
 }
 impl<R: PageReader + ?Sized> DocumentSnapshot<'_, '_, R> {
+    pub fn dependency_dependents(
+        &self,
+        record: &DependencyRecord,
+        cursor: Option<&DependencyCursor>,
+        maximum: usize,
+        cancel: &CancellationToken,
+    ) -> Result<DependencyPage, TransactionError> {
+        self.dependency_index(
+            DependencyDirection::Dependents,
+            record,
+            cursor,
+            maximum,
+            cancel,
+        )
+    }
     pub fn dependency_sources(
         &self,
         record: &DependencyRecord,
@@ -148,6 +163,21 @@ impl<R: PageReader + ?Sized> DocumentSnapshot<'_, '_, R> {
     }
 }
 impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
+    pub fn dependency_dependents(
+        &mut self,
+        record: &DependencyRecord,
+        cursor: Option<&DependencyCursor>,
+        maximum: usize,
+        cancel: &CancellationToken,
+    ) -> Result<DependencyPage, TransactionError> {
+        self.dependency_index(
+            DependencyDirection::Dependents,
+            record,
+            cursor,
+            maximum,
+            cancel,
+        )
+    }
     pub fn dependency_sources(
         &mut self,
         record: &DependencyRecord,
