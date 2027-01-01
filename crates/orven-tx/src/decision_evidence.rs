@@ -73,6 +73,21 @@ impl<R: PageReader + ?Sized> DocumentSnapshot<'_, '_, R> {
     ) -> Result<(), TransactionError> {
         evidence.validate(&crate::dependency_scope(self.branch())?)?;
         match evidence {
+            DecisionEvidence::Policy(policy) => {
+                let key =
+                    orven_catalog::RootKey::new(orven_catalog::RootKind::Internal, &policy.root)?;
+                if crate::document_snapshot::snapshot_bytes(
+                    self.reader,
+                    self.root(),
+                    &key,
+                    &policy.key,
+                    65536,
+                    cancel,
+                )? != policy.expected
+                {
+                    return Err(DecisionError::Stale.into());
+                }
+            }
             DecisionEvidence::Count(indexed) | DecisionEvidence::Range(indexed) => {
                 if self.decision_index_records(&indexed.source, now, cancel)? != indexed.records {
                     return Err(DecisionError::Stale.into());

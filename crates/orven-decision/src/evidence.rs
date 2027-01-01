@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub enum DecisionEvidence {
+    Policy(Box<crate::DecisionPolicyEvidence>),
     Range(Box<crate::IndexedDecisionEvidence>),
     Count(Box<crate::IndexedDecisionEvidence>),
     Budget(Box<crate::BudgetEvidence>),
@@ -25,6 +26,7 @@ pub enum DecisionEvidence {
 impl DecisionEvidence {
     pub fn scope(&self) -> &DecisionScope {
         match self {
+            Self::Policy(evidence) => &evidence.scope,
             Self::Budget(evidence) => &evidence.constraint.source.scope,
             Self::Count(evidence) | Self::Range(evidence) => &evidence.source.scope,
             Self::Revision { scope, .. } | Self::Exists { scope, .. } => scope,
@@ -36,6 +38,7 @@ impl DecisionEvidence {
             return Err(DecisionError::Scope);
         }
         match self {
+            Self::Policy(evidence) => evidence.validate(destination)?,
             Self::Budget(evidence) => evidence.validate(destination)?,
             Self::Count(evidence) => evidence.validate(destination)?,
             Self::Range(evidence) => {
