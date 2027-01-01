@@ -23,6 +23,10 @@ pub enum DecisionOperation {
 }
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum DecisionResource {
+    Approval {
+        revision: [u8; 16],
+        actor: String,
+    },
     Proposal {
         request: Box<crate::DecisionRequest>,
     },

@@ -48,8 +48,17 @@ impl DecisionRecord {
         if self.approvals.len() > 64 {
             return Err(DecisionError::Limit);
         }
+        let mut active_actors = std::collections::BTreeSet::new();
         for approval in &self.approvals {
             approval.validate(&self.request.approvals)?;
+            if approval.revoked.is_none() && !active_actors.insert(approval.actor.as_str()) {
+                return Err(DecisionError::Encoding);
+            }
+            if approval.approved_at < self.created_at
+                || approval.approved_at >= self.request.deadline
+            {
+                return Err(DecisionError::Encoding);
+            }
             if approval.request_revision != self.request_revision {
                 return Err(DecisionError::Encoding);
             }
