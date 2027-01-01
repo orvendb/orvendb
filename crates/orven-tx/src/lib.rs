@@ -1,4 +1,5 @@
 mod state_config;
+mod state_records;
 mod state_storage;
 pub use orven_state as state;
 pub use state_config::{StateOperation, StateRequirement};
