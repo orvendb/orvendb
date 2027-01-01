@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd, Serialize, Deserialize)]
 pub enum DependencyCondition {
     Exists,
+    Revision,
 }
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct DependencyObservation {
@@ -39,6 +40,14 @@ impl DependencyCondition {
         }
         match self {
             Self::Exists => Ok(DependencyEvaluation::Satisfied),
+            Self::Revision => {
+                let expected = source.required_revision().ok_or(DependencyError::Invalid)?;
+                Ok(if observed.revision == Some(expected) {
+                    DependencyEvaluation::Satisfied
+                } else {
+                    DependencyEvaluation::RevisionChanged
+                })
+            }
         }
     }
 }
