@@ -1,3 +1,5 @@
+mod state_lookup;
+pub use state_lookup::StateRecordView;
 mod state_config;
 mod state_records;
 mod state_storage;
