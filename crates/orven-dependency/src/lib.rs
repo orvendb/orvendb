@@ -1,3 +1,5 @@
+mod definition;
+pub use definition::DependencyDefinition;
 mod action;
 pub use action::DependencyInvalidation;
 mod conditions;
