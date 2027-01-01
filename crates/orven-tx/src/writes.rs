@@ -195,6 +195,10 @@ impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
             return Err(orven_catalog::CatalogError::Missing.into());
         }
         check_key(key)?;
+        self.mutation_epoch = self
+            .mutation_epoch
+            .checked_add(1)
+            .ok_or(TransactionError::Limit)?;
         if let Some(bytes) = after
             && bytes.len() > self.limits.maximum_bytes()
         {

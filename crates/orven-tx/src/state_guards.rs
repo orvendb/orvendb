@@ -100,7 +100,7 @@ pub(crate) struct StateDeadline {
 }
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct StateDependencyEvidence {
-    edge: orven_dependency::DependencyEdge,
+    pub(crate) edge: orven_dependency::DependencyEdge,
     revision: Revision,
 }
 pub(crate) struct StateGuardEvaluation {
@@ -328,6 +328,25 @@ impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
         }
         observed.examined = 0;
         Ok(observed)
+    }
+    pub(crate) fn evaluate_state_guard_advisory(
+        &mut self,
+        request: &StateGuardRequest,
+        authority: &dyn StateAuthorizer,
+        cancel: &CancellationToken,
+    ) -> Result<StateGuardEvaluation, TransactionError> {
+        let guards = std::mem::take(&mut self.lifecycle_guards);
+        let deadline = self.lifecycle_commit.deadline.take();
+        let state_deadline = self.lifecycle_commit.state_deadline.take();
+        let required = self.lifecycle_commit.required;
+        self.lifecycle_commit.required = false;
+        let result =
+            self.evaluate_state_guard(request, authority, StateGuardLimits::default(), cancel);
+        self.lifecycle_guards = guards;
+        self.lifecycle_commit.deadline = deadline;
+        self.lifecycle_commit.state_deadline = state_deadline;
+        self.lifecycle_commit.required = required;
+        result
     }
     pub(crate) fn evaluate_state_guard(
         &mut self,

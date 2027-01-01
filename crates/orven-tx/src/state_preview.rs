@@ -1,7 +1,8 @@
 use crate::{StateAuthorizer, StateOperation, Transaction, TransactionError};
 use orven_core::{cancellation::CancellationToken, page::PageReader};
-use orven_state::{RecordState, StateError, StateMachineDefinition};
+use orven_state::{RecordState, StateError, StateMachineDefinition, StateValue};
 pub struct StateUpdateCursor {
+    epoch: u64,
     root: orven_storage::tree::TreeRoot,
     transaction: orven_core::identifier::TransactionId,
     definition: StateMachineDefinition,
@@ -30,16 +31,17 @@ impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
             None,
             &mut |r| authority.authorize(r),
         )?;
+        definition.encode()?;
         self.validate_state_definition_types(definition, cancel)?;
         if cursor.is_some_and(|c| {
-            !c.root.same_version(self.snapshot_root())
+            c.epoch != self.mutation_epoch
+                || !c.root.same_version(self.snapshot_root())
                 || &c.transaction != self.identity().id()
                 || &c.definition != definition
         }) {
             return Err(StateError::Scope.into());
         }
-        let latest = self
-            .latest_state_machine(&definition.id, cancel)?
+        self.latest_state_machine(&definition.id, cancel)?
             .ok_or(StateError::Missing)?;
         let mut prefix = definition.id.collection()?.as_str().as_bytes().to_vec();
         prefix.push(0);
@@ -53,7 +55,7 @@ impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
         let inspected = page.keys.len();
         let after = page.keys.last().cloned();
         let mut records = Vec::new();
-        if latest.definition != *definition {
+        {
             for key in page.keys {
                 cancel.check()?;
                 let bytes = self
@@ -72,12 +74,22 @@ impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
                     {
                         return Err(StateError::Encoding.into());
                     }
-                    records.push(state);
+                    let retained = self
+                        .state_machine_version(
+                            &state.binding.id,
+                            state.binding.policy.version(),
+                            cancel,
+                        )?
+                        .ok_or(StateError::Encoding)?;
+                    if retained.definition != *definition {
+                        records.push(state);
+                    }
                 }
             }
         }
         let next = if page.more {
             Some(StateUpdateCursor {
+                epoch: self.mutation_epoch,
                 root: self.snapshot_root().clone(),
                 transaction: self.identity().id().clone(),
                 definition: definition.clone(),

@@ -52,7 +52,11 @@ impl BoundScript<'_, '_> {
         statement: usize,
         cancel: &CancellationToken,
     ) -> Result<bool, ExecutionError> {
-        self.metadata_dependent_query(statement, &["state", "stateVersion"], cancel)
+        self.metadata_dependent_query(
+            statement,
+            &["state", "stateVersion", "stateRevision"],
+            cancel,
+        )
     }
     fn metadata_dependent_query(
         &self,

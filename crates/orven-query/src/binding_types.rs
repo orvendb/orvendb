@@ -161,7 +161,7 @@ impl BoundScript<'_, '_> {
                 text.parse::<orven_core::RecordId>()
                     .map_err(|_| self.bad(value))?;
             }
-            [PathSegment::Field(name)] if name.as_str() == "revision" => {
+            [PathSegment::Field(name)] if matches!(name.as_str(), "revision" | "stateRevision") => {
                 text.parse::<orven_core::Revision>()
                     .map_err(|_| self.bad(value))?;
             }

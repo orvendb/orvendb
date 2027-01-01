@@ -114,7 +114,7 @@ impl ExpressionParser<'_, '_> {
         let root = if special_valid && segments.len() == 1 {
             PathRoot::Metadata
         } else if special_meta && segments.len() > 1 {
-            if !matches!(segments.get(1), Some(PathSegment::Field(name)) if matches!(name.as_str(), "id" | "revision" | "valid" | "lifecycle" | "state" | "stateVersion"))
+            if !matches!(segments.get(1), Some(PathSegment::Field(name)) if matches!(name.as_str(), "id" | "revision" | "valid" | "lifecycle" | "state" | "stateVersion" | "stateRevision"))
             {
                 return Err(LanguageError::new(
                     ErrorCode::InvalidIdentifier,

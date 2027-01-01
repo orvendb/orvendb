@@ -53,6 +53,10 @@ impl StateValue for StateAudit {
             {
                 return Err(StateError::Invalid);
             }
+        } else if self.before.binding.id != self.after.binding.id
+            || self.before.binding.policy.version() >= self.after.binding.policy.version()
+        {
+            return Err(StateError::Invalid);
         }
         Ok(())
     }

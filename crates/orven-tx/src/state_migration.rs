@@ -10,14 +10,8 @@ pub(crate) struct StateMigrationChange {
     pub authority: Arc<dyn StateAuthorizer>,
 }
 impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
-    fn authorize_state_migration(
-        &self,
-        change: &StateMigrationChange,
-    ) -> Result<(), TransactionError> {
-        if change.authority.actor() != Some(change.actor.as_str()) {
-            return Err(StateError::Denied.into());
-        }
-        let requirement = StateRequirement {
+    fn state_migration_requirement(&self, change: &StateMigrationChange) -> StateRequirement {
+        StateRequirement {
             operation: StateOperation::MigrateState,
             branch: self.identity().branch().clone(),
             machine: change.before.binding.id.clone(),
@@ -32,7 +26,16 @@ impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
             dependency: None,
             indexed: None,
             validity: None,
-        };
+        }
+    }
+    fn authorize_state_migration(
+        &self,
+        change: &StateMigrationChange,
+    ) -> Result<(), TransactionError> {
+        if change.authority.actor() != Some(change.actor.as_str()) {
+            return Err(StateError::Denied.into());
+        }
+        let requirement = self.state_migration_requirement(change);
         if !change.authority.authorize(&requirement) {
             return Err(StateError::Denied.into());
         }
@@ -158,6 +161,12 @@ impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
             )?;
             crate::state_diagnostics::StateCounters::increment(&self.state_counters.migrations, 1);
             outcomes.push(change.after.clone());
+            self.guard_state_authority(crate::state_commit::StateCommitAuthority {
+                counters: self.state_counters.clone(),
+                authority: change.authority.clone(),
+                actor: change.actor.clone(),
+                requirements: vec![self.state_migration_requirement(&change)],
+            })?;
             self.state_migrations.push(change);
         }
         Ok((self, outcomes))

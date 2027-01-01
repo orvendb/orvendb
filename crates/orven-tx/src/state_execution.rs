@@ -163,6 +163,7 @@ impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
             },
             cancel,
         )?;
+        self.guard_transition_authority(&request, &before, &evaluation, authority.clone(), &actor)?;
         self.state_transitions.try_reserve(1)?;
         self.state_transitions.push(StateTransitionChange {
             write,

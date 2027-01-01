@@ -1,8 +1,6 @@
 use crate::{StateAuthorizer, StateGuardRequest, StateOperation, Transaction, TransactionError};
 use orven_core::{cancellation::CancellationToken, page::PageReader};
-use orven_state::{
-    StateError, StateGuardLimits, StateGuardWork, StateMachineBinding, StateTransition,
-};
+use orven_state::{StateError, StateGuardWork, StateMachineBinding, StateTransition};
 pub struct StateTransitionExplanation {
     pub binding: StateMachineBinding,
     pub rule: StateTransition,
@@ -31,12 +29,8 @@ impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
             .definition
             .transition(&request.transition, &view.state.state)?
             .clone();
-        let (work, rejection) = match self.evaluate_state_guard(
-            request,
-            authority,
-            StateGuardLimits::default(),
-            cancel,
-        ) {
+        let (work, rejection) = match self.evaluate_state_guard_advisory(request, authority, cancel)
+        {
             Ok(evaluation) => (Some(evaluation.work), None),
             Err(TransactionError::State(error))
                 if error.kind() != orven_core::ErrorKind::Corruption =>

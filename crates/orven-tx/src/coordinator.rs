@@ -229,6 +229,7 @@ impl TransactionCoordinator {
         let roots = orven_catalog::CatalogRoots::load(reader, pin.root(), cancel)?;
         cancel.check()?;
         Ok(Transaction {
+            mutation_epoch: 0,
             state_counters: self.state_counters.clone(),
             state_migrations: Vec::new(),
             state_event_sequence: None,
@@ -241,6 +242,7 @@ impl TransactionCoordinator {
             dependency_guards: Vec::new(),
             dependency_generation: 0,
             lifecycle_commit: crate::lifecycle_commit::LifecycleCommitCheck {
+                state_authorities: Vec::new(),
                 state_deadline: None,
                 source: None,
                 tracker: self.clock_tracker.clone(),

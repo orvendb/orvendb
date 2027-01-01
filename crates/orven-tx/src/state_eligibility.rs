@@ -1,7 +1,7 @@
 use crate::{StateAuthorizer, StateGuardRequest, Transaction, TransactionError};
 use orven_core::{Revision, cancellation::CancellationToken, page::PageReader};
 use orven_dependency::DependencyRecord;
-use orven_state::{StateError, StateGuardLimits, StateTransitionId};
+use orven_state::{StateError, StateTransitionId};
 pub struct StateEligibility {
     pub transition: StateTransitionId,
     pub rejection: Option<StateError>,
@@ -48,12 +48,7 @@ impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
                 expected_document: Revision::from_bytes(view.state.document),
                 expected_state: Revision::from_bytes(view.state.revision),
             };
-            let rejection = match self.evaluate_state_guard(
-                &request,
-                authority,
-                StateGuardLimits::default(),
-                cancel,
-            ) {
+            let rejection = match self.evaluate_state_guard_advisory(&request, authority, cancel) {
                 Ok(_) => None,
                 Err(TransactionError::State(e))
                     if e.kind() != orven_core::ErrorKind::Corruption =>

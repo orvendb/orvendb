@@ -22,6 +22,37 @@ fn request_key(
     Ok(key)
 }
 impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
+    fn state_request_version(
+        &mut self,
+        receipt: &StateRequestReceipt,
+        cancel: &CancellationToken,
+    ) -> Result<orven_state::StateMachineVersion, TransactionError> {
+        let version = self
+            .state_machine_version(
+                &receipt.outcome.binding.id,
+                receipt.outcome.binding.policy.version(),
+                cancel,
+            )?
+            .ok_or(StateError::Encoding)?;
+        let key = crate::state_audit::audit_key(&receipt.outcome.record, receipt.outcome.revision);
+        let bytes = self
+            .read_bytes(&crate::state_root("audit")?, &key, 65536, cancel)?
+            .ok_or(StateError::Encoding)?;
+        let audit = orven_state::StateAudit::decode_in_scope(
+            &bytes,
+            crate::dependency_scope(self.identity().branch())?,
+        )?;
+        if version.binding() != receipt.outcome.binding
+            || audit.after != receipt.outcome
+            || audit.before.document != receipt.expected_document
+            || audit.before.revision != receipt.expected_state
+            || audit.rule.as_ref() != Some(&receipt.transition)
+            || audit.actor != receipt.actor
+        {
+            return Err(StateError::Encoding.into());
+        }
+        Ok(version)
+    }
     pub fn state_transition_request(
         &mut self,
         record: &orven_dependency::DependencyRecord,
@@ -36,6 +67,7 @@ impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
             .map(|b| StateRequestReceipt::decode(&b))
             .transpose()?;
         if let Some(receipt) = &receipt {
+            self.state_request_version(receipt, cancel)?;
             if &receipt.outcome.record != record {
                 return Err(StateError::Encoding.into());
             }
@@ -98,13 +130,7 @@ impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
             {
                 return Err(StateError::Denied.into());
             }
-            let machine = self
-                .state_machine_version(
-                    &receipt.outcome.binding.id,
-                    receipt.outcome.binding.policy.version(),
-                    cancel,
-                )?
-                .ok_or(StateError::Encoding)?;
+            let machine = self.state_request_version(&receipt, cancel)?;
             let rule = machine
                 .definition
                 .transition(&request.transition, &request.transition.from)?;

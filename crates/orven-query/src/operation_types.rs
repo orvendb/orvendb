@@ -47,7 +47,7 @@ impl<R: PageReader + ?Sized> PinnedCatalog<'_, '_, R> {
             }
             return Ok(InferredType {
                 kind: Some(crate::lifecycle_context::metadata_type(path)),
-                nullable: matches!(path.segments().first(),Some(PathSegment::Field(name)) if matches!(name.as_str(),"state"|"stateVersion")),
+                nullable: matches!(path.segments().first(),Some(PathSegment::Field(name)) if matches!(name.as_str(),"state"|"stateVersion"|"stateRevision")),
                 may_be_missing: false,
             });
         }

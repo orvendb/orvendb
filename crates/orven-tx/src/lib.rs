@@ -1,3 +1,4 @@
+mod state_commit;
 mod state_diagnostics;
 pub use state_diagnostics::{StateDurableDiagnostics, StateRuntimeDiagnostics};
 mod state_delta;

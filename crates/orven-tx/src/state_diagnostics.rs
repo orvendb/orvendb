@@ -5,6 +5,7 @@ use orven_core::{cancellation::CancellationToken, page::PageReader};
 use std::sync::atomic::{AtomicU64, Ordering};
 #[derive(Default)]
 pub(crate) struct StateCounters {
+    pub commit_rejections: AtomicU64,
     pub attempts: AtomicU64,
     pub rejected: AtomicU64,
     pub staged: AtomicU64,
@@ -21,6 +22,7 @@ impl StateCounters {
 }
 #[derive(Clone, Copy, Debug)]
 pub struct StateRuntimeDiagnostics {
+    pub rejected_commit_authorization_checks: u64,
     pub transition_attempts: u64,
     pub rejected_transition_attempts: u64,
     pub staged_transitions: u64,
@@ -32,6 +34,7 @@ impl TransactionCoordinator {
     pub fn state_runtime_diagnostics(&self) -> StateRuntimeDiagnostics {
         let c = &self.state_counters;
         StateRuntimeDiagnostics {
+            rejected_commit_authorization_checks: c.commit_rejections.load(Ordering::Relaxed),
             transition_attempts: c.attempts.load(Ordering::Relaxed),
             rejected_transition_attempts: c.rejected.load(Ordering::Relaxed),
             staged_transitions: c.staged.load(Ordering::Relaxed),

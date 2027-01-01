@@ -18,6 +18,12 @@ fn details(
             state.map_or(V::Null, |s| V::String(s.state.as_str().into())),
         ),
         (
+            "businessStateRevision".into(),
+            state.map_or(V::Null, |s| {
+                V::String(orven_core::Revision::from_bytes(s.revision).to_string())
+            }),
+        ),
+        (
             "stateVersion".into(),
             state.map_or(V::Null, |s| V::Unsigned(s.binding.policy.version())),
         ),
