@@ -1,3 +1,5 @@
+mod time;
+pub use time::StateTimeGuard;
 mod field;
 pub use field::{
     StateComparison, StateFieldGuard, StateFieldKind, StateFieldView, StateGuardLiteral,

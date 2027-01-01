@@ -31,6 +31,10 @@ impl StateGuardEvidence {
         &self.transaction
     }
 }
+pub(crate) struct StateDeadline {
+    pub rule: StateTransitionId,
+    pub before: orven_core::clock::Timestamp,
+}
 pub(crate) struct StateGuardEvaluation {
     pub binding: StateMachineBinding,
 }
@@ -40,6 +44,33 @@ pub(crate) struct StateGuardCheck {
     authority: Arc<dyn StateAuthorizer>,
 }
 impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
+    pub(crate) fn guard_state_deadline(
+        &mut self,
+        rule: &StateTransitionId,
+        end: Option<orven_core::clock::Timestamp>,
+    ) -> Result<(), TransactionError> {
+        self.guard_deadline(end);
+        if let Some(end) = end
+            && self
+                .lifecycle_commit
+                .state_deadline
+                .as_ref()
+                .is_none_or(|old| end < old.before)
+        {
+            if self.lifecycle_commit.state_deadline.is_none() {
+                if self.tracked_bytes().saturating_add(4096) > self.limits.maximum_bytes() {
+                    return Err(StateError::Limit.into());
+                }
+                self.read_bytes = self.read_bytes.saturating_add(4096);
+            }
+            self.lifecycle_commit.state_deadline = Some(StateDeadline {
+                rule: rule.clone(),
+                before: end,
+            });
+        }
+        Ok(())
+    }
+
     pub(crate) fn evaluate_state_guard(
         &mut self,
         request: &StateGuardRequest,
@@ -122,6 +153,18 @@ impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
             cancel.check()?;
             let pass = match clause {
                 StateGuardClause::Truth(value) => *value,
+                StateGuardClause::Time(guard) => {
+                    let pass = guard.evaluate(self.clock())?;
+                    if pass {
+                        self.guard_state_deadline(
+                            &request.transition,
+                            guard
+                                .before
+                                .map(orven_core::clock::Timestamp::from_unix_micros),
+                        )?;
+                    }
+                    pass
+                }
                 StateGuardClause::Field(guard) => guard.evaluate(expected, staged)?,
             };
             if !pass {

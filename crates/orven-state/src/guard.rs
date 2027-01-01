@@ -3,6 +3,7 @@ use serde::{Deserialize, Serialize};
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub enum StateGuardClause {
+    Time(crate::StateTimeGuard),
     Field(crate::StateFieldGuard),
     Truth(bool),
 }
@@ -28,6 +29,7 @@ impl StateGuard {
         for clause in &self.all {
             match clause {
                 StateGuardClause::Field(f) => f.validate()?,
+                StateGuardClause::Time(t) => t.validate()?,
                 StateGuardClause::Truth(_) => {}
             }
         }

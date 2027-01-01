@@ -6,8 +6,10 @@ use orven_core::{
     page::PageReader,
 };
 use orven_lifecycle::{ClockTracker, LifecycleError};
+use orven_state::StateValue;
 use std::sync::Arc;
 pub(crate) struct LifecycleCommitCheck {
+    pub(crate) state_deadline: Option<crate::state_guards::StateDeadline>,
     pub(crate) source: Option<Arc<dyn AuthoritativeClock>>,
     pub(crate) tracker: Arc<ClockTracker>,
     pub(crate) context: ClockContext,
@@ -24,6 +26,12 @@ impl LifecycleCommitCheck {
                 }
                 _ => self.context.effective_time(),
             };
+            if let Some(state) = &self.state_deadline
+                && now >= state.before
+            {
+                state.rule.validate()?;
+                return Err(orven_state::StateError::Guard.into());
+            }
             if self.deadline.is_some_and(|end| now >= end) {
                 return Err(LifecycleError::Expired.into());
             }

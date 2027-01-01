@@ -230,6 +230,7 @@ impl TransactionCoordinator {
             dependency_guards: Vec::new(),
             dependency_generation: 0,
             lifecycle_commit: crate::lifecycle_commit::LifecycleCommitCheck {
+                state_deadline: None,
                 source: None,
                 tracker: self.clock_tracker.clone(),
                 context: clock,
