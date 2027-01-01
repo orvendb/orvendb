@@ -17,6 +17,34 @@ impl HistoricalRoot {
     }
 }
 impl RootRegistry {
+    pub fn pin_as_of_time<R: PageReader + ?Sized>(
+        &self,
+        reader: &TreeReader<'_, R>,
+        branch: &BranchIdentity,
+        at: orven_core::clock::Timestamp,
+        cancel: &CancellationToken,
+    ) -> Result<HistoricalRoot, BranchError> {
+        let catalog_pin = self.pin_catalog(cancel)?;
+        let catalog = BranchCatalog::open(reader, catalog_pin.root(), cancel)?;
+        let entry = catalog
+            .history_as_of_time(branch, at, cancel)?
+            .ok_or(BranchError::MissingSnapshot)?;
+        self.pin_history_entry(entry, cancel)
+    }
+    pub fn pin_named_checkpoint<R: PageReader + ?Sized>(
+        &self,
+        reader: &TreeReader<'_, R>,
+        name: &str,
+        cancel: &CancellationToken,
+    ) -> Result<RootPin, BranchError> {
+        let catalog_pin = self.pin_catalog(cancel)?;
+        let catalog = BranchCatalog::open(reader, catalog_pin.root(), cancel)?;
+        let checkpoint = catalog
+            .named_checkpoint(name, cancel)?
+            .ok_or(BranchError::MissingSnapshot)?;
+        self.pin_snapshot(checkpoint.snapshot.reference(), cancel)
+    }
+
     pub fn pin_catalog(&self, cancel: &CancellationToken) -> Result<RootPin, BranchError> {
         cancel.check()?;
         let mut state = self.lock()?;
