@@ -1,3 +1,5 @@
+mod request;
+pub use request::StateRequestReceipt;
 mod audit;
 pub use audit::{StateAudit, StateEvent};
 mod budget;

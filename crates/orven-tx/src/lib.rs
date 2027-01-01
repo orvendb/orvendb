@@ -1,4 +1,5 @@
 mod state_events;
+mod state_requests;
 pub use state_events::{StateEventCursor, StateEventPage};
 mod state_audit;
 mod state_effects;
