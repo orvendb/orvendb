@@ -1,3 +1,5 @@
+mod history_retention;
+pub use history_retention::{HistoryOperation, HistoryRequirement, HistoryRetention};
 mod common_ancestor;
 mod history_page;
 pub use history_page::{HistoryCursor, HistoryView, TemporalHistoryPage};
