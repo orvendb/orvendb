@@ -98,6 +98,9 @@ impl TransactionCoordinator {
                 error
             });
         }
+        transaction.validate_dependency_mutations(cancel)?;
+        transaction.propagate_dependencies(cancel)?;
+        transaction.validate_dependency_reactivations(cancel)?;
         transaction.validate_lifecycle_guards(cancel)?;
         transaction.maintain_indexes(cancel)?;
         Ok(crate::ValidatedTransaction {
@@ -215,6 +218,11 @@ impl TransactionCoordinator {
         let roots = orven_catalog::CatalogRoots::load(reader, pin.root(), cancel)?;
         cancel.check()?;
         Ok(Transaction {
+            dependency_event_sequence: None,
+            dependency_reactivations: Vec::new(),
+            dependency_reservations: Vec::new(),
+            dependency_guards: Vec::new(),
+            dependency_generation: 0,
             lifecycle_commit: crate::lifecycle_commit::LifecycleCommitCheck {
                 source: None,
                 tracker: self.clock_tracker.clone(),

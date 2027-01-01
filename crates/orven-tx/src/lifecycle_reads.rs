@@ -97,7 +97,7 @@ impl<R: PageReader + ?Sized> DocumentSnapshot<'_, '_, R> {
             orven_lifecycle::evaluate_validity(&doc, meta.as_ref(), policy.as_ref(), time.context)?;
         Ok(Some((doc, status)))
     }
-    pub fn lifecycle_status(
+    pub(crate) fn base_lifecycle_status(
         &self,
         collection: &CollectionId,
         id: &RecordId,
@@ -115,13 +115,23 @@ impl<R: PageReader + ?Sized> DocumentSnapshot<'_, '_, R> {
         time: &LifecycleReadTime,
         cancel: &CancellationToken,
     ) -> Result<Option<orven_document::StoredDocument>, TransactionError> {
-        Ok(self
-            .evaluated_lifecycle(collection, id, time, cancel)?
-            .and_then(|(doc, status)| status.is_active().then_some(doc)))
+        if self
+            .lifecycle_status(collection, id, time, cancel)?
+            .is_some_and(EffectiveValidity::is_active)
+        {
+            self.document(
+                collection,
+                id,
+                orven_document::ValueLimits::default(),
+                cancel,
+            )
+        } else {
+            Ok(None)
+        }
     }
 }
 impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
-    pub fn lifecycle_status(
+    pub(crate) fn base_lifecycle_status(
         &mut self,
         collection: &CollectionId,
         id: &RecordId,
@@ -187,5 +197,30 @@ impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
         } else {
             Ok(None)
         }
+    }
+}
+
+impl<R: PageReader + ?Sized> DocumentSnapshot<'_, '_, R> {
+    pub fn lifecycle_status(
+        &self,
+        collection: &CollectionId,
+        id: &RecordId,
+        time: &LifecycleReadTime,
+        cancel: &CancellationToken,
+    ) -> Result<Option<EffectiveValidity>, TransactionError> {
+        let record = crate::dependency_storage::dependency_record(self.branch(), collection, id)?;
+        self.dependency_validity(&record, time, cancel)
+    }
+}
+impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
+    pub fn lifecycle_status(
+        &mut self,
+        collection: &CollectionId,
+        id: &RecordId,
+        cancel: &CancellationToken,
+    ) -> Result<Option<EffectiveValidity>, TransactionError> {
+        let record =
+            crate::dependency_storage::dependency_record(self.identity().branch(), collection, id)?;
+        self.dependency_validity(&record, cancel)
     }
 }

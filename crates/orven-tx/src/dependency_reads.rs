@@ -1,0 +1,141 @@
+use crate::{
+    DocumentSnapshot, LifecycleReadTime, Transaction, TransactionError,
+    dependency_storage::{dependency_root, dependency_scope, snapshot_dependency_keys},
+};
+use orven_core::{cancellation::CancellationToken, page::PageReader};
+use orven_dependency::DependencyValue;
+use orven_dependency::{
+    DependencyError, DependencyId, DependencyNode, DependencyObservation, DependencyRecord,
+    evaluate_dependency_graph,
+};
+use orven_lifecycle::EffectiveValidity;
+use std::collections::BTreeMap;
+impl<R: PageReader + ?Sized> DocumentSnapshot<'_, '_, R> {
+    pub(crate) fn dependency_graph_evaluation(
+        &self,
+        time: &LifecycleReadTime,
+        cancel: &CancellationToken,
+    ) -> Result<BTreeMap<DependencyRecord, DependencyNode>, TransactionError> {
+        self.check_lifecycle_time(time)?;
+        let keys = snapshot_dependency_keys(
+            self.reader,
+            self.root(),
+            &dependency_root("edges")?,
+            b"",
+            None,
+            8192,
+            cancel,
+        )?;
+        if keys.more {
+            return Err(DependencyError::Limit.into());
+        }
+        let scope = dependency_scope(self.branch())?;
+        let mut edges = Vec::new();
+        let mut bytes = 0usize;
+        for key in keys.keys {
+            let name = std::str::from_utf8(&key).map_err(|_| DependencyError::Encoding)?;
+            let id = DependencyId::new(scope.clone(), name)?;
+            let edge = self
+                .dependency_edge(&id, cancel)?
+                .ok_or(DependencyError::Encoding)?;
+            if self
+                .dependency_policy_version(&id, edge.policy.version(), cancel)?
+                .as_ref()
+                != Some(&edge)
+            {
+                return Err(DependencyError::Policy.into());
+            }
+            bytes = bytes.saturating_add(edge.encode()?.len().saturating_mul(3));
+            if bytes > 67_108_864 {
+                return Err(DependencyError::Limit.into());
+            }
+            edges.push(edge);
+        }
+        evaluate_dependency_graph(
+            &edges,
+            self.dependency_graph_limits(cancel)?,
+            cancel,
+            |record| {
+                let reference = record.reference()?;
+                let present = orven_catalog::CatalogView::new(self.reader, self.root())
+                    .collection(
+                        orven_catalog::CollectionSelector::Id(reference.collection()),
+                        cancel,
+                    )?
+                    .is_some_and(|c| !c.is_retired());
+                let document = if present {
+                    self.document(
+                        reference.collection(),
+                        reference.record(),
+                        orven_document::ValueLimits::default(),
+                        cancel,
+                    )?
+                } else {
+                    None
+                };
+                let validity = if present {
+                    self.base_lifecycle_status(
+                        reference.collection(),
+                        reference.record(),
+                        time,
+                        cancel,
+                    )?
+                } else {
+                    None
+                };
+                Ok((
+                    DependencyObservation {
+                        present: document.is_some(),
+                        revision: document.as_ref().map(|d| d.revision()),
+                        validity,
+                    },
+                    self.dependency_state(record, cancel)?,
+                ))
+            },
+        )
+    }
+    pub fn dependency_validity(
+        &self,
+        record: &DependencyRecord,
+        time: &LifecycleReadTime,
+        cancel: &CancellationToken,
+    ) -> Result<Option<EffectiveValidity>, TransactionError> {
+        self.check_lifecycle_time(time)?;
+        record.validate_scope(&dependency_scope(self.branch())?)?;
+        let reference = record.reference()?;
+        let base =
+            self.base_lifecycle_status(reference.collection(), reference.record(), time, cancel)?;
+        if !base.is_some_and(EffectiveValidity::is_active) {
+            return Ok(base);
+        }
+        if let Some(node) = self.dependency_graph_evaluation(time, cancel)?.get(record) {
+            return Ok(node.status());
+        }
+        Ok(self
+            .dependency_state(record, cancel)?
+            .map(|s| s.status())
+            .or(base))
+    }
+}
+impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
+    pub fn dependency_validity(
+        &mut self,
+        record: &DependencyRecord,
+        cancel: &CancellationToken,
+    ) -> Result<Option<EffectiveValidity>, TransactionError> {
+        record.validate_scope(&dependency_scope(self.identity().branch())?)?;
+        let reference = record.reference()?;
+        let base =
+            self.base_lifecycle_status(reference.collection(), reference.record(), cancel)?;
+        if !base.is_some_and(EffectiveValidity::is_active) {
+            return Ok(base);
+        }
+        if let Some(node) = self.dependency_graph_evaluation(cancel)?.get(record) {
+            return Ok(node.status());
+        }
+        Ok(self
+            .dependency_state(record, cancel)?
+            .map(|s| s.status())
+            .or(base))
+    }
+}
