@@ -5,6 +5,12 @@ use serde::{Deserialize, Serialize};
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub enum DecisionEvidence {
+    Exists {
+        scope: DecisionScope,
+        collection: String,
+        record: String,
+        present: bool,
+    },
     Revision {
         scope: DecisionScope,
         collection: String,
@@ -16,7 +22,7 @@ pub enum DecisionEvidence {
 impl DecisionEvidence {
     pub fn scope(&self) -> &DecisionScope {
         match self {
-            Self::Revision { scope, .. } => scope,
+            Self::Revision { scope, .. } | Self::Exists { scope, .. } => scope,
         }
     }
     pub fn validate(&self, destination: &DecisionScope) -> Result<(), DecisionError> {
@@ -26,6 +32,9 @@ impl DecisionEvidence {
         }
         match self {
             Self::Revision {
+                collection, record, ..
+            }
+            | Self::Exists {
                 collection, record, ..
             } => {
                 collection

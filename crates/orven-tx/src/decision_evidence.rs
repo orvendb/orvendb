@@ -73,6 +73,21 @@ impl<R: PageReader + ?Sized> DocumentSnapshot<'_, '_, R> {
     ) -> Result<(), TransactionError> {
         evidence.validate(&crate::dependency_scope(self.branch())?)?;
         match evidence {
+            DecisionEvidence::Exists {
+                collection,
+                record,
+                present,
+                ..
+            } => {
+                let collection = collection.parse().map_err(|_| DecisionError::Invalid)?;
+                let id = record.parse().map_err(|_| DecisionError::Invalid)?;
+                let observed = self
+                    .comparison_record(&collection, &id, cancel)?
+                    .is_some_and(|d| !d.is_deleted());
+                if observed != *present {
+                    return Err(DecisionError::Stale.into());
+                }
+            }
             DecisionEvidence::Revision {
                 collection,
                 record,
@@ -92,5 +107,39 @@ impl<R: PageReader + ?Sized> DocumentSnapshot<'_, '_, R> {
             }
         }
         Ok(())
+    }
+}
+
+impl<R: PageReader + ?Sized> DocumentSnapshot<'_, '_, R> {
+    pub fn capture_decision_existence(
+        &self,
+        collection: &CollectionId,
+        id: &RecordId,
+        present: bool,
+        authority: &dyn DecisionAuthorizer,
+        cancel: &CancellationToken,
+    ) -> Result<DecisionEvidence, TransactionError> {
+        let scope = crate::dependency_scope(self.branch())?;
+        let (actor, requirement) = evidence_access(
+            authority,
+            &scope,
+            DecisionResource::Record {
+                collection: collection.as_str().into(),
+                record: id.as_str().into(),
+            },
+        )?;
+        let observed = self
+            .comparison_record(collection, id, cancel)?
+            .is_some_and(|d| !d.is_deleted());
+        if observed != present {
+            return Err(DecisionError::Stale.into());
+        }
+        evidence_return(authority, &actor, &requirement)?;
+        Ok(DecisionEvidence::Exists {
+            scope,
+            collection: collection.as_str().into(),
+            record: id.as_str().into(),
+            present,
+        })
     }
 }
