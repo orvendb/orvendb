@@ -77,6 +77,14 @@ fn guard_error(
             StateError::Denied => StateGuardRejection::Actor,
             StateError::Guard => StateGuardRejection::Condition,
         },
+        TransactionError::Dependency(_) | TransactionError::Lifecycle(_) => match error.kind() {
+            orven_core::ErrorKind::ResourceExhausted => StateGuardRejection::Budget,
+            orven_core::ErrorKind::PermissionDenied => StateGuardRejection::Scope,
+            orven_core::ErrorKind::Conflict => StateGuardRejection::StaleEvidence,
+            orven_core::ErrorKind::NotFound => StateGuardRejection::Missing,
+            orven_core::ErrorKind::InvalidInput => StateGuardRejection::Dependency,
+            _ => return error,
+        },
         _ => return error,
     };
     StateError::rejected(&request.transition, clause, reason).into()
@@ -537,7 +545,14 @@ impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
                         }
                     }
                     StateGuardClause::Time(guard) => {
-                        let pass = guard.evaluate(self.clock())?;
+                        let pass = guard.evaluate(self.clock()).map_err(|error| match error {
+                            StateError::Denied => StateError::rejected(
+                                &request.transition,
+                                Some(index),
+                                StateGuardRejection::Clock,
+                            ),
+                            other => other,
+                        })?;
                         if pass {
                             self.guard_state_deadline(
                                 &request.transition,

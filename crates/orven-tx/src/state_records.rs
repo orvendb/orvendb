@@ -70,6 +70,47 @@ impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
         &mut self,
         cancel: &CancellationToken,
     ) -> Result<(), TransactionError> {
+        let active = state_root("active")?;
+        if self.roots.get(&active).is_some() || self.writes.iter().any(|w| w.root == active) {
+            let documents: Vec<_> = self
+                .writes
+                .iter()
+                .filter(|w| w.root.kind() == orven_catalog::RootKind::Collection)
+                .map(|w| (w.root.name().to_owned(), w.key.clone()))
+                .collect();
+            for (collection, key) in documents {
+                cancel.check()?;
+                let collection: orven_core::CollectionId =
+                    collection.parse().map_err(|_| StateError::Encoding)?;
+                if self.state_machine(&collection, cancel)?.is_none() {
+                    continue;
+                }
+                let id: orven_core::RecordId = std::str::from_utf8(&key)
+                    .map_err(|_| StateError::Encoding)?
+                    .parse()
+                    .map_err(|_| StateError::Encoding)?;
+                let metadata = self.document_metadata(&collection, cancel)?;
+                let current = self.read_stored_document(
+                    &metadata,
+                    &id,
+                    orven_document::ValueLimits::default(),
+                    cancel,
+                )?;
+                if current.is_some_and(|doc| !doc.is_deleted())
+                    && self.record_state(&collection, &id, cancel)?.is_none()
+                {
+                    let previous = DocumentSnapshot::new(self.reader, &self.pin)?.record(
+                        &collection,
+                        &id,
+                        orven_document::ValueLimits::default(),
+                        cancel,
+                    )?;
+                    if previous.is_none_or(|doc| doc.is_deleted()) {
+                        return Err(StateError::Conflict.into());
+                    }
+                }
+            }
+        }
         let root = state_root("records")?;
         let scope = crate::dependency_scope(self.identity().branch())?;
         let records = self

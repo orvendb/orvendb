@@ -74,12 +74,16 @@ impl StateMachineDefinition {
             transition.id = transition.id.clone().rebind(scope.clone())?;
             transition.guard.rebind(scope.clone())?;
         }
+        self.validate()?;
         Ok(self)
     }
 }
 impl StateValue for StateMachineDefinition {
     const FORMAT: &'static str = "ORVSTATEDEFINITION1";
     fn validate(&self) -> Result<(), StateError> {
+        if self.states.is_empty() || self.states.len() > 64 {
+            return Err(StateError::Limit);
+        }
         self.id.validate()?;
         self.initial.validate()?;
         if self.transitions.len() > 256 {
@@ -100,9 +104,6 @@ impl StateValue for StateMachineDefinition {
             if transition.terminal_exit && !source.terminal {
                 return Err(StateError::Invalid);
             }
-        }
-        if self.states.is_empty() || self.states.len() > 64 {
-            return Err(StateError::Limit);
         }
         let mut names = BTreeSet::new();
         for state in &self.states {
