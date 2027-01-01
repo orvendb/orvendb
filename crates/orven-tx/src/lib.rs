@@ -1,6 +1,7 @@
 mod dependency_budget;
 mod dependency_impact;
 mod dependency_propagation;
+mod dependency_reactivation;
 mod dependency_reads;
 mod dependency_state;
 pub use dependency_impact::DependencySourceChange;

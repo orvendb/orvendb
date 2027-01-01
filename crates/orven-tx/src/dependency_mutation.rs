@@ -9,6 +9,7 @@ use orven_dependency::{
 };
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum DependencyOperation {
+    Reactivate,
     Insert,
     Remove,
     Replace,

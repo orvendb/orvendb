@@ -21,6 +21,11 @@ impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
         for reservation in &self.dependency_reservations {
             affected.extend(reservation.targets.iter().cloned());
         }
+        affected.extend(
+            self.dependency_reactivations
+                .iter()
+                .map(|g| g.record.clone()),
+        );
         affected.extend(updates.iter().map(|s| s.record.clone()));
         let topology = DependencyTopology::new(edges, cancel)?;
         let seeds: Vec<_> = affected.iter().cloned().collect();
