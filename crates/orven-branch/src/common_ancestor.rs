@@ -49,7 +49,6 @@ impl<R: PageReader + ?Sized> BranchCatalog<'_, '_, R> {
                     .cloned(),
             };
             next = parent
-                .filter(|r| r != snapshot.reference())
                 .map(|r| self.read_snapshot(&r, cancel))
                 .transpose()?
                 .flatten();

@@ -19,16 +19,12 @@ impl<R: PageReader + ?Sized> BranchCatalog<'_, '_, R> {
             holds: 0,
             expired_entries: 0,
         };
-        for item in self
-            .reader
-            .range_prefix(
-                self.root(),
-                b"H",
-                TraversalLimits::new(65536)?,
-                cancel.clone(),
-            )?
-            .take(65537)
-        {
+        for item in self.reader.range_prefix(
+            self.root(),
+            b"H",
+            TraversalLimits::new(65536)?,
+            cancel.clone(),
+        )? {
             let item = item?;
             let LeafValue::Inline(bytes) = item.value.as_value() else {
                 return Err(BranchError::InvalidEncoding);
@@ -67,7 +63,7 @@ impl<R: PageReader + ?Sized> BranchCatalog<'_, '_, R> {
                     .retained_history_roots
                     .push(history.snapshot.root().clone());
             }
-            if result.expired_entries + result.retained_history_roots.len() > 65536 {
+            if result.retained_history_roots.len() > 65536 {
                 return Err(BranchError::RegistryLimit);
             }
         }

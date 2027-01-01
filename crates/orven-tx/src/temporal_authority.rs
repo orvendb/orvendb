@@ -43,9 +43,7 @@ impl TemporalCommitAuthority {
         }
         let cancel = CancellationToken::default();
         for head in &self.heads {
-            self.registry
-                .check_head(head, &cancel)
-                .map_err(|_| TemporalError::StalePlan)?;
+            check_temporal_head(&self.registry, head, &cancel)?;
         }
         if self.pins.iter().any(|p| !self.registry.owns_pin(p)) {
             return Err(TransactionError::ScopeMismatch);
@@ -81,4 +79,19 @@ impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
         self.lifecycle_commit.temporal_authorities.push(check);
         Ok(())
     }
+}
+
+pub(crate) fn check_temporal_head(
+    registry: &RootRegistry,
+    head: &HeadVersion,
+    cancel: &CancellationToken,
+) -> Result<(), TransactionError> {
+    registry
+        .check_head(head, cancel)
+        .map_err(|error| match error {
+            orven_branch::BranchError::StaleHead | orven_branch::BranchError::BranchMissing => {
+                TemporalError::StalePlan.into()
+            }
+            other => other.into(),
+        })
 }

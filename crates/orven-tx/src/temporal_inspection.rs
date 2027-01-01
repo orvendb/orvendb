@@ -49,6 +49,17 @@ impl<R: PageReader + ?Sized> DocumentSnapshot<'_, '_, R> {
         if fields.is_empty() || fields.len() > 64 {
             return Err(TransactionError::Limit);
         }
+        let path_bytes = fields
+            .iter()
+            .flat_map(|p| p.segments())
+            .map(|s| match s {
+                PathSegment::Field(name) => name.len().saturating_add(64),
+                PathSegment::Index(_) => 64,
+            })
+            .fold(0usize, usize::saturating_add);
+        if path_bytes > 65536 {
+            return Err(TransactionError::Limit);
+        }
         let actor = crate::temporal_authority::actor(authority)?;
         let mut requirements = Vec::new();
         for (index, field) in fields.iter().enumerate() {
@@ -80,7 +91,7 @@ impl<R: PageReader + ?Sized> DocumentSnapshot<'_, '_, R> {
             before_revision: before.as_ref().map(|d| d.revision()),
             after_revision: after.as_ref().map(|d| d.revision()),
             fields: Vec::new(),
-            result_memory_bytes: 0,
+            result_memory_bytes: path_bytes.saturating_mul(3),
         };
         for path in fields {
             cancel.check()?;

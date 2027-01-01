@@ -190,13 +190,14 @@ impl<R: PageReader + ?Sized> CatalogEdit<'_, '_, R> {
         if count == 0 {
             return Err(BranchError::InvalidEncoding);
         }
-        self.tree.apply_batch(
-            &[
-                Mutation::Remove(&key),
-                Mutation::Replace(&count_key, LeafValue::Inline(&(count - 1).to_be_bytes())),
-            ],
-            cancel,
-        )?;
+        let value = (count - 1).to_be_bytes();
+        let update = if count == 1 {
+            Mutation::Remove(&count_key)
+        } else {
+            Mutation::Replace(&count_key, LeafValue::Inline(&value))
+        };
+        self.tree
+            .apply_batch(&[Mutation::Remove(&key), update], cancel)?;
         Ok(())
     }
 }

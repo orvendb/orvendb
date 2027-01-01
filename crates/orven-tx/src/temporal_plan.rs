@@ -118,14 +118,6 @@ impl MergePlan {
                         &change.record,
                         cancel,
                     )?);
-                    if let Some(doc) = &change.source
-                        && doc.body().is_some()
-                        && orven_catalog::CatalogView::new(reader, c.root())
-                            .collection(orven_catalog::CollectionSelector::Id(&collection), cancel)?
-                            .is_some_and(|v| !v.is_retired())
-                    {
-                        conflicts.extend(c.unique_key_conflicts(&collection, doc, cancel)?);
-                    }
                 }
                 changes.push(change);
             }
@@ -134,6 +126,7 @@ impl MergePlan {
                 break;
             }
         }
+        conflicts.extend(c.proposed_unique_conflicts(&collection, &changes, cancel)?);
         conflicts.sort_by(|a, b| {
             a.record
                 .as_ref()

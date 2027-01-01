@@ -73,15 +73,10 @@ impl RootRegistry {
                 evaluated_at: now,
             });
         };
-        let head = catalog
+        let _head = catalog
             .read_entry(branch, cancel)?
             .ok_or(BranchError::BranchMissing)?;
-        let cutoff = head
-            .metadata()
-            .head()
-            .generation()
-            .get()
-            .saturating_sub(policy.keep_last);
+        let cutoff = catalog.history_retention_cutoff(branch, policy.keep_last, cancel)?;
         let page = catalog.history_page(
             branch,
             cursor.map(|c| c.after),
@@ -97,7 +92,7 @@ impl RootRegistry {
                     >= i128::from(policy.maximum_age_micros)
             });
             if !entry.expired
-                && entry.generation <= cutoff
+                && entry.generation < cutoff
                 && old
                 && catalog
                     .history_holds(entry.snapshot.reference(), cancel)?
@@ -125,5 +120,46 @@ impl RootRegistry {
             examined,
             evaluated_at: now,
         })
+    }
+}
+
+impl<R: PageReader + ?Sized> BranchCatalog<'_, '_, R> {
+    pub(crate) fn history_retention_cutoff(
+        &self,
+        branch: &BranchIdentity,
+        keep: u64,
+        cancel: &CancellationToken,
+    ) -> Result<u64, BranchError> {
+        if !(1..=65536).contains(&keep) {
+            return Err(BranchError::InvalidLimit);
+        }
+        let mut prefix = vec![b'H'];
+        prefix.extend_from_slice(&branch.bytes()?);
+        let mut count = 0u64;
+        let mut last = 0;
+        for item in self
+            .reader
+            .range_bounded_reverse(
+                self.root(),
+                orven_storage::tree::KeyRange::prefix(&prefix)?,
+                orven_storage::tree::TraversalLimits::new(65536)?,
+                cancel.clone(),
+            )?
+            .take(keep as usize)
+        {
+            let item = item?;
+            let orven_storage::tree::LeafValue::Inline(bytes) = item.value.as_value() else {
+                return Err(BranchError::InvalidEncoding);
+            };
+            let entry = CommitHistory::decode(bytes)?;
+            if item.key != crate::history::history_key(branch, entry.generation)?
+                || entry.snapshot.source_branch() != branch
+            {
+                return Err(BranchError::InvalidEncoding);
+            }
+            count += 1;
+            last = entry.generation;
+        }
+        Ok(if count == keep { last } else { 0 })
     }
 }

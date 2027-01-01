@@ -43,13 +43,13 @@ impl<R: PageReader + ?Sized> CatalogEdit<'_, '_, R> {
             .read_entry(entry.snapshot.source_branch(), cancel)?
             .ok_or(BranchError::BranchMissing)?;
         let now = crate::ttl::wall_now()?;
-        if entry.generation
-            > head
-                .metadata()
-                .head()
-                .generation()
-                .get()
-                .saturating_sub(policy.keep_last)
+        let catalog = crate::BranchCatalog::open(self.reader, self.tree.base(), cancel)?;
+        let cutoff = catalog.history_retention_cutoff(
+            entry.snapshot.source_branch(),
+            policy.keep_last,
+            cancel,
+        )?;
+        if entry.generation >= cutoff
             || entry.snapshot.reference().revision == head.metadata().head().revision()
             || entry.recorded_at.is_none_or(|t| {
                 i128::from(now.unix_micros()) - i128::from(t.unix_micros())

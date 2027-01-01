@@ -12,7 +12,7 @@ impl<R: PageReader + ?Sized> DocumentSnapshot<'_, '_, R> {
         for (kind, names) in [
             (
                 MergeConflictKind::LifecyclePolicy,
-                &["lc_policies", "lc_active_policy"][..],
+                &["lc_policies", "lc_active_policy", "lc_records", "lc_clock"][..],
             ),
             (
                 MergeConflictKind::DependencyPolicy,
@@ -22,11 +22,18 @@ impl<R: PageReader + ?Sized> DocumentSnapshot<'_, '_, R> {
                     "dp_predicates",
                     "dp_predicate_policies",
                     "dp_limits",
+                    "dp_states",
                 ][..],
             ),
             (
                 MergeConflictKind::StatePolicy,
-                &["sm_active", "sm_latest", "sm_versions", "sm_retired"][..],
+                &[
+                    "sm_active",
+                    "sm_latest",
+                    "sm_versions",
+                    "sm_retired",
+                    "sm_records",
+                ][..],
             ),
         ] {
             for name in names {

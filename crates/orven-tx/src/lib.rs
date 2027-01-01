@@ -1,3 +1,5 @@
+mod temporal_diagnostics;
+pub use temporal_diagnostics::{MergeConflictCount, ReconciliationDiagnostics};
 mod temporal_restore;
 mod temporal_uniqueness;
 pub use temporal_restore::RestoreRecord;

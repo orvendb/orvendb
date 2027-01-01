@@ -142,6 +142,28 @@ impl<R: PageReader + ?Sized> CatalogEdit<'_, '_, R> {
             self.index_history(&entry, cancel)?;
             return Ok(entry);
         }
+        let revision_key = crate::history_index::revision_key(branch, head.revision())?;
+        if let Some(bytes) = inline(self.tree.lookup(&revision_key, cancel)?)? {
+            let generation = u64::from_be_bytes(
+                bytes
+                    .as_slice()
+                    .try_into()
+                    .map_err(|_| BranchError::InvalidEncoding)?,
+            );
+            let key = history_key(branch, generation)?;
+            let entry = CommitHistory::decode(
+                &inline(self.tree.lookup(&key, cancel)?)?.ok_or(BranchError::InvalidEncoding)?,
+            )?;
+            if entry.expired
+                || entry.generation > head.generation().get()
+                || entry.snapshot.source_branch() != branch
+                || entry.snapshot.root() != head.root()
+                || entry.snapshot.reference().revision != head.revision()
+            {
+                return Err(BranchError::InvalidEncoding);
+            }
+            return Ok(entry);
+        }
         let mut entropy = [0; 16];
         getrandom::fill(&mut entropy).map_err(BranchError::Entropy)?;
         let reference = SnapshotReference {

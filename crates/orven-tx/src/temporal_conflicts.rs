@@ -104,3 +104,81 @@ impl ThreeWayChange {
             })
     }
 }
+
+impl<R: PageReader + ?Sized> DocumentSnapshot<'_, '_, R> {
+    pub(crate) fn proposed_unique_conflicts(
+        &self,
+        collection: &CollectionId,
+        changes: &[ThreeWayChange],
+        cancel: &CancellationToken,
+    ) -> Result<Vec<MergeConflict>, TransactionError> {
+        if orven_catalog::CatalogView::new(self.reader, self.root())
+            .collection(orven_catalog::CollectionSelector::Id(collection), cancel)?
+            .is_none_or(|m| m.is_retired())
+        {
+            return Ok(Vec::new());
+        }
+        let schema = self.active_schema(collection, cancel)?;
+        let definitions = self.indexes().definitions(collection, cancel)?;
+        let mut claims = std::collections::BTreeMap::<(String, Vec<u8>), RecordId>::new();
+        let mut conflicts = Vec::new();
+        for change in changes
+            .iter()
+            .filter(|c| matches!(c.kind, ThreeWayKind::SourceOnly | ThreeWayKind::Diverged))
+        {
+            cancel.check()?;
+            let Some(doc) = &change.source else {
+                continue;
+            };
+            let Some(body) = doc.body() else {
+                continue;
+            };
+            let value = if let Some(schema) = &schema {
+                match schema
+                    .definition()
+                    .prepare(body.value().clone(), orven_document::ValueLimits::default())
+                {
+                    Ok(value) => value,
+                    Err(error) if error.kind() == orven_core::ErrorKind::InvalidInput => {
+                        conflicts.push(MergeConflict {
+                            kind: MergeConflictKind::Schema,
+                            record: Some(change.record.clone()),
+                            detail: "Current schema rejects the proposed body".into(),
+                        });
+                        continue;
+                    }
+                    Err(error) => return Err(error.into()),
+                }
+            } else {
+                body.value().clone()
+            };
+            let document = StoredDocument::new(
+                doc.identity().clone(),
+                doc.revision(),
+                schema.as_ref().map(|s| s.identity()),
+                orven_document::DocumentBody::new(value, orven_document::ValueLimits::default())?,
+            );
+            conflicts.extend(self.unique_key_conflicts(collection, &document, cancel)?);
+            for definition in definitions.iter().filter(|d| d.unique()) {
+                let Some(key) = definition.values_key(&document)? else {
+                    continue;
+                };
+                if let Some(other) =
+                    claims.insert((definition.name().into(), key), change.record.clone())
+                {
+                    for record in [&other, &change.record] {
+                        conflicts.push(MergeConflict {
+                            kind: MergeConflictKind::UniqueKey,
+                            record: Some(record.clone()),
+                            detail: definition.name().into(),
+                        });
+                    }
+                }
+            }
+            if conflicts.len() > 2048 {
+                return Err(TransactionError::Limit);
+            }
+        }
+        Ok(conflicts)
+    }
+}
