@@ -5,9 +5,7 @@ use std::{
 
 use orven_branch::{BranchIdentity, RootRegistry};
 use orven_core::{
-    cancellation::CancellationToken,
-    clock::{AuthoritativeClock, ClockContext},
-    identifier::TransactionId,
+    cancellation::CancellationToken, clock::AuthoritativeClock, identifier::TransactionId,
     page::PageReader,
 };
 use orven_storage::tree::TreeReader;
@@ -19,6 +17,7 @@ use crate::{
 #[derive(Clone)]
 pub struct TransactionCoordinator {
     pub(crate) registry: RootRegistry,
+    clock_tracker: Arc<orven_lifecycle::ClockTracker>,
     admission: Arc<Mutex<AdmissionState>>,
 }
 
@@ -56,6 +55,9 @@ impl Drop for Admission {
 }
 
 impl TransactionCoordinator {
+    pub fn lifecycle_clock_tracker(&self) -> &orven_lifecycle::ClockTracker {
+        &self.clock_tracker
+    }
     pub fn uses_registry(&self, registry: &RootRegistry) -> bool {
         self.registry.same_authority(registry)
     }
@@ -96,6 +98,7 @@ impl TransactionCoordinator {
                 error
             });
         }
+        transaction.validate_lifecycle_guards(cancel)?;
         transaction.maintain_indexes(cancel)?;
         Ok(crate::ValidatedTransaction {
             transaction,
@@ -120,6 +123,7 @@ impl TransactionCoordinator {
         }
         Ok(Self {
             registry,
+            clock_tracker: Arc::new(orven_lifecycle::ClockTracker::default()),
             admission: Arc::new(Mutex::new(AdmissionState {
                 active: HashSet::new(),
                 maximum: maximum_active,
@@ -203,10 +207,22 @@ impl TransactionCoordinator {
         if !pin.root().same_version(expected.head().root()) {
             return Err(TransactionError::StaleHead);
         }
-        let clock = ClockContext::Pinned(clock.sample()?);
+        let clock_record = crate::DocumentSnapshot::new(reader, &pin)?.branch_clock(cancel)?;
+        let clock = match clock_record {
+            Some(record) => record.capture(&self.clock_tracker, clock)?,
+            None => self.clock_tracker.capture(clock, None)?.context(),
+        };
         let roots = orven_catalog::CatalogRoots::load(reader, pin.root(), cancel)?;
         cancel.check()?;
         Ok(Transaction {
+            lifecycle_commit: crate::lifecycle_commit::LifecycleCommitCheck {
+                source: None,
+                tracker: self.clock_tracker.clone(),
+                context: clock,
+                deadline: None,
+                required: false,
+            },
+            lifecycle_guards: Vec::new(),
             isolation,
             predicates: Vec::new(),
             root_removals: Vec::new(),

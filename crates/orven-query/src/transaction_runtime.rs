@@ -22,6 +22,10 @@ pub struct TransactionLease<'reader, 'source, R: PageReader + ?Sized> {
     timeout: Duration,
 }
 impl<'reader, 'source, R: PageReader + ?Sized> TransactionLease<'reader, 'source, R> {
+    pub fn with_commit_clock(mut self, clock: std::sync::Arc<dyn AuthoritativeClock>) -> Self {
+        self.transaction = self.transaction.with_commit_clock(clock);
+        self
+    }
     pub fn begin(
         bound: &BoundScript<'_, '_>,
         catalog: &PinnedCatalog<'reader, 'source, R>,

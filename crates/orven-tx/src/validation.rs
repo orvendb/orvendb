@@ -28,6 +28,7 @@ impl<R: PageReader + ?Sized> ValidatedTransaction<'_, '_, R> {
     }
 
     pub fn recheck(&self, cancel: &CancellationToken) -> Result<(), TransactionError> {
+        self.transaction.lifecycle_commit.recheck()?;
         check_head(&self.permit, self.transaction.expected_head(), cancel)
     }
 

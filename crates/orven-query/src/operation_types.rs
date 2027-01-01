@@ -46,7 +46,7 @@ impl<R: PageReader + ?Sized> PinnedCatalog<'_, '_, R> {
                 return Err(failure(ErrorCode::TypeMismatch));
             }
             return Ok(InferredType {
-                kind: Some(ValueType::String),
+                kind: Some(crate::lifecycle_context::metadata_type(path)),
                 nullable: false,
                 may_be_missing: false,
             });

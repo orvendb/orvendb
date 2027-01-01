@@ -46,6 +46,7 @@ impl ExpressionParser<'_, '_> {
         } else {
             first_name.as_str()
         };
+        let special_valid = special == "VALID";
         let special_meta = special == "meta";
         let special_data = special == "data";
         let mut segments = Vec::new();
@@ -110,8 +111,10 @@ impl ExpressionParser<'_, '_> {
                 .budget
                 .depth(segments.len(), first.span())?;
         }
-        let root = if special_meta && segments.len() > 1 {
-            if !matches!(segments.get(1), Some(PathSegment::Field(name)) if matches!(name.as_str(), "id" | "revision"))
+        let root = if special_valid && segments.len() == 1 {
+            PathRoot::Metadata
+        } else if special_meta && segments.len() > 1 {
+            if !matches!(segments.get(1), Some(PathSegment::Field(name)) if matches!(name.as_str(), "id" | "revision" | "valid" | "lifecycle"))
             {
                 return Err(LanguageError::new(
                     ErrorCode::InvalidIdentifier,

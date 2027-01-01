@@ -9,6 +9,7 @@ pub enum Projection {
     Fields(Vec<ProjectionField>),
 }
 pub struct DocumentRead {
+    pub include_invalid: bool,
     pub analyze: bool,
     pub group_by: Vec<crate::GroupKey>,
     pub aggregates: Vec<crate::AggregateSpec>,
@@ -91,6 +92,7 @@ impl ExprArena {
             root,
             if explain {
                 &[
+                    "includeInvalid",
                     "select",
                     "filter",
                     "sort",
@@ -104,6 +106,7 @@ impl ExprArena {
                 ]
             } else {
                 &[
+                    "includeInvalid",
                     "select",
                     "filter",
                     "sort",
@@ -150,7 +153,13 @@ impl ExprArena {
         if !group_by.is_empty() && aggregates.is_empty() {
             return Err(self.invalid(root));
         }
+        let include_invalid = self
+            .argument(root, "includeInvalid")?
+            .map(|id| self.boolean(id))
+            .transpose()?
+            .unwrap_or(false);
         Ok(DocumentRead {
+            include_invalid,
             analyze,
             group_by,
             aggregates,

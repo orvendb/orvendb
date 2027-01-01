@@ -67,6 +67,7 @@ impl ExecutionError {
                 result.code = error.code();
                 result.retry = error.retry_guidance();
                 match error.as_ref() {
+                    T::Lifecycle(error) => result.message = error.message(),
                     T::Document(error) => result.code = document_code(error),
                     T::CommitIndeterminate { identity, .. } => {
                         result.transaction = Some(identity.id().as_str().into());
@@ -93,7 +94,10 @@ impl ExecutionError {
             }
             Self::Core(_) => result.code = "orvenql.engine",
         }
-        if !self.commit_indeterminate() && self.kind() == ErrorKind::Conflict {
+        if !self.commit_indeterminate()
+            && self.kind() == ErrorKind::Conflict
+            && !matches!(self,Self::Transaction(e)if matches!(e.as_ref(),T::Lifecycle(_)))
+        {
             result.retry = "Begin a new transaction and repeat reads and validation; resolve expected-revision or uniqueness conflicts first.";
         }
         result

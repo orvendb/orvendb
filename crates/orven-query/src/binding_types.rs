@@ -42,7 +42,7 @@ impl BoundScript<'_, '_> {
             ExprKind::Path(path) => {
                 arena.field_path(id)?;
                 if path.root() == PathRoot::Metadata {
-                    Some(T::String)
+                    Some(crate::lifecycle_context::metadata_type(path))
                 } else {
                     match types.field_type(statement, path) {
                         Some(T::Any) | None => {
@@ -133,6 +133,15 @@ impl BoundScript<'_, '_> {
             return Ok(());
         }
         let value_data = self.value(value)?;
+        if path.segments().first().is_some_and(
+            |s| matches!(s,PathSegment::Field(n) if matches!(n.as_str(),"VALID"|"valid")),
+        ) {
+            return if matches!(value_data, orven_core::value::DocumentValue::Boolean(_)) {
+                Ok(())
+            } else {
+                Err(self.bad(value))
+            };
+        }
         if matches!(value_data, orven_core::value::DocumentValue::Null) {
             return Ok(());
         }

@@ -81,6 +81,24 @@ impl BoundScript<'_, '_> {
             hash.update(generation.to_be_bytes());
         }
         hash.update(semantics.clock_micros.to_be_bytes());
+        let lifecycle = catalog.lifecycle_cache_key(cancel)?;
+        if lifecycle.requires_time_evaluation()
+            || self.time_dependent_query(catalog.statement(), cancel)?
+        {
+            hash.update(
+                catalog
+                    .lifecycle_time()
+                    .context()
+                    .effective_time()
+                    .unix_micros()
+                    .to_be_bytes(),
+            );
+            hash.update([match catalog.lifecycle_time().context() {
+                orven_core::clock::ClockContext::Authoritative(_) => 0,
+                orven_core::clock::ClockContext::Pinned(_) => 1,
+                orven_core::clock::ClockContext::Simulated(_) => 2,
+            }]);
+        }
         Ok(PlanCacheKey {
             digest: hash.finalize().into(),
             registry: catalog.registry.clone(),

@@ -1,4 +1,8 @@
+mod lifecycle_cache;
+mod lifecycle_diagnostics;
+pub use lifecycle_cache::LifecycleCacheKey;
 mod comparison_diagnostics;
+mod lifecycle_context;
 pub use comparison_diagnostics::{
     CanonicalResultDigest, ComparisonAuthorization, IncrementalComparison, PlanComparison,
 };

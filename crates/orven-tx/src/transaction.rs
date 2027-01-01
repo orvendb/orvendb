@@ -49,6 +49,12 @@ impl Default for TransactionLimits {
 }
 
 pub struct Transaction<'reader, 'source, R: PageReader + ?Sized> {
+    pub(crate) lifecycle_commit: crate::lifecycle_commit::LifecycleCommitCheck,
+    pub(crate) lifecycle_guards: Vec<(
+        orven_core::CollectionId,
+        orven_core::RecordId,
+        Option<orven_core::Revision>,
+    )>,
     pub(crate) isolation: crate::IsolationMode,
     pub(crate) predicates: Vec<crate::PredicateObservation>,
     pub(crate) root_removals: Vec<orven_catalog::RootKey>,

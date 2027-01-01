@@ -17,7 +17,13 @@ impl BoundScript<'_, '_> {
         self.operation_types(catalog, cancel)?;
         let read = self.read_request(catalog.statement())?;
         let statement = self.script.statements().get(catalog.statement() - 1);
-        let reason = if statement.is_none_or(|s| s.using().is_some()) {
+        let reason = if catalog
+            .lifecycle_cache_key(cancel)?
+            .requires_time_evaluation()
+            || self.time_dependent_query(catalog.statement(), cancel)?
+        {
+            Some("time_dependent_lifecycle_requires_direct_evaluation")
+        } else if statement.is_none_or(|s| s.using().is_some()) {
             Some("mutable_transaction")
         } else if read.aggregates.is_empty() || !read.group_by.is_empty() || read.cursor.is_some() {
             Some("requires_ungrouped_exact_aggregate")

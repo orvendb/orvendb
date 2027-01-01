@@ -206,7 +206,7 @@ fn run_inner(path: &Path, args: &QueryArgs) -> Result<Value, LocalError> {
                     coordinator: &coordinator,
                     journal: scope.journal,
                     allocator,
-                    clock: &WallClock,
+                    clock: std::sync::Arc::new(WallClock),
                 };
                 let outcome = match bound.execute_script_authorized(
                     &names,

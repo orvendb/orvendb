@@ -8,6 +8,7 @@ use sha2::{Digest, Sha256};
 use std::sync::Arc;
 pub(crate) struct PinnedReadContext {
     pub(crate) pin: Arc<RootPin>,
+    pub(crate) lifecycle_time: Arc<orven_tx::LifecycleReadTime>,
     branch: BranchIdentity,
     collection: CollectionId,
     schema: Option<Revision>,
@@ -20,7 +21,8 @@ impl PinnedReadContext {
         4096 + self.generations.capacity() * size_of::<Revision>()
     }
     fn same(&self, other: &Self) -> bool {
-        self.branch == other.branch
+        self.lifecycle_time.context() == other.lifecycle_time.context()
+            && self.branch == other.branch
             && self.collection == other.collection
             && self.schema == other.schema
             && self.query == other.query
@@ -75,6 +77,7 @@ impl BoundScript<'_, '_> {
             .collect::<Result<Vec<_>, _>>()?;
         Ok(Arc::new(PinnedReadContext {
             pin: catalog.selection().shared_pin(),
+            lifecycle_time: catalog.lifecycle_time.clone(),
             branch: plan.branch().clone(),
             collection: plan.collection().clone(),
             schema: plan.schema_revision(),

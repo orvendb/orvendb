@@ -137,8 +137,9 @@ impl BoundScript<'_, '_> {
             if remaining == 0 {
                 return Err(failure(ErrorCode::Limit));
             }
-            let batch = snapshot.scan_documents(
+            let batch = snapshot.scan_effective_documents(
                 request.target,
+                pinned.lifecycle_time(),
                 cursor.as_ref(),
                 DocumentScanLimits {
                     maximum_records: limits.batch_records.min(remaining),

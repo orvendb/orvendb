@@ -264,6 +264,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "orven-lifecycle"
+version = "0.1.0-dev.0"
+dependencies = [
+ "orven-core",
+ "orven-document",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "orven-query"
 version = "0.1.0-dev.0"
 dependencies = [
@@ -313,6 +323,7 @@ dependencies = [
  "orven-core",
  "orven-document",
  "orven-index",
+ "orven-lifecycle",
  "orven-storage",
 ]
 

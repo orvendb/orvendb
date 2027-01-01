@@ -113,10 +113,10 @@ impl BoundScript<'_, '_> {
                     return Err(failure(ErrorCode::Limit));
                 }
                 DocumentSnapshot::new(&reader, pinned.selection().pin())?
-                    .document(
+                    .effective_document(
                         reference.collection(),
                         reference.record(),
-                        orven_document::ValueLimits::default(),
+                        pinned.lifecycle_time(),
                         &token,
                     )?
                     .map(crate::index_operator::query_row)

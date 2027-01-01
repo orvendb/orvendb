@@ -83,7 +83,7 @@ pub struct ScriptRuntime<'reader, 'source, 'a, 'store, R: PageReader + ?Sized, I
     pub coordinator: &'a TransactionCoordinator,
     pub journal: &'a mut Journal<I>,
     pub allocator: &'a AppendAllocator<'store>,
-    pub clock: &'a dyn AuthoritativeClock,
+    pub clock: std::sync::Arc<dyn AuthoritativeClock>,
 }
 impl BoundScript<'_, '_> {
     pub fn execute_script<
@@ -124,7 +124,7 @@ impl BoundScript<'_, '_> {
             clock,
         } = runtime;
         let (reader, registry, coordinator, allocator, clock) =
-            (*reader, *registry, *coordinator, *allocator, *clock);
+            (*reader, *registry, *coordinator, *allocator, clock.clone());
         self.validate_execution(cancel)?;
         if !coordinator.uses_registry(registry) {
             return Err(failure(ErrorCode::TransactionScope));
@@ -170,6 +170,11 @@ impl BoundScript<'_, '_> {
                         self, names, number, directory, reader, registry, cancel,
                     )?,
                 };
+                let pinned = pinned.with_lifecycle_clock(
+                    clock.as_ref(),
+                    coordinator.lifecycle_clock_tracker(),
+                    cancel,
+                )?;
                 self.operation_types(&pinned, cancel)?;
                 self.script.arena().budget.charge(2048, statement.span())?;
                 let mut result = StatementResult {
@@ -195,8 +200,14 @@ impl BoundScript<'_, '_> {
                 };
                 match statement.parsed() {
                     P::TransactionBegin(_) => {
-                        let lease =
-                            TransactionLease::begin(self, &pinned, coordinator, clock, cancel)?;
+                        let lease = TransactionLease::begin(
+                            self,
+                            &pinned,
+                            coordinator,
+                            clock.as_ref(),
+                            cancel,
+                        )?
+                        .with_commit_clock(clock.clone());
                         result.transaction =
                             Some(lease.transaction.identity().id().as_str().to_owned());
                         handles.try_reserve(1)?;
@@ -391,7 +402,7 @@ impl BoundScript<'_, '_> {
                                 let tx = pinned.begin_write(
                                     coordinator,
                                     TransactionLimits::default(),
-                                    clock,
+                                    clock.as_ref(),
                                     cancel,
                                 )?;
                                 result.transaction = Some(tx.identity().id().as_str().to_owned());
@@ -407,7 +418,7 @@ impl BoundScript<'_, '_> {
                                 result.prepare_output(self, statement.span())?;
                                 let receipt = journal.commit(
                                     coordinator
-                                        .validate(tx, cancel)?
+                                        .validate(tx.with_commit_clock(clock.clone()), cancel)?
                                         .prepare(allocator, cancel)?,
                                     allocator,
                                     cancel,

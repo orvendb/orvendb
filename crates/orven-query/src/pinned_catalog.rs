@@ -63,6 +63,7 @@ pub struct PinnedCatalog<'reader, 'source, R: PageReader + ?Sized> {
     collection: Option<CollectionMetadata>,
     schema: Option<CollectionSchema>,
     indexes: Vec<IndexDefinition>,
+    pub(crate) lifecycle_time: Arc<orven_tx::LifecycleReadTime>,
     session: crate::limits::Budget,
     pub(crate) registry: RootRegistry,
     statement: usize,
@@ -262,6 +263,28 @@ impl<'reader, 'source, R: PageReader + ?Sized> PinnedCatalog<'reader, 'source, R
                     .unwrap_or(0),
             );
         bound.script.arena().budget.charge(bytes, parsed.span())?;
+        let snapshot = orven_tx::DocumentSnapshot::new(reader, selection.pin())?;
+        let retained_time = if matches!(parsed.parsed(), P::DocumentRead(_) | P::DocumentExplain(_))
+        {
+            bound
+                .supplied_cursor(statement)?
+                .and_then(|c| c.pinned.as_ref())
+                .map(|p| p.lifecycle_time.clone())
+        } else {
+            None
+        };
+        let lifecycle_time = match retained_time {
+            Some(time) => time,
+            None => Arc::new(if selection.historical() {
+                snapshot.capture_historical_lifecycle_time(cancel)?
+            } else {
+                snapshot.capture_lifecycle_time(
+                    &orven_tx::lifecycle::WallClock,
+                    crate::lifecycle_context::wall_tracker(),
+                    cancel,
+                )?
+            }),
+        };
         Ok(Self {
             reader,
             directory: directory.pin.clone(),
@@ -272,6 +295,7 @@ impl<'reader, 'source, R: PageReader + ?Sized> PinnedCatalog<'reader, 'source, R
             collection,
             schema,
             indexes,
+            lifecycle_time,
             session: bound.script.arena().budget.clone(),
             statement,
         })
@@ -292,6 +316,7 @@ impl<'reader, 'source, R: PageReader + ?Sized> PinnedCatalog<'reader, 'source, R
             collection: self.collection.clone(),
             schema: self.schema.clone(),
             indexes: self.indexes.clone(),
+            lifecycle_time: self.lifecycle_time.clone(),
             session: self.session.clone(),
             registry: self.registry.clone(),
             statement: self.statement,
@@ -341,7 +366,7 @@ impl<R: PageReader + ?Sized> BindingTypeResolver for PinnedCatalog<'_, '_, R> {
             return None;
         }
         if path.root() == PathRoot::Metadata {
-            return Some(ValueType::String);
+            return Some(crate::lifecycle_context::metadata_type(path));
         }
         let [PathSegment::Field(name)] = path.segments() else {
             return None;

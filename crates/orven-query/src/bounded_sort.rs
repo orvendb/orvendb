@@ -50,11 +50,13 @@ impl BoundScript<'_, '_> {
                     )?
                     .estimated_memory_bytes,
                 )
-                .saturating_add(1024);
+                .saturating_add(1024)
+                .saturating_add(crate::query_memory::lifecycle_bytes(row)?);
             if bytes > maximum_bytes {
                 return Err(failure(ErrorCode::Limit));
             }
-            let metadata = RecordMetadata::new(row.identity.record().clone(), row.revision);
+            let metadata = RecordMetadata::new(row.identity.record().clone(), row.revision)
+                .with_lifecycle(row.lifecycle.as_ref());
             let context = RecordContext::new(&row.body, &metadata, self.parameters(), cancel)?;
             let mut row_keys = Vec::new();
             row_keys.try_reserve_exact(order.len())?;
