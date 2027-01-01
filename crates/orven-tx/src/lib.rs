@@ -1,3 +1,5 @@
+mod temporal_restore;
+pub use temporal_restore::RestoreRecord;
 mod temporal_inspection;
 pub use temporal_inspection::{
     HistoricalFieldDifference, HistoricalFieldInspection, InspectedValue,
