@@ -1,6 +1,7 @@
 use orven_core::ErrorKind;
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum DependencyError {
+    Cancelled,
     Invalid,
     Scope,
     Missing,
@@ -17,6 +18,7 @@ pub enum DependencyError {
 impl DependencyError {
     pub fn code(self) -> &'static str {
         match self {
+            Self::Cancelled => "dependency_cancelled",
             Self::Invalid => "dependency_invalid",
             Self::Scope => "dependency_scope",
             Self::Missing => "dependency_missing",
@@ -33,6 +35,7 @@ impl DependencyError {
     }
     pub fn message(self) -> &'static str {
         match self {
+            Self::Cancelled => "The dependency operation was cancelled.",
             Self::Invalid => "The dependency definition is invalid or unsupported.",
             Self::Scope => {
                 "Dependency identities must resolve within one store, namespace, database and branch."
@@ -53,6 +56,7 @@ impl DependencyError {
     }
     pub fn kind(self) -> ErrorKind {
         match self {
+            Self::Cancelled => ErrorKind::Cancelled,
             Self::Scope | Self::Denied => ErrorKind::PermissionDenied,
             Self::Missing => ErrorKind::NotFound,
             Self::Conflict => ErrorKind::Conflict,

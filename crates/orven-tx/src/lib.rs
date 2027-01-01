@@ -1,4 +1,5 @@
 mod dependency_evaluation;
+mod dependency_graph;
 mod dependency_mutation;
 mod dependency_removal;
 mod dependency_replacement;

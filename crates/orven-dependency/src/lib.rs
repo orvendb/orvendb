@@ -1,3 +1,5 @@
+mod topology;
+pub use topology::{DependencyGraphShape, DependencyTopology};
 mod policy;
 pub use policy::{DependencyEdge, DependencyPolicyVersion};
 mod definition;

@@ -17,6 +17,8 @@ impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
             authorize,
         )?;
         let after = before.replacement(definition, crate::catalog::catalog_revision()?)?;
+        self.authorize_dependency(DependencyOperation::InspectGraph, None, None, authorize)?;
+        self.check_dependency_change(Some(&before.definition.id), Some(&after), cancel)?;
         self.validate_dependency_records(&after, cancel)?;
         self.clear_dependency_indexes(&before, cancel)?;
         self.stage_dependency_edge(&after, cancel)?;

@@ -137,6 +137,8 @@ impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
             return Err(DependencyError::Conflict.into());
         }
         let edge = DependencyEdge::new(definition, crate::catalog::catalog_revision()?)?;
+        self.authorize_dependency(DependencyOperation::InspectGraph, None, None, authorize)?;
+        self.check_dependency_change(None, Some(&edge), cancel)?;
         self.validate_dependency_records(&edge, cancel)?;
         self.stage_dependency_edge(&edge, cancel)?;
         Ok((self, edge))
