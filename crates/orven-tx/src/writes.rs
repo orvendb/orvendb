@@ -100,6 +100,9 @@ impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
         after: Option<&[u8]>,
         cancel: &CancellationToken,
     ) -> Result<(), TransactionError> {
+        if root.kind() == orven_catalog::RootKind::Internal && root.name().starts_with("dc_") {
+            return Err(orven_decision::DecisionError::Denied.into());
+        }
         if root.kind() == orven_catalog::RootKind::Collection {
             let active = crate::state_root("active")?;
             if (self.roots.get(&active).is_some() || self.writes.iter().any(|w| w.root == active))

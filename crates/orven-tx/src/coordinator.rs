@@ -242,6 +242,7 @@ impl TransactionCoordinator {
             dependency_guards: Vec::new(),
             dependency_generation: 0,
             lifecycle_commit: crate::lifecycle_commit::LifecycleCommitCheck {
+                decision_checks: Vec::new(),
                 temporal_authorities: Vec::new(),
                 state_authorities: Vec::new(),
                 state_deadline: None,

@@ -359,6 +359,7 @@ dependencies = [
  "orven-branch",
  "orven-catalog",
  "orven-core",
+ "orven-decision",
  "orven-dependency",
  "orven-document",
  "orven-index",
