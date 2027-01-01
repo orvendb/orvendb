@@ -55,3 +55,21 @@ impl StateValue for StateAudit {
         Ok(())
     }
 }
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct StateEvent {
+    pub audit: StateAudit,
+    pub sequence: u64,
+    pub ordinal: u32,
+}
+impl StateValue for StateEvent {
+    const FORMAT: &'static str = "ORVSTATEEVENT1";
+    fn validate(&self) -> Result<(), StateError> {
+        self.audit.validate()?;
+        if self.sequence == 0 || self.ordinal == 0 {
+            return Err(StateError::Invalid);
+        }
+        Ok(())
+    }
+}

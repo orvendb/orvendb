@@ -27,7 +27,8 @@ impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
             &key,
             Some(&audit.encode()?),
             cancel,
-        )
+        )?;
+        self.append_state_event(audit, cancel)
     }
 }
 impl<R: PageReader + ?Sized> DocumentSnapshot<'_, '_, R> {
