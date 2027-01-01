@@ -2,8 +2,8 @@ mod cause_source;
 pub use cause_source::DependencyCauseSource;
 mod predicate;
 pub use predicate::{
-    DependencyIndexSelection, DependencyIndexValue, DependencyIndexedSource, DependencyPredicate,
-    DependencyPredicateDefinition, DependencyPredicateRequirement,
+    DependencyIndexBound, DependencyIndexSelection, DependencyIndexValue, DependencyIndexedSource,
+    DependencyPredicate, DependencyPredicateDefinition, DependencyPredicateRequirement,
 };
 mod event;
 pub use event::{DependencyEvent, DependencySequence};

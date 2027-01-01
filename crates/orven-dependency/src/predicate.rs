@@ -31,12 +31,68 @@ impl DependencyIndexValue {
 }
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
+pub enum DependencyIndexBound {
+    Unbounded,
+    Included(DependencyIndexValue),
+    Excluded(DependencyIndexValue),
+}
+impl DependencyIndexBound {
+    fn from_bound(bound: std::ops::Bound<&DocumentValue>) -> Result<Self, DependencyError> {
+        Ok(match bound {
+            std::ops::Bound::Unbounded => Self::Unbounded,
+            std::ops::Bound::Included(v) => Self::Included(DependencyIndexValue::new(v)?),
+            std::ops::Bound::Excluded(v) => Self::Excluded(DependencyIndexValue::new(v)?),
+        })
+    }
+    fn value(&self) -> Result<Option<DocumentValue>, DependencyError> {
+        match self {
+            Self::Unbounded => Ok(None),
+            Self::Included(v) | Self::Excluded(v) => Ok(Some(v.value()?)),
+        }
+    }
+    fn native<'a>(
+        &self,
+        value: Option<&'a DocumentValue>,
+    ) -> Result<std::ops::Bound<Option<&'a DocumentValue>>, DependencyError> {
+        Ok(match self {
+            Self::Unbounded => std::ops::Bound::Unbounded,
+            Self::Included(_) => {
+                std::ops::Bound::Included(Some(value.ok_or(DependencyError::Invalid)?))
+            }
+            Self::Excluded(_) => {
+                std::ops::Bound::Excluded(Some(value.ok_or(DependencyError::Invalid)?))
+            }
+        })
+    }
+}
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub enum DependencyIndexSelection {
+    Range {
+        prefix: Vec<Option<DependencyIndexValue>>,
+        lower: DependencyIndexBound,
+        upper: DependencyIndexBound,
+    },
     Equality {
         values: Vec<Option<DependencyIndexValue>>,
     },
 }
 impl DependencyIndexSelection {
+    pub fn range(
+        prefix: &[Option<&DocumentValue>],
+        lower: std::ops::Bound<&DocumentValue>,
+        upper: std::ops::Bound<&DocumentValue>,
+    ) -> Result<Self, DependencyError> {
+        Ok(Self::Range {
+            prefix: prefix
+                .iter()
+                .map(|v| v.map(DependencyIndexValue::new).transpose())
+                .collect::<Result<_, _>>()?,
+            lower: DependencyIndexBound::from_bound(lower)?,
+            upper: DependencyIndexBound::from_bound(upper)?,
+        })
+    }
+
     pub fn equality(values: &[Option<&DocumentValue>]) -> Result<Self, DependencyError> {
         Ok(Self::Equality {
             values: values
@@ -47,6 +103,28 @@ impl DependencyIndexSelection {
     }
     pub fn bounds(&self, index: &IndexDefinition) -> Result<IndexBounds, DependencyError> {
         match self {
+            Self::Range {
+                prefix,
+                lower,
+                upper,
+            } => {
+                let decoded = prefix
+                    .iter()
+                    .map(|v| v.as_ref().map(DependencyIndexValue::value).transpose())
+                    .collect::<Result<Vec<_>, _>>()?;
+                let refs: Vec<_> = decoded.iter().map(Option::as_ref).collect();
+                let low = lower.value()?;
+                let high = upper.value()?;
+                let bounds = IndexBounds::range(
+                    index,
+                    &refs,
+                    lower.native(low.as_ref())?,
+                    upper.native(high.as_ref())?,
+                )
+                .map_err(|_| DependencyError::Invalid)?;
+                bounds.key_range().map_err(|_| DependencyError::Invalid)?;
+                Ok(bounds)
+            }
             Self::Equality { values } => {
                 let decoded = values
                     .iter()
