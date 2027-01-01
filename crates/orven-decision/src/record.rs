@@ -12,6 +12,10 @@ pub struct DecisionRootBinding {
 #[serde(deny_unknown_fields)]
 pub struct DecisionRecord {
     #[serde(default)]
+    pub stale_reason: Option<crate::DecisionStaleness>,
+    #[serde(default)]
+    pub note: Option<String>,
+    #[serde(default)]
     pub approvals: Vec<crate::DecisionApproval>,
     pub format: u16,
     pub id: DecisionId,
@@ -28,6 +32,15 @@ pub struct DecisionRecord {
 }
 impl DecisionRecord {
     pub fn validate(&self) -> Result<(), DecisionError> {
+        if (self.status == crate::DecisionStatus::Stale) != self.stale_reason.is_some()
+            || self
+                .note
+                .as_ref()
+                .is_some_and(|s| s.is_empty() || s.len() > 512 || s.chars().any(char::is_control))
+            || (self.status == crate::DecisionStatus::Rejected && self.note.is_none())
+        {
+            return Err(DecisionError::Encoding);
+        }
         if self.format != 1 {
             return Err(DecisionError::Encoding);
         }

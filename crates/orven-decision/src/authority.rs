@@ -1,6 +1,7 @@
 use crate::{DecisionId, DecisionScope};
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum DecisionOperation {
+    Reject,
     Create,
     Read,
     List,
@@ -23,6 +24,9 @@ pub enum DecisionOperation {
 }
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum DecisionResource {
+    Collection {
+        collection: String,
+    },
     Approval {
         revision: [u8; 16],
         actor: String,

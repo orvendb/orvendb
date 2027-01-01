@@ -67,3 +67,47 @@ impl DecisionEvidence {
         Ok(())
     }
 }
+
+impl DecisionEvidence {
+    pub fn required_reads(&self) -> Result<Vec<crate::DecisionResource>, DecisionError> {
+        use crate::DecisionResource;
+        let index_reads = |source: &orven_dependency::DependencyIndexedSource,
+                           records: &std::collections::BTreeMap<String, [u8; 16]>|
+         -> Result<Vec<DecisionResource>, DecisionError> {
+            let collection = source
+                .index
+                .collection()
+                .map_err(|_| DecisionError::Invalid)?
+                .as_str()
+                .to_owned();
+            let mut result = vec![DecisionResource::Index {
+                collection: collection.clone(),
+                name: source.index.name().into(),
+            }];
+            result.extend(records.keys().map(|record| DecisionResource::Record {
+                collection: collection.clone(),
+                record: record.clone(),
+            }));
+            Ok(result)
+        };
+        Ok(match self {
+            Self::Revision {
+                collection, record, ..
+            }
+            | Self::Exists {
+                collection, record, ..
+            } => vec![DecisionResource::Record {
+                collection: collection.clone(),
+                record: record.clone(),
+            }],
+            Self::Budget(evidence) => index_reads(&evidence.constraint.source, &evidence.records)?,
+            Self::Count(evidence) | Self::Range(evidence) => {
+                index_reads(&evidence.source, &evidence.records)?
+            }
+            Self::Policy(evidence) => vec![DecisionResource::Policy {
+                root: evidence.root.clone(),
+                key: evidence.key.clone(),
+            }],
+        })
+    }
+}

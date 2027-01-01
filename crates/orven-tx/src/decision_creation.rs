@@ -172,6 +172,8 @@ impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
             DecisionStatus::Pending
         };
         let record = DecisionRecord {
+            stale_reason: None,
+            note: None,
             approvals: Vec::new(),
             format: 1,
             id: DecisionId::generate(scope)?,
@@ -206,6 +208,43 @@ impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
             pins,
             heads,
         };
+        for evidence in &record.request.evidence {
+            for resource in evidence.required_reads()? {
+                let requirement = DecisionRequirement {
+                    operation: DecisionOperation::ReadEvidence,
+                    scope: evidence.scope().clone(),
+                    decision: Some(record.id.clone()),
+                    resource: Some(resource),
+                    capability: None,
+                };
+                if !check.authority.authorize(&check.actor, &requirement) {
+                    return Err(DecisionError::Denied.into());
+                }
+                check.requirements.push((check.actor.clone(), requirement));
+            }
+        }
+        if let Some(source) = &record.request.source {
+            for scope in [
+                &source.snapshot.scope,
+                &record.base.as_ref().ok_or(DecisionError::Encoding)?.scope,
+            ] {
+                for collection in &source.collections {
+                    let requirement = DecisionRequirement {
+                        operation: DecisionOperation::ReadEvidence,
+                        scope: scope.clone(),
+                        decision: Some(record.id.clone()),
+                        resource: Some(orven_decision::DecisionResource::Collection {
+                            collection: collection.clone(),
+                        }),
+                        capability: None,
+                    };
+                    if !check.authority.authorize(&check.actor, &requirement) {
+                        return Err(DecisionError::Denied.into());
+                    }
+                    check.requirements.push((check.actor.clone(), requirement));
+                }
+            }
+        }
         self.decision_deadline(&mut check, record.request.deadline)?;
         self.guard_decision_check(check)?;
         Ok((self, DecisionCreation::Staged(pending)))

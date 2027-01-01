@@ -1,3 +1,5 @@
+mod decision_invalidation;
+pub use decision_invalidation::DecisionInvalidation;
 mod decision_approvals;
 mod decision_budget;
 mod decision_cancellation;
