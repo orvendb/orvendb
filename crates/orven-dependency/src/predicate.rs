@@ -92,6 +92,7 @@ impl DependencyValue for DependencyIndexedSource {
 #[serde(deny_unknown_fields)]
 pub enum DependencyPredicateRequirement {
     Absent,
+    Count { minimum: u64, maximum: u64 },
     Field { record: String },
 }
 impl DependencyPredicateRequirement {
@@ -99,11 +100,19 @@ impl DependencyPredicateRequirement {
         match self {
             Self::Field { record } => records.contains_key(record),
             Self::Absent => records.is_empty(),
+            Self::Count { minimum, maximum } => {
+                (records.len() as u64) >= *minimum && (records.len() as u64) <= *maximum
+            }
         }
     }
     pub fn validate(&self) -> Result<(), DependencyError> {
         match self {
             Self::Absent => {}
+            Self::Count { minimum, maximum } => {
+                if minimum > maximum || *maximum > 4096 {
+                    return Err(DependencyError::Limit);
+                }
+            }
             Self::Field { record } => {
                 record
                     .parse::<orven_core::RecordId>()

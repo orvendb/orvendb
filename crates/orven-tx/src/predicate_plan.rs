@@ -47,7 +47,8 @@ pub(crate) fn make_predicate_plan(
             .entry(d.source.index.collection()?)
             .or_insert(0usize) += 1;
         match &d.requirement {
-            DependencyPredicateRequirement::Absent => {
+            DependencyPredicateRequirement::Absent
+            | DependencyPredicateRequirement::Count { .. } => {
                 for name in observed.records.keys() {
                     let scope = &d.source.scope;
                     let reference = RecordReference::parse_parts(
