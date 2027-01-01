@@ -68,11 +68,19 @@ impl<R: PageReader + ?Sized> DocumentSnapshot<'_, '_, R> {
     pub fn check_decision_evidence(
         &self,
         evidence: &DecisionEvidence,
-        _now: Timestamp,
+        now: Timestamp,
         cancel: &CancellationToken,
     ) -> Result<(), TransactionError> {
         evidence.validate(&crate::dependency_scope(self.branch())?)?;
         match evidence {
+            DecisionEvidence::Budget(budget) => {
+                if self.decision_index_records(&budget.constraint.source, now, cancel)?
+                    != budget.records
+                    || self.decision_budget_values(budget, cancel)? != budget.values
+                {
+                    return Err(DecisionError::Stale.into());
+                }
+            }
             DecisionEvidence::Exists {
                 collection,
                 record,

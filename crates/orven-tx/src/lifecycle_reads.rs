@@ -18,6 +18,17 @@ impl LifecycleReadTime {
     }
 }
 impl<R: PageReader + ?Sized> DocumentSnapshot<'_, '_, R> {
+    pub(crate) fn decision_lifecycle_time(
+        &self,
+        at: orven_core::clock::Timestamp,
+    ) -> LifecycleReadTime {
+        LifecycleReadTime {
+            root: self.root().clone(),
+            branch: self.branch().clone(),
+            context: ClockContext::Pinned(at),
+        }
+    }
+
     pub fn historical_lifecycle_time(
         &self,
         at: orven_core::clock::Timestamp,

@@ -26,3 +26,6 @@ pub use summary::DecisionSummary;
 
 mod evidence;
 pub use evidence::DecisionEvidence;
+
+mod budget;
+pub use budget::{BudgetConstraint, BudgetEvidence, decision_numeric_order};
