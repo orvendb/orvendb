@@ -41,7 +41,8 @@ impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
             edges.try_reserve(1)?;
             edges.push(after.clone());
         }
-        DependencyTopology::new(&edges, cancel)?.analyze(cancel)?;
+        let shape = DependencyTopology::new(&edges, cancel)?.analyze(cancel)?;
+        self.dependency_graph_limits(cancel)?.check_shape(shape)?;
         Ok(())
     }
 }

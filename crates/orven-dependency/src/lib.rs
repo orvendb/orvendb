@@ -1,3 +1,5 @@
+mod limits;
+pub use limits::{DependencyGraphConfiguration, DependencyGraphLimits};
 mod topology;
 pub use topology::{DependencyGraphShape, DependencyTopology};
 mod policy;
