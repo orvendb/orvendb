@@ -84,8 +84,20 @@ impl StateValue for StateMachineDefinition {
         if self.transitions.len() > 256 {
             return Err(StateError::Limit);
         }
+        let mut rules = BTreeSet::new();
         for transition in &self.transitions {
             transition.id.validate()?;
+            if transition.id.machine != self.id || !rules.insert(&transition.id.name) {
+                return Err(StateError::Invalid);
+            }
+            let source = self.state(&transition.id.from).ok_or(StateError::Invalid)?;
+            self.state(&transition.id.to).ok_or(StateError::Invalid)?;
+            if !source.permits_exit(transition.terminal_exit) {
+                return Err(StateError::Terminal);
+            }
+            if transition.terminal_exit && !source.terminal {
+                return Err(StateError::Invalid);
+            }
         }
         if self.states.is_empty() || self.states.len() > 64 {
             return Err(StateError::Limit);
