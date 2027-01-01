@@ -1,3 +1,5 @@
+mod dependency_delta;
+pub use dependency_delta::DependencyDerivedDelta;
 mod predicate_inspection;
 pub use predicate_inspection::DependencyPredicateIntegrityReport;
 mod dependency_traversal;

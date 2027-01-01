@@ -23,6 +23,7 @@ pub(crate) struct DeltaSeed {
     pub(crate) numeric_type: Option<crate::ValueType>,
 }
 pub struct QueryBaseline {
+    pub(crate) lifecycle_time: orven_tx::LifecycleReadTime,
     pub(crate) lifecycle_context: crate::LifecycleCacheKey,
     pub(crate) data_root: Option<orven_storage::tree::TreeRoot>,
     pub(crate) registry: RootRegistry,
@@ -131,6 +132,7 @@ impl BoundScript<'_, '_> {
             });
         }
         Ok(QueryBaseline {
+            lifecycle_time: catalog.lifecycle_time().clone(),
             lifecycle_context: catalog.lifecycle_cache_key(cancel)?,
             data_root: orven_catalog::CatalogRoots::lookup(
                 catalog.reader(),
@@ -342,14 +344,12 @@ impl BoundScript<'_, '_> {
         for id in &keys {
             crate::lexer::check_cancel(cancel, 0)?;
             let mut sides = Vec::new();
-            for snapshot in [&before, &after] {
+            for (snapshot, time) in [
+                (&before, &baseline.lifecycle_time),
+                (&after, catalog.lifecycle_time()),
+            ] {
                 let row = snapshot
-                    .document(
-                        &baseline.collection,
-                        id,
-                        orven_document::ValueLimits::default(),
-                        cancel,
-                    )?
+                    .effective_document(&baseline.collection, id, time, cancel)?
                     .map(crate::index_operator::query_row)
                     .transpose()?;
                 let rows = self.filter_batch(&plan, catalog, row.into_iter().collect(), cancel)?;

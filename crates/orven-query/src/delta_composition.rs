@@ -111,6 +111,33 @@ impl QueryBaseline {
                     keys.insert(id);
                 }
             }
+            let derived = batch.dependency_derived_delta(limits.maximum_records, cancel)?;
+            if !derived.complete {
+                return Ok(DeltaComposition::Direct("dependency_graph_changed"));
+            }
+            inspected_entries = inspected_entries.saturating_add(derived.inspected_entries);
+            if inspected_entries > limits.maximum_entries {
+                return Ok(DeltaComposition::Direct("dependency_delta_work_limit"));
+            }
+            for record in derived.records {
+                if record.collection() != data.name() {
+                    continue;
+                }
+                let id = record
+                    .reference()
+                    .map_err(orven_tx::TransactionError::from)?
+                    .record()
+                    .clone();
+                if !keys.contains(&id) {
+                    memory_bytes = memory_bytes
+                        .saturating_add(id.as_str().len())
+                        .saturating_add(256);
+                    if keys.len() >= limits.maximum_records || memory_bytes > limits.maximum_bytes {
+                        return Ok(DeltaComposition::Direct("dependency_delta_record_limit"));
+                    }
+                    keys.insert(id);
+                }
+            }
             root = batch.after_head().root();
             sequence = batch.commit_sequence().get();
         }
