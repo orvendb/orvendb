@@ -1,15 +1,17 @@
 use crate::{
     DocumentSnapshot, LifecycleReadTime, Transaction, TransactionError,
-    dependency_storage::{dependency_root, dependency_scope, snapshot_dependency_keys},
+    dependency_storage::dependency_scope,
 };
 use orven_core::{cancellation::CancellationToken, page::PageReader};
-use orven_dependency::DependencyValue;
 use orven_dependency::{
-    DependencyError, DependencyId, DependencyNode, DependencyObservation, DependencyRecord,
-    evaluate_dependency_graph,
+    DependencyNode, DependencyObservation, DependencyRecord, evaluate_dependency_graph_seeded,
 };
 use orven_lifecycle::EffectiveValidity;
 use std::collections::BTreeMap;
+pub(crate) struct DependencyValidityMemo {
+    clock: orven_core::clock::ClockContext,
+    statuses: BTreeMap<DependencyRecord, Option<EffectiveValidity>>,
+}
 impl<R: PageReader + ?Sized> DocumentSnapshot<'_, '_, R> {
     pub(crate) fn dependency_graph_evaluation(
         &self,
@@ -17,43 +19,17 @@ impl<R: PageReader + ?Sized> DocumentSnapshot<'_, '_, R> {
         cancel: &CancellationToken,
     ) -> Result<BTreeMap<DependencyRecord, DependencyNode>, TransactionError> {
         self.check_lifecycle_time(time)?;
-        let keys = snapshot_dependency_keys(
-            self.reader,
-            self.root(),
-            &dependency_root("edges")?,
-            b"",
-            None,
-            8192,
-            cancel,
-        )?;
-        if keys.more {
-            return Err(DependencyError::Limit.into());
-        }
-        let scope = dependency_scope(self.branch())?;
-        let mut edges = Vec::new();
-        let mut bytes = 0usize;
-        for key in keys.keys {
-            let name = std::str::from_utf8(&key).map_err(|_| DependencyError::Encoding)?;
-            let id = DependencyId::new(scope.clone(), name)?;
-            let edge = self
-                .dependency_edge(&id, cancel)?
-                .ok_or(DependencyError::Encoding)?;
-            if self
-                .dependency_policy_version(&id, edge.policy.version(), cancel)?
-                .as_ref()
-                != Some(&edge)
-            {
-                return Err(DependencyError::Policy.into());
-            }
-            bytes = bytes.saturating_add(edge.encode()?.len().saturating_mul(3));
-            if bytes > 67_108_864 {
-                return Err(DependencyError::Limit.into());
-            }
-            edges.push(edge);
-        }
-        evaluate_dependency_graph(
+        let edges = self.dependency_graph_edges(cancel)?;
+        let limits = self.dependency_graph_limits(cancel)?;
+        let observations = self.predicate_observations(cancel)?;
+        let plan =
+            crate::predicate_plan::make_predicate_plan(&edges, &observations, limits, cancel)?;
+        evaluate_dependency_graph_seeded(
             &edges,
-            self.dependency_graph_limits(cancel)?,
+            &plan.records,
+            &plan.links,
+            &plan.seeds,
+            limits,
             cancel,
             |record| {
                 let reference = record.reference()?;
@@ -108,8 +84,46 @@ impl<R: PageReader + ?Sized> DocumentSnapshot<'_, '_, R> {
         if !base.is_some_and(EffectiveValidity::is_active) {
             return Ok(base);
         }
-        if let Some(node) = self.dependency_graph_evaluation(time, cancel)?.get(record) {
-            return Ok(node.status());
+        {
+            let cached = self
+                .dependency_memo
+                .lock()
+                .map_err(|_| TransactionError::Poisoned)?;
+            if let Some(memo) = cached.as_ref()
+                && memo.clock == time.context()
+            {
+                if let Some(status) = memo.statuses.get(record) {
+                    return Ok(*status);
+                }
+                drop(cached);
+                return Ok(self
+                    .dependency_state(record, cancel)?
+                    .map(|s| s.status())
+                    .or(base));
+            }
+        }
+        let nodes = self.dependency_graph_evaluation(time, cancel)?;
+        let mut statuses = BTreeMap::new();
+        let mut bytes = 0usize;
+        for (key, node) in nodes {
+            use orven_dependency::DependencyValue;
+            bytes = bytes
+                .saturating_add(key.encode()?.len())
+                .saturating_add(256);
+            statuses.insert(key, node.status());
+        }
+        let status = statuses.get(record).copied();
+        if bytes <= 4_194_304 {
+            *self
+                .dependency_memo
+                .lock()
+                .map_err(|_| TransactionError::Poisoned)? = Some(DependencyValidityMemo {
+                clock: time.context(),
+                statuses,
+            });
+        }
+        if let Some(status) = status {
+            return Ok(status);
         }
         Ok(self
             .dependency_state(record, cancel)?

@@ -36,6 +36,11 @@ impl QueryBaseline {
             || bound.time_dependent_query(catalog.statement(), cancel)?
         {
             Some("lifecycle_time_or_policy_changed")
+        } else if !self
+            .dependency_context
+            .same_visibility(&catalog.dependency_cache_key(cancel)?)
+        {
+            Some("dependency_scope_policy_or_visibility_changed")
         } else if !self.schema_compatibility(catalog, cancel)?.compatible {
             Some("schema_changed")
         } else {

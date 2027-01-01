@@ -23,6 +23,8 @@ pub(crate) struct DeltaSeed {
     pub(crate) numeric_type: Option<crate::ValueType>,
 }
 pub struct QueryBaseline {
+    pub(crate) dependency_context: crate::DependencyCacheKey,
+    pub(crate) lifecycle_time: orven_tx::LifecycleReadTime,
     pub(crate) lifecycle_context: crate::LifecycleCacheKey,
     pub(crate) data_root: Option<orven_storage::tree::TreeRoot>,
     pub(crate) registry: RootRegistry,
@@ -131,6 +133,8 @@ impl BoundScript<'_, '_> {
             });
         }
         Ok(QueryBaseline {
+            dependency_context: catalog.dependency_cache_key(cancel)?,
+            lifecycle_time: catalog.lifecycle_time().clone(),
             lifecycle_context: catalog.lifecycle_cache_key(cancel)?,
             data_root: orven_catalog::CatalogRoots::lookup(
                 catalog.reader(),
@@ -247,6 +251,12 @@ impl BoundScript<'_, '_> {
         {
             return direct("time_dependent_lifecycle_requires_direct_evaluation");
         }
+        if !baseline
+            .dependency_context
+            .same_graph(&catalog.dependency_cache_key(cancel)?)
+        {
+            return direct("dependency_graph_or_policy_changed");
+        }
         if !baseline.schema_compatibility(catalog, cancel)?.compatible {
             return direct("incompatible_schema");
         }
@@ -272,6 +282,25 @@ impl BoundScript<'_, '_> {
         {
             return direct("incompatible_scope");
         }
+        let dependency_delta = if baseline.dependency_context.managed()
+            || catalog.dependency_cache_key(cancel)?.managed()
+        {
+            let composed = baseline.compose_changes(
+                catalog,
+                changes,
+                crate::DeltaCompositionLimits {
+                    maximum_entries: limits.maximum_scanned_records,
+                    ..Default::default()
+                },
+                cancel,
+            )?;
+            if let crate::DeltaComposition::Direct(reason) = composed {
+                return direct(reason);
+            }
+            Some(composed)
+        } else {
+            None
+        };
         if baseline
             .shared_scan_eligibility(self, catalog, semantics, cancel)?
             .eligible
@@ -282,15 +311,18 @@ impl BoundScript<'_, '_> {
                 changed_records: 0,
             });
         }
-        let composed = baseline.compose_changes(
-            catalog,
-            changes,
-            crate::DeltaCompositionLimits {
-                maximum_entries: limits.maximum_scanned_records,
-                ..crate::DeltaCompositionLimits::default()
-            },
-            cancel,
-        )?;
+        let composed = match dependency_delta {
+            Some(delta) => delta,
+            None => baseline.compose_changes(
+                catalog,
+                changes,
+                crate::DeltaCompositionLimits {
+                    maximum_entries: limits.maximum_scanned_records,
+                    ..Default::default()
+                },
+                cancel,
+            )?,
+        };
         let mut delta_memory = crate::query_memory::QueryMemory::new(limits.maximum_memory_bytes);
         delta_memory.set(
             crate::query_memory::MemoryClass::Cache,
@@ -342,14 +374,12 @@ impl BoundScript<'_, '_> {
         for id in &keys {
             crate::lexer::check_cancel(cancel, 0)?;
             let mut sides = Vec::new();
-            for snapshot in [&before, &after] {
+            for (snapshot, time) in [
+                (&before, &baseline.lifecycle_time),
+                (&after, catalog.lifecycle_time()),
+            ] {
                 let row = snapshot
-                    .document(
-                        &baseline.collection,
-                        id,
-                        orven_document::ValueLimits::default(),
-                        cancel,
-                    )?
+                    .effective_document(&baseline.collection, id, time, cancel)?
                     .map(crate::index_operator::query_row)
                     .transpose()?;
                 let rows = self.filter_batch(&plan, catalog, row.into_iter().collect(), cancel)?;

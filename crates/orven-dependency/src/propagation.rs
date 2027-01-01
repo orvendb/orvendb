@@ -12,7 +12,7 @@ use std::collections::BTreeMap;
 pub struct DependencyCause {
     pub edge: DependencyId,
     pub policy: DependencyPolicyVersion,
-    pub source: DependencyRecord,
+    pub source: crate::DependencyCauseSource,
     pub source_revision: Option<[u8; 16]>,
     pub reason: DependencyEvaluation,
 }
@@ -103,6 +103,7 @@ impl DependencyValue for DependencyState {
     }
 }
 pub struct DependencyNode {
+    pub rank: usize,
     pub observation: DependencyObservation,
     pub previous: Option<DependencyState>,
     pub failures: Vec<DependencyFailure>,
@@ -131,6 +132,19 @@ pub fn evaluate_dependency_graph<E: From<DependencyError>>(
     edges: &[DependencyEdge],
     limits: DependencyGraphLimits,
     cancel: &CancellationToken,
+    observe: impl FnMut(
+        &DependencyRecord,
+    ) -> Result<(DependencyObservation, Option<DependencyState>), E>,
+) -> Result<BTreeMap<DependencyRecord, DependencyNode>, E> {
+    evaluate_dependency_graph_seeded(edges, &[], &[], &BTreeMap::new(), limits, cancel, observe)
+}
+pub fn evaluate_dependency_graph_seeded<E: From<DependencyError>>(
+    edges: &[DependencyEdge],
+    records: &[DependencyRecord],
+    links: &[(DependencyRecord, DependencyRecord)],
+    seeds: &BTreeMap<DependencyRecord, Vec<DependencyFailure>>,
+    limits: DependencyGraphLimits,
+    cancel: &CancellationToken,
     mut observe: impl FnMut(
         &DependencyRecord,
     ) -> Result<(DependencyObservation, Option<DependencyState>), E>,
@@ -149,7 +163,7 @@ pub fn evaluate_dependency_graph<E: From<DependencyError>>(
             return Err(DependencyError::Limit.into());
         }
     }
-    let topology = DependencyTopology::new(edges, cancel)?;
+    let topology = DependencyTopology::with_evidence(edges, records, links, cancel)?;
     limits.check_shape(topology.analyze(cancel)?)?;
     let mut incoming: BTreeMap<&DependencyRecord, Vec<&DependencyEdge>> = BTreeMap::new();
     for edge in edges {
@@ -162,7 +176,7 @@ pub fn evaluate_dependency_graph<E: From<DependencyError>>(
         list.sort_by_key(|e| &e.definition.id);
     }
     let mut result: BTreeMap<DependencyRecord, DependencyNode> = BTreeMap::new();
-    for record in topology.topological_order(cancel)? {
+    for (rank, record) in topology.topological_order(cancel)?.into_iter().enumerate() {
         cancel.check().map_err(|_| DependencyError::Cancelled)?;
         let (observation, previous) = observe(&record)?;
         if observation.present != observation.revision.is_some()
@@ -177,7 +191,7 @@ pub fn evaluate_dependency_graph<E: From<DependencyError>>(
             }
             working_bytes = working_bytes.saturating_add(state.encode()?.len().saturating_mul(3));
         }
-        let mut failures = Vec::new();
+        let mut failures = seeds.get(&record).cloned().unwrap_or_default();
         for edge in incoming.get(&record).into_iter().flatten() {
             let source = result
                 .get(&edge.definition.source.record)
@@ -207,7 +221,7 @@ pub fn evaluate_dependency_graph<E: From<DependencyError>>(
                 chain.push(DependencyCause {
                     edge: edge.definition.id.clone(),
                     policy: edge.policy.clone(),
-                    source: edge.definition.source.record.clone(),
+                    source: edge.definition.source.record.clone().into(),
                     source_revision: source.observation.revision.map(Revision::to_bytes),
                     reason,
                 });
@@ -224,6 +238,7 @@ pub fn evaluate_dependency_graph<E: From<DependencyError>>(
                 });
             }
         }
+        failures.sort_by(|a, b| a.edge.cmp(&b.edge));
         working_bytes = working_bytes
             .saturating_add(
                 serde_json::to_vec(&failures)
@@ -238,6 +253,7 @@ pub fn evaluate_dependency_graph<E: From<DependencyError>>(
         result.insert(
             record,
             DependencyNode {
+                rank,
                 observation,
                 previous,
                 failures,

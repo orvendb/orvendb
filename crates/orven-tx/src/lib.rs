@@ -1,3 +1,18 @@
+mod dependency_delta;
+pub use dependency_delta::DependencyDerivedDelta;
+mod predicate_inspection;
+pub use predicate_inspection::DependencyPredicateIntegrityReport;
+mod dependency_traversal;
+pub use dependency_traversal::{DependencyTraversal, DependencyTraversalLimits};
+mod dependency_preview;
+pub use dependency_preview::{DependencyImpact, DependencyImpactPreview};
+mod predicate_guards;
+pub use predicate_guards::DependencyPredicateEvidence;
+mod predicate_evidence;
+mod predicate_mutation;
+mod predicate_plan;
+mod predicate_storage;
+pub use predicate_evidence::DependencyPredicateObservation;
 mod dependency_events;
 pub use dependency_events::{DependencyEventCursor, DependencyEventPage};
 mod dependency_budget;

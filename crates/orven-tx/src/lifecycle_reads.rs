@@ -6,6 +6,7 @@ use orven_core::{
     page::PageReader,
 };
 use orven_lifecycle::{ClockTracker, EffectiveValidity, LifecycleError};
+#[derive(Clone)]
 pub struct LifecycleReadTime {
     root: orven_storage::tree::TreeRoot,
     branch: orven_branch::BranchIdentity,

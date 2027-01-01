@@ -49,6 +49,7 @@ impl Default for TransactionLimits {
 }
 
 pub struct Transaction<'reader, 'source, R: PageReader + ?Sized> {
+    pub(crate) dependency_predicate_guards: Vec<crate::DependencyPredicateObservation>,
     pub(crate) dependency_event_sequence: Option<(u64, u32)>,
     pub(crate) dependency_reactivations:
         Vec<crate::dependency_reactivation::DependencyReactivation>,

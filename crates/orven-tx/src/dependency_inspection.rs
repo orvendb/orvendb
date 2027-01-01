@@ -28,6 +28,7 @@ impl Default for DependencyInspectionLimits {
     }
 }
 pub struct DependencyIntegrityReport {
+    pub predicates: crate::DependencyPredicateIntegrityReport,
     pub shape: DependencyGraphShape,
     pub forward_entries: usize,
     pub reverse_entries: usize,
@@ -39,7 +40,8 @@ pub struct DependencyIntegrityReport {
 }
 impl DependencyIntegrityReport {
     pub fn is_healthy(&self) -> bool {
-        self.missing_source_edges == 0
+        self.predicates.is_healthy()
+            && self.missing_source_edges == 0
             && self.missing_target_edges == 0
             && self.unsatisfied_edges == 0
     }
@@ -248,6 +250,7 @@ impl<R: PageReader + ?Sized> DocumentSnapshot<'_, '_, R> {
             }
         }
         let mut report = DependencyIntegrityReport {
+            predicates: self.inspect_dependency_predicates(limits, cancel)?,
             shape,
             forward_entries,
             reverse_entries,

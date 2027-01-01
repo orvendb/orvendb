@@ -16,6 +16,8 @@ pub struct DependencyObservation {
 }
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub enum DependencyEvaluation {
+    PredicateMismatch,
+    IndexChanged,
     Satisfied,
     MissingSource,
     RevisionChanged,

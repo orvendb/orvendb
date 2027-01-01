@@ -1,8 +1,16 @@
+mod cause_source;
+pub use cause_source::DependencyCauseSource;
+mod predicate;
+pub use predicate::{
+    DependencyIndexBound, DependencyIndexSelection, DependencyIndexValue, DependencyIndexedSource,
+    DependencyPredicate, DependencyPredicateDefinition, DependencyPredicateRequirement,
+};
 mod event;
 pub use event::{DependencyEvent, DependencySequence};
 mod propagation;
 pub use propagation::{
     DependencyCause, DependencyFailure, DependencyNode, DependencyState, evaluate_dependency_graph,
+    evaluate_dependency_graph_seeded,
 };
 pub use reservation::DependencyWalk;
 mod limits;
