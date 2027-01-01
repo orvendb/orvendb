@@ -139,6 +139,7 @@ impl<R: PageReader + ?Sized> CatalogEdit<'_, '_, R> {
             {
                 return Err(BranchError::InvalidEncoding);
             }
+            self.index_history(&entry, cancel)?;
             return Ok(entry);
         }
         let mut entropy = [0; 16];
@@ -161,6 +162,7 @@ impl<R: PageReader + ?Sized> CatalogEdit<'_, '_, R> {
         };
         self.tree
             .insert(&key, LeafValue::Inline(&entry.encode()?), cancel)?;
+        self.index_history(&entry, cancel)?;
         Ok(entry)
     }
 }

@@ -1,3 +1,5 @@
+mod history_index;
+pub use history_index::HistoryPage;
 mod history;
 pub use history::CommitHistory;
 mod ancestry;
