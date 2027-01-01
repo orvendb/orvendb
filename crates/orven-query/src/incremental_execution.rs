@@ -23,6 +23,7 @@ pub(crate) struct DeltaSeed {
     pub(crate) numeric_type: Option<crate::ValueType>,
 }
 pub struct QueryBaseline {
+    pub(crate) dependency_context: crate::DependencyCacheKey,
     pub(crate) lifecycle_time: orven_tx::LifecycleReadTime,
     pub(crate) lifecycle_context: crate::LifecycleCacheKey,
     pub(crate) data_root: Option<orven_storage::tree::TreeRoot>,
@@ -132,6 +133,7 @@ impl BoundScript<'_, '_> {
             });
         }
         Ok(QueryBaseline {
+            dependency_context: catalog.dependency_cache_key(cancel)?,
             lifecycle_time: catalog.lifecycle_time().clone(),
             lifecycle_context: catalog.lifecycle_cache_key(cancel)?,
             data_root: orven_catalog::CatalogRoots::lookup(
@@ -248,6 +250,12 @@ impl BoundScript<'_, '_> {
             || self.time_dependent_query(catalog.statement(), cancel)?
         {
             return direct("time_dependent_lifecycle_requires_direct_evaluation");
+        }
+        if !baseline
+            .dependency_context
+            .same_graph(&catalog.dependency_cache_key(cancel)?)
+        {
+            return direct("dependency_graph_or_policy_changed");
         }
         if !baseline.schema_compatibility(catalog, cancel)?.compatible {
             return direct("incompatible_schema");

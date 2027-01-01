@@ -1,3 +1,5 @@
+mod dependency_cache;
+pub use dependency_cache::DependencyCacheKey;
 mod lifecycle_cache;
 mod lifecycle_diagnostics;
 pub use lifecycle_cache::LifecycleCacheKey;

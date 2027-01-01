@@ -8,6 +8,10 @@ use orven_dependency::{
 };
 use orven_lifecycle::EffectiveValidity;
 use std::collections::BTreeMap;
+pub(crate) struct DependencyValidityMemo {
+    clock: orven_core::clock::ClockContext,
+    statuses: BTreeMap<DependencyRecord, Option<EffectiveValidity>>,
+}
 impl<R: PageReader + ?Sized> DocumentSnapshot<'_, '_, R> {
     pub(crate) fn dependency_graph_evaluation(
         &self,
@@ -80,8 +84,46 @@ impl<R: PageReader + ?Sized> DocumentSnapshot<'_, '_, R> {
         if !base.is_some_and(EffectiveValidity::is_active) {
             return Ok(base);
         }
-        if let Some(node) = self.dependency_graph_evaluation(time, cancel)?.get(record) {
-            return Ok(node.status());
+        {
+            let cached = self
+                .dependency_memo
+                .lock()
+                .map_err(|_| TransactionError::Poisoned)?;
+            if let Some(memo) = cached.as_ref()
+                && memo.clock == time.context()
+            {
+                if let Some(status) = memo.statuses.get(record) {
+                    return Ok(*status);
+                }
+                drop(cached);
+                return Ok(self
+                    .dependency_state(record, cancel)?
+                    .map(|s| s.status())
+                    .or(base));
+            }
+        }
+        let nodes = self.dependency_graph_evaluation(time, cancel)?;
+        let mut statuses = BTreeMap::new();
+        let mut bytes = 0usize;
+        for (key, node) in nodes {
+            use orven_dependency::DependencyValue;
+            bytes = bytes
+                .saturating_add(key.encode()?.len())
+                .saturating_add(256);
+            statuses.insert(key, node.status());
+        }
+        let status = statuses.get(record).copied();
+        if bytes <= 4_194_304 {
+            *self
+                .dependency_memo
+                .lock()
+                .map_err(|_| TransactionError::Poisoned)? = Some(DependencyValidityMemo {
+                clock: time.context(),
+                statuses,
+            });
+        }
+        if let Some(status) = status {
+            return Ok(status);
         }
         Ok(self
             .dependency_state(record, cancel)?

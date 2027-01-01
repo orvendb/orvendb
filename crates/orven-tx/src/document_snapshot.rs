@@ -15,6 +15,8 @@ use orven_storage::tree::{LookupValue, OverflowReadLimits, TreeReader, TreeRoot}
 pub struct DocumentSnapshot<'reader, 'source, R: PageReader + ?Sized> {
     pub(crate) reader: &'reader TreeReader<'source, R>,
     pub(crate) pin: &'reader RootPin,
+    pub(crate) dependency_memo:
+        std::sync::Mutex<Option<crate::dependency_reads::DependencyValidityMemo>>,
     branch: BranchIdentity,
 }
 pub(crate) fn snapshot_bytes<R: PageReader + ?Sized>(
@@ -63,6 +65,7 @@ impl<'reader, 'source, R: PageReader + ?Sized> DocumentSnapshot<'reader, 'source
             return Err(TransactionError::ScopeMismatch);
         }
         Ok(Self {
+            dependency_memo: std::sync::Mutex::new(None),
             reader,
             pin,
             branch,
