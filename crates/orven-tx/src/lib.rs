@@ -1,3 +1,5 @@
+mod temporal_three_way;
+pub use temporal_three_way::{ThreeWayChange, ThreeWayKind};
 mod temporal_comparison;
 pub use temporal_comparison::{BranchComparison, ComparisonCursor, ComparisonPage};
 mod temporal_index;
