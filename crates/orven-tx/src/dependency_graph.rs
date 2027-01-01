@@ -1,5 +1,7 @@
+use crate::dependency_storage::{dependency_root, snapshot_dependency_keys};
 use crate::{Transaction, TransactionError, dependency_storage::dependency_scope};
 use orven_core::{cancellation::CancellationToken, page::PageReader};
+use orven_dependency::DependencyError;
 use orven_dependency::{DependencyEdge, DependencyId, DependencyTopology, DependencyValue};
 impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
     pub(crate) fn dependency_graph_edges(
@@ -110,5 +112,48 @@ impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
                 });
         }
         Ok(())
+    }
+}
+
+impl<R: PageReader + ?Sized> crate::DocumentSnapshot<'_, '_, R> {
+    pub(crate) fn dependency_graph_edges(
+        &self,
+        cancel: &CancellationToken,
+    ) -> Result<Vec<DependencyEdge>, TransactionError> {
+        let keys = snapshot_dependency_keys(
+            self.reader,
+            self.root(),
+            &dependency_root("edges")?,
+            b"",
+            None,
+            8192,
+            cancel,
+        )?;
+        if keys.more {
+            return Err(DependencyError::Limit.into());
+        }
+        let scope = dependency_scope(self.branch())?;
+        let mut edges = Vec::new();
+        let mut bytes = 0usize;
+        for key in keys.keys {
+            let name = std::str::from_utf8(&key).map_err(|_| DependencyError::Encoding)?;
+            let id = DependencyId::new(scope.clone(), name)?;
+            let edge = self
+                .dependency_edge(&id, cancel)?
+                .ok_or(DependencyError::Encoding)?;
+            if self
+                .dependency_policy_version(&id, edge.policy.version(), cancel)?
+                .as_ref()
+                != Some(&edge)
+            {
+                return Err(DependencyError::Policy.into());
+            }
+            bytes = bytes.saturating_add(edge.encode()?.len().saturating_mul(3));
+            if bytes > 67_108_864 {
+                return Err(DependencyError::Limit.into());
+            }
+            edges.push(edge);
+        }
+        Ok(edges)
     }
 }

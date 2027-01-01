@@ -1,12 +1,10 @@
 use crate::{
     DocumentSnapshot, LifecycleReadTime, Transaction, TransactionError,
-    dependency_storage::{dependency_root, dependency_scope, snapshot_dependency_keys},
+    dependency_storage::dependency_scope,
 };
 use orven_core::{cancellation::CancellationToken, page::PageReader};
-use orven_dependency::DependencyValue;
 use orven_dependency::{
-    DependencyError, DependencyId, DependencyNode, DependencyObservation, DependencyRecord,
-    evaluate_dependency_graph_seeded,
+    DependencyNode, DependencyObservation, DependencyRecord, evaluate_dependency_graph_seeded,
 };
 use orven_lifecycle::EffectiveValidity;
 use std::collections::BTreeMap;
@@ -17,40 +15,7 @@ impl<R: PageReader + ?Sized> DocumentSnapshot<'_, '_, R> {
         cancel: &CancellationToken,
     ) -> Result<BTreeMap<DependencyRecord, DependencyNode>, TransactionError> {
         self.check_lifecycle_time(time)?;
-        let keys = snapshot_dependency_keys(
-            self.reader,
-            self.root(),
-            &dependency_root("edges")?,
-            b"",
-            None,
-            8192,
-            cancel,
-        )?;
-        if keys.more {
-            return Err(DependencyError::Limit.into());
-        }
-        let scope = dependency_scope(self.branch())?;
-        let mut edges = Vec::new();
-        let mut bytes = 0usize;
-        for key in keys.keys {
-            let name = std::str::from_utf8(&key).map_err(|_| DependencyError::Encoding)?;
-            let id = DependencyId::new(scope.clone(), name)?;
-            let edge = self
-                .dependency_edge(&id, cancel)?
-                .ok_or(DependencyError::Encoding)?;
-            if self
-                .dependency_policy_version(&id, edge.policy.version(), cancel)?
-                .as_ref()
-                != Some(&edge)
-            {
-                return Err(DependencyError::Policy.into());
-            }
-            bytes = bytes.saturating_add(edge.encode()?.len().saturating_mul(3));
-            if bytes > 67_108_864 {
-                return Err(DependencyError::Limit.into());
-            }
-            edges.push(edge);
-        }
+        let edges = self.dependency_graph_edges(cancel)?;
         let limits = self.dependency_graph_limits(cancel)?;
         let observations = self.predicate_observations(cancel)?;
         let plan =

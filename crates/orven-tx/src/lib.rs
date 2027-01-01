@@ -1,3 +1,7 @@
+mod predicate_inspection;
+pub use predicate_inspection::DependencyPredicateIntegrityReport;
+mod dependency_traversal;
+pub use dependency_traversal::{DependencyTraversal, DependencyTraversalLimits};
 mod dependency_preview;
 pub use dependency_preview::{DependencyImpact, DependencyImpactPreview};
 mod predicate_guards;
