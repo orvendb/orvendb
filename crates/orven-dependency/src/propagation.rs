@@ -71,11 +71,27 @@ impl DependencyNode {
         if !base.is_active() {
             return Some(base);
         }
-        if let Some(prior) = &self.previous {
-            return Some(prior.status());
+        let failures = self
+            .previous
+            .as_ref()
+            .map(|s| s.failures.as_slice())
+            .unwrap_or(&[]);
+        if failures
+            .iter()
+            .chain(&self.failures)
+            .any(|f| f.action == DependencyInvalidation::Expire)
+        {
+            return Some(EffectiveValidity::Expired);
         }
-        if !self.failures.is_empty() {
-            return Some(failure_status(&self.failures));
+        if failures
+            .iter()
+            .chain(&self.failures)
+            .any(|f| f.action == DependencyInvalidation::Suspend)
+        {
+            return Some(EffectiveValidity::Suspended);
+        }
+        if !failures.is_empty() || !self.failures.is_empty() {
+            return Some(EffectiveValidity::ConditionBlocked);
         }
         Some(base)
     }
@@ -139,6 +155,12 @@ pub fn evaluate_dependency_graph<E: From<DependencyError>>(
 }
 
 fn failure_status(failures: &[DependencyFailure]) -> EffectiveValidity {
+    if failures
+        .iter()
+        .any(|f| f.action == DependencyInvalidation::Expire)
+    {
+        return EffectiveValidity::Expired;
+    }
     if failures
         .iter()
         .any(|f| f.action == DependencyInvalidation::Suspend)

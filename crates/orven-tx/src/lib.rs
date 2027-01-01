@@ -1,5 +1,6 @@
 mod dependency_impact;
 mod dependency_propagation;
+mod dependency_reads;
 mod dependency_state;
 pub use dependency_impact::DependencySourceChange;
 mod dependency_inspection;
