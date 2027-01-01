@@ -1,3 +1,5 @@
+mod decision_candidate;
+pub use decision_candidate::SealedDecisionCandidate;
 mod decision_invalidation;
 pub use decision_invalidation::DecisionInvalidation;
 mod decision_approvals;
