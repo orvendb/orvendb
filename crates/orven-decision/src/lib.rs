@@ -20,3 +20,6 @@ pub use idempotency::{MAXIMUM_REQUEST_BYTES, check_actor, decision_idempotency_k
 
 mod authority;
 pub use authority::{DecisionAuthorizer, DecisionOperation, DecisionRequirement, DecisionResource};
+
+mod summary;
+pub use summary::DecisionSummary;
