@@ -1,3 +1,5 @@
+mod history_holds;
+pub use history_holds::RetentionHold;
 mod history_expiry;
 pub use history_expiry::{HistoryExpiryCandidate, HistoryExpiryCursor, HistoryExpiryPage};
 mod history_retention;

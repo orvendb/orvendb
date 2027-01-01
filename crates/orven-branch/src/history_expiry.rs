@@ -99,6 +99,9 @@ impl RootRegistry {
             if !entry.expired
                 && entry.generation <= cutoff
                 && old
+                && catalog
+                    .history_holds(entry.snapshot.reference(), cancel)?
+                    .is_empty()
                 && !self.snapshot_protected(
                     entry.snapshot.reference(),
                     entry.snapshot.root(),
