@@ -12,7 +12,7 @@ impl<R: PageReader + ?Sized> DocumentSnapshot<'_, '_, R> {
         for (kind, names) in [
             (
                 MergeConflictKind::LifecyclePolicy,
-                &["lc_policies", "lc_versions"][..],
+                &["lc_policies", "lc_active_policy"][..],
             ),
             (
                 MergeConflictKind::DependencyPolicy,
