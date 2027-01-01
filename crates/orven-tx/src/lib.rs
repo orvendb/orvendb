@@ -1,3 +1,5 @@
+mod state_rollback;
+pub use state_rollback::StateRollbackPlan;
 mod state_migration;
 mod state_preview;
 pub use state_preview::{StateUpdateCursor, StateUpdatePreview};
