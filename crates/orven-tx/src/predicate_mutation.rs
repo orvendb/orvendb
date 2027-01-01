@@ -226,6 +226,24 @@ impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
             let predicate = self
                 .dependency_predicate(&id, cancel)?
                 .ok_or(DependencyError::Missing)?;
+            let target = predicate.definition.target.reference()?;
+            if self
+                .collection(
+                    orven_catalog::CollectionSelector::Id(target.collection()),
+                    cancel,
+                )?
+                .is_none()
+                || self
+                    .document(
+                        target.collection(),
+                        target.record(),
+                        orven_document::ValueLimits::default(),
+                        cancel,
+                    )?
+                    .is_none()
+            {
+                return Err(DependencyError::Missing.into());
+            }
             if !self
                 .evaluate_dependency_predicate(&predicate, cancel)?
                 .is_satisfied()

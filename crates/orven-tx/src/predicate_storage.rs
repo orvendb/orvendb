@@ -49,7 +49,10 @@ impl<R: PageReader + ?Sized> DocumentSnapshot<'_, '_, R> {
         use orven_dependency::DependencyValue;
         id.validate()?;
         let scope = dependency_scope(self.branch())?;
-        if id.scope() != &scope || version == 0 {
+        if version == 0 {
+            return Err(DependencyError::Invalid.into());
+        }
+        if id.scope() != &scope {
             return Err(DependencyError::Scope.into());
         }
         let value = crate::document_snapshot::snapshot_bytes(
@@ -143,7 +146,10 @@ impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
         use orven_dependency::DependencyValue;
         id.validate()?;
         let scope = dependency_scope(self.identity().branch())?;
-        if id.scope() != &scope || version == 0 {
+        if version == 0 {
+            return Err(DependencyError::Invalid.into());
+        }
+        if id.scope() != &scope {
             return Err(DependencyError::Scope.into());
         }
         let value = self

@@ -31,6 +31,15 @@ pub(crate) fn make_predicate_plan(
     let mut anchors = BTreeMap::new();
     let mut fan_in = BTreeMap::new();
     let mut fan_out = BTreeMap::new();
+    let mut record_fan_out = BTreeMap::new();
+    for edge in edges {
+        *fan_in
+            .entry(edge.definition.target.record.clone())
+            .or_insert(0usize) += 1;
+        *record_fan_out
+            .entry(edge.definition.source.record.clone())
+            .or_insert(0usize) += 1;
+    }
     let mut memory = 0usize;
     for observed in observations {
         cancel.check()?;
@@ -79,6 +88,15 @@ pub(crate) fn make_predicate_plan(
     if records.len() > limits.maximum_nodes
         || fan_in.values().any(|n| *n > limits.maximum_fan_in)
         || fan_out.values().any(|n| *n > limits.maximum_fan_out)
+        || record_fan_out.iter().any(|(record, n)| {
+            n.saturating_add(
+                fan_out
+                    .iter()
+                    .filter(|(collection, _)| collection.as_str() == record.collection())
+                    .map(|(_, n)| *n)
+                    .sum::<usize>(),
+            ) > limits.maximum_fan_out
+        })
     {
         return Err(DependencyError::FanOut.into());
     }

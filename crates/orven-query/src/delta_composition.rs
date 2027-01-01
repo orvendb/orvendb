@@ -111,37 +111,42 @@ impl QueryBaseline {
                     keys.insert(id);
                 }
             }
-            let derived = match batch.dependency_derived_delta(limits.maximum_records, cancel) {
-                Ok(delta) => delta,
-                Err(error) if error.kind() == orven_core::ErrorKind::Cancelled => {
-                    return Err(error.into());
-                }
-                Err(_) => return Ok(DeltaComposition::Direct("dependency_delta_unavailable")),
-            };
-            if !derived.complete {
-                return Ok(DeltaComposition::Direct("dependency_graph_changed"));
-            }
-            inspected_entries = inspected_entries.saturating_add(derived.inspected_entries);
-            if inspected_entries > limits.maximum_entries {
-                return Ok(DeltaComposition::Direct("dependency_delta_work_limit"));
-            }
-            for record in derived.records {
-                if record.collection() != data.name() {
-                    continue;
-                }
-                let id = record
-                    .reference()
-                    .map_err(orven_tx::TransactionError::from)?
-                    .record()
-                    .clone();
-                if !keys.contains(&id) {
-                    memory_bytes = memory_bytes
-                        .saturating_add(id.as_str().len())
-                        .saturating_add(256);
-                    if keys.len() >= limits.maximum_records || memory_bytes > limits.maximum_bytes {
-                        return Ok(DeltaComposition::Direct("dependency_delta_record_limit"));
+            if self.dependency_context.managed() || catalog.dependency_cache_key(cancel)?.managed()
+            {
+                let derived = match batch.dependency_derived_delta(limits.maximum_records, cancel) {
+                    Ok(delta) => delta,
+                    Err(error) if error.kind() == orven_core::ErrorKind::Cancelled => {
+                        return Err(error.into());
                     }
-                    keys.insert(id);
+                    Err(_) => return Ok(DeltaComposition::Direct("dependency_delta_unavailable")),
+                };
+                if !derived.complete {
+                    return Ok(DeltaComposition::Direct("dependency_graph_changed"));
+                }
+                inspected_entries = inspected_entries.saturating_add(derived.inspected_entries);
+                if inspected_entries > limits.maximum_entries {
+                    return Ok(DeltaComposition::Direct("dependency_delta_work_limit"));
+                }
+                for record in derived.records {
+                    if record.collection() != data.name() {
+                        continue;
+                    }
+                    let id = record
+                        .reference()
+                        .map_err(orven_tx::TransactionError::from)?
+                        .record()
+                        .clone();
+                    if !keys.contains(&id) {
+                        memory_bytes = memory_bytes
+                            .saturating_add(id.as_str().len())
+                            .saturating_add(256);
+                        if keys.len() >= limits.maximum_records
+                            || memory_bytes > limits.maximum_bytes
+                        {
+                            return Ok(DeltaComposition::Direct("dependency_delta_record_limit"));
+                        }
+                        keys.insert(id);
+                    }
                 }
             }
             root = batch.after_head().root();

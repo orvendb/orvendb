@@ -83,6 +83,9 @@ impl DependencyIndexSelection {
         lower: std::ops::Bound<&DocumentValue>,
         upper: std::ops::Bound<&DocumentValue>,
     ) -> Result<Self, DependencyError> {
+        if prefix.len() > 7 {
+            return Err(DependencyError::Limit);
+        }
         Ok(Self::Range {
             prefix: prefix
                 .iter()
@@ -94,6 +97,9 @@ impl DependencyIndexSelection {
     }
 
     pub fn equality(values: &[Option<&DocumentValue>]) -> Result<Self, DependencyError> {
+        if values.len() > 8 {
+            return Err(DependencyError::Limit);
+        }
         Ok(Self::Equality {
             values: values
                 .iter()
@@ -108,6 +114,9 @@ impl DependencyIndexSelection {
                 lower,
                 upper,
             } => {
+                if prefix.len() > 7 {
+                    return Err(DependencyError::Limit);
+                }
                 let decoded = prefix
                     .iter()
                     .map(|v| v.as_ref().map(DependencyIndexValue::value).transpose())
@@ -126,6 +135,9 @@ impl DependencyIndexSelection {
                 Ok(bounds)
             }
             Self::Equality { values } => {
+                if values.len() > 8 {
+                    return Err(DependencyError::Limit);
+                }
                 let decoded = values
                     .iter()
                     .map(|v| v.as_ref().map(DependencyIndexValue::value).transpose())
