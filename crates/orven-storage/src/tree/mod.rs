@@ -1,4 +1,6 @@
+mod diff_keys;
 pub use diff::{ChangedTreeSpan, TreeDiffLimits, TreeDiffPlan};
+pub use diff_keys::{DiffKeyLimits, LeafKeyDifference, TreeDiffCursor, TreeDiffPage};
 mod bounds;
 mod diff;
 mod edit;
