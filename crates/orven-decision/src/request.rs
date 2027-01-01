@@ -116,6 +116,16 @@ impl DecisionRequest {
                 return Err(DecisionError::Scope);
             }
         }
+        if self
+            .mutations
+            .iter()
+            .filter_map(|m| m.body.as_ref())
+            .map(Vec::len)
+            .sum::<usize>()
+            > 131072
+        {
+            return Err(DecisionError::Limit);
+        }
         let mut seen = std::collections::BTreeSet::new();
         for mutation in &self.mutations {
             mutation.validate()?;

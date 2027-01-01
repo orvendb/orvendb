@@ -14,3 +14,6 @@ pub use request::{
 
 mod status;
 pub use status::{DecisionMutationOutcome, DecisionOutcome, DecisionStatus};
+
+mod idempotency;
+pub use idempotency::{MAXIMUM_REQUEST_BYTES, check_actor, decision_idempotency_key};
