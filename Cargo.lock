@@ -314,6 +314,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "orven-state"
+version = "0.1.0-dev.0"
+dependencies = [
+ "orven-core",
+ "orven-dependency",
+ "orven-document",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "orven-storage"
 version = "0.1.0-dev.0"
 dependencies = [

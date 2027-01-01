@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/orven-dependency", "crates/orven-lifecycle", "crates/orven-core", "crates/orven-storage", "crates/orven-cli", "crates/orven-branch", "crates/orven-catalog", "crates/orven-tx", "crates/orven-speculation", "crates/orven-document", "crates/orven-index", "crates/orven-query"]
+members = ["crates/orven-state", "crates/orven-dependency", "crates/orven-lifecycle", "crates/orven-core", "crates/orven-storage", "crates/orven-cli", "crates/orven-branch", "crates/orven-catalog", "crates/orven-tx", "crates/orven-speculation", "crates/orven-document", "crates/orven-index", "crates/orven-query"]
 default-members = ["crates/orven-cli"]
 resolver = "3"
 
@@ -12,6 +12,7 @@ repository = "https://github.com/orvendb/orvendb"
 publish = false
 
 [workspace.dependencies]
+orven-state = { path = "crates/orven-state", version = "=0.1.0-dev.0" }
 orven-dependency = { path = "crates/orven-dependency", version = "=0.1.0-dev.0" }
 orven-lifecycle = { path = "crates/orven-lifecycle", version = "=0.1.0-dev.0" }
 orven-query = { path = "crates/orven-query", version = "=0.1.0-dev.0" }
