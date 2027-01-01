@@ -1,0 +1,23 @@
+[package]
+name = "orven-decision"
+description = "OrvenDB scoped Live Decision contracts and effect intents"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+orven-core.workspace = true
+orven-document.workspace = true
+orven-index.workspace = true
+orven-dependency.workspace = true
+orven-lifecycle.workspace = true
+orven-state.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+getrandom.workspace = true
+
+[lints]
+workspace = true

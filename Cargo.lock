@@ -242,6 +242,21 @@ name = "orven-core"
 version = "0.1.0-dev.0"
 
 [[package]]
+name = "orven-decision"
+version = "0.1.0-dev.0"
+dependencies = [
+ "getrandom",
+ "orven-core",
+ "orven-dependency",
+ "orven-document",
+ "orven-index",
+ "orven-lifecycle",
+ "orven-state",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "orven-dependency"
 version = "0.1.0-dev.0"
 dependencies = [
