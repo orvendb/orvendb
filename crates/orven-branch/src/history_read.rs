@@ -28,7 +28,7 @@ impl RootRegistry {
         let catalog = BranchCatalog::open(reader, catalog_pin.root(), cancel)?;
         let entry = catalog
             .history_as_of_time(branch, at, cancel)?
-            .ok_or(BranchError::MissingSnapshot)?;
+            .ok_or(BranchError::HistoryMissing)?;
         self.pin_history_entry(entry, cancel)
     }
     pub fn pin_named_checkpoint<R: PageReader + ?Sized>(
@@ -41,7 +41,7 @@ impl RootRegistry {
         let catalog = BranchCatalog::open(reader, catalog_pin.root(), cancel)?;
         let checkpoint = catalog
             .named_checkpoint(name, cancel)?
-            .ok_or(BranchError::MissingSnapshot)?;
+            .ok_or(BranchError::HistoryMissing)?;
         self.pin_snapshot(checkpoint.snapshot.reference(), cancel)
     }
 
@@ -80,9 +80,14 @@ impl RootRegistry {
         cancel: &CancellationToken,
     ) -> Result<HistoricalRoot, BranchError> {
         if entry.expired {
-            return Err(BranchError::MissingSnapshot);
+            return Err(BranchError::HistoryExpired);
         }
-        let pin = self.pin_snapshot(entry.snapshot.reference(), cancel)?;
+        let pin = self
+            .pin_snapshot(entry.snapshot.reference(), cancel)
+            .map_err(|e| match e {
+                BranchError::MissingSnapshot => BranchError::HistoryExpired,
+                other => other,
+            })?;
         if pin.root() != entry.snapshot.root()
             || pin.reference().branch() != Some(entry.snapshot.source_branch())
         {
@@ -101,7 +106,7 @@ impl RootRegistry {
         let catalog = BranchCatalog::open(reader, catalog_pin.root(), cancel)?;
         let entry = catalog
             .history_revision(branch, revision, cancel)?
-            .ok_or(BranchError::MissingSnapshot)?;
+            .ok_or(BranchError::HistoryMissing)?;
         self.pin_history_entry(entry, cancel)
     }
 }
