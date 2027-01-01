@@ -1,3 +1,5 @@
+mod budget;
+pub use budget::{StateGuardLimits, StateGuardWork};
 mod failure;
 pub use failure::{StateGuardFailure, StateGuardRejection};
 mod capability;

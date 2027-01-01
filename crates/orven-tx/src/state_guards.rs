@@ -2,8 +2,8 @@ use crate::{DocumentSnapshot, StateOperation, StateRequirement, Transaction, Tra
 use orven_core::{Revision, cancellation::CancellationToken, page::PageReader};
 use orven_dependency::DependencyRecord;
 use orven_state::{
-    StateError, StateGuardClause, StateGuardRejection, StateMachineBinding, StateTransitionId,
-    StateValue,
+    StateError, StateGuardClause, StateGuardLimits, StateGuardRejection, StateGuardWork,
+    StateMachineBinding, StateTransitionId, StateValue,
 };
 use std::sync::Arc;
 pub trait StateAuthorizer: Send + Sync {
@@ -42,9 +42,13 @@ impl StateGuardRequest {
 pub struct StateGuardEvidence {
     request: StateGuardRequest,
     binding: StateMachineBinding,
+    work: StateGuardWork,
     transaction: orven_core::identifier::TransactionId,
 }
 impl StateGuardEvidence {
+    pub fn work(&self) -> StateGuardWork {
+        self.work
+    }
     pub fn request(&self) -> &StateGuardRequest {
         &self.request
     }
@@ -87,6 +91,7 @@ pub(crate) struct StateDependencyEvidence {
     revision: Revision,
 }
 pub(crate) struct StateGuardEvaluation {
+    pub work: StateGuardWork,
     pub indexed: Vec<crate::DependencyPredicateObservation>,
     pub dependencies: Vec<StateDependencyEvidence>,
     pub binding: StateMachineBinding,
@@ -95,6 +100,20 @@ pub(crate) struct StateGuardCheck {
     request: StateGuardRequest,
     evaluation: StateGuardEvaluation,
     authority: Arc<dyn StateAuthorizer>,
+    limits: StateGuardLimits,
+}
+struct GuardBudget {
+    limits: StateGuardLimits,
+    work: StateGuardWork,
+}
+impl GuardBudget {
+    fn charge(&mut self, bytes: usize) -> Result<(), TransactionError> {
+        self.work.working_bytes = self.work.working_bytes.saturating_add(bytes);
+        if self.work.working_bytes > self.limits.maximum_working_bytes {
+            return Err(StateError::Limit.into());
+        }
+        Ok(())
+    }
 }
 impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
     pub(crate) fn guard_state_deadline(
@@ -126,14 +145,66 @@ impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
         Ok(())
     }
 
+    fn state_indexed_ids(
+        &mut self,
+        record: &DependencyRecord,
+        budget: &mut GuardBudget,
+        cancel: &CancellationToken,
+    ) -> Result<Vec<orven_dependency::DependencyId>, TransactionError> {
+        use crate::dependency_storage::{dependency_root, index_prefix};
+        let maximum = budget
+            .limits
+            .maximum_indexed_queries
+            .saturating_sub(budget.work.indexed_queries);
+        if maximum == 0 {
+            return Err(StateError::Limit.into());
+        }
+        let prefix = index_prefix(record);
+        let root = dependency_root("predicate_targets")?;
+        let page = self.dependency_keys(&root, &prefix, None, maximum, cancel)?;
+        if page.more {
+            return Err(StateError::Limit.into());
+        }
+        let mut ids = Vec::new();
+        for key in page.keys {
+            cancel.check()?;
+            let name = std::str::from_utf8(
+                key.strip_prefix(prefix.as_slice())
+                    .ok_or(StateError::Encoding)?,
+            )
+            .map_err(|_| StateError::Encoding)?;
+            let id = orven_dependency::DependencyId::new(record.scope().clone(), name)?;
+            let Some(bytes) = self.read_bytes(&root, &key, 65536, cancel)? else {
+                continue;
+            };
+            budget.charge(bytes.len().saturating_mul(2))?;
+            let copy = orven_dependency::DependencyPredicate::decode_in_scope(
+                &bytes,
+                record.scope().clone(),
+            )?;
+            if copy.definition.id != id
+                || copy.definition.target != *record
+                || self.dependency_predicate(&id, cancel)?.as_ref() != Some(&copy)
+            {
+                return Err(StateError::Encoding.into());
+            }
+            ids.push(id);
+        }
+        Ok(ids)
+    }
     fn evaluate_state_dependency(
         &mut self,
         request: &StateGuardRequest,
         id: &orven_dependency::DependencyId,
         binding: &StateMachineBinding,
-        authority: &dyn StateAuthorizer,
+        evidence: (&dyn StateAuthorizer, &mut GuardBudget),
         cancel: &CancellationToken,
     ) -> Result<StateDependencyEvidence, TransactionError> {
+        let (authority, budget) = evidence;
+        budget.work.dependencies = budget.work.dependencies.saturating_add(1);
+        if budget.work.dependencies > budget.limits.maximum_dependencies {
+            return Err(StateError::Limit.into());
+        }
         let edge = self
             .dependency_edge(id, cancel)?
             .ok_or(StateError::Missing)?;
@@ -157,6 +228,13 @@ impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
         let observed = self
             .effective_document(source.collection(), source.record(), cancel)?
             .ok_or(StateError::Guard)?;
+        budget.charge(
+            observed
+                .body()
+                .map_or(0, |b| b.footprint().estimated_memory_bytes),
+        )?;
+        use orven_dependency::DependencyValue;
+        budget.charge(edge.encode()?.len().saturating_mul(2).saturating_add(1024))?;
         let revision = observed.revision();
         if self
             .dependency_policy_version(id, edge.policy.version(), cancel)?
@@ -175,9 +253,14 @@ impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
         request: &StateGuardRequest,
         id: &orven_dependency::DependencyId,
         binding: &StateMachineBinding,
-        authority: &dyn StateAuthorizer,
+        evidence: (&dyn StateAuthorizer, &mut GuardBudget),
         cancel: &CancellationToken,
     ) -> Result<crate::DependencyPredicateObservation, TransactionError> {
+        let (authority, budget) = evidence;
+        budget.work.indexed_queries = budget.work.indexed_queries.saturating_add(1);
+        if budget.work.indexed_queries > budget.limits.maximum_indexed_queries {
+            return Err(StateError::Limit.into());
+        }
         let predicate = self
             .dependency_predicate(id, cancel)?
             .ok_or(StateError::Missing)?;
@@ -201,7 +284,32 @@ impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
         {
             return Err(StateError::Conflict.into());
         }
-        let mut observed = self.evaluate_dependency_predicate(&predicate, cancel)?;
+        let remaining = budget
+            .limits
+            .maximum_index_entries
+            .saturating_sub(budget.work.index_entries);
+        if remaining == 0 {
+            return Err(StateError::Limit.into());
+        }
+        let mut observed = self
+            .evaluate_dependency_predicate_bounded(&predicate, remaining, cancel)
+            .map_err(|error| match error {
+                TransactionError::Dependency(orven_dependency::DependencyError::Limit) => {
+                    TransactionError::from(StateError::Limit)
+                }
+                other => other,
+            })?;
+        budget.work.index_entries = budget.work.index_entries.saturating_add(observed.examined);
+        use orven_dependency::DependencyValue;
+        let bytes = observed
+            .records
+            .keys()
+            .fold(0usize, |n, k| n.saturating_add(k.len()).saturating_add(128));
+        budget.charge(
+            bytes
+                .saturating_add(predicate.encode()?.len().saturating_mul(2))
+                .saturating_add(1024),
+        )?;
         if !observed.is_satisfied() {
             return Err(StateError::Guard.into());
         }
@@ -212,9 +320,15 @@ impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
         &mut self,
         request: &StateGuardRequest,
         authority: &dyn StateAuthorizer,
+        limits: StateGuardLimits,
         cancel: &CancellationToken,
     ) -> Result<StateGuardEvaluation, TransactionError> {
         cancel.check()?;
+        limits.validate()?;
+        let mut budget = GuardBudget {
+            limits,
+            work: StateGuardWork::default(),
+        };
         if self.access() != crate::TransactionAccess::ReadWrite {
             return Err(TransactionError::ReadOnly);
         }
@@ -272,6 +386,21 @@ impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
             .find(|t| t.id == request.transition)
             .ok_or(StateError::Missing)?
             .clone();
+        if rule.guard.all.len() > limits.maximum_clauses {
+            return Err(StateError::Limit.into());
+        }
+        budget.charge(
+            view.machine
+                .encode()?
+                .len()
+                .saturating_mul(2)
+                .saturating_add(8192),
+        )?;
+        budget.charge(
+            view.document
+                .body()
+                .map_or(0, |b| b.footprint().estimated_memory_bytes),
+        )?;
         let source = view
             .machine
             .definition
@@ -292,11 +421,18 @@ impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
             orven_document::ValueLimits::default(),
             cancel,
         )?;
+        budget.charge(
+            previous
+                .as_ref()
+                .and_then(|d| d.body())
+                .map_or(0, |b| b.footprint().estimated_memory_bytes),
+        )?;
         let expected = previous.as_ref().and_then(|d| d.body()).map(|b| b.value());
         let staged = view.document.body().ok_or(StateError::Guard)?.value();
         let mut dependencies = Vec::new();
         let mut indexed = Vec::new();
         for (index, clause) in rule.guard.all.iter().enumerate() {
+            budget.work.clauses = budget.work.clauses.saturating_add(1);
             cancel.check()?;
             let pass = (|| -> Result<bool, TransactionError> {
                 Ok(match clause {
@@ -318,19 +454,16 @@ impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
                             request,
                             id,
                             &view.state.binding,
-                            authority,
+                            (authority, &mut budget),
                             cancel,
                         )?);
                         true
                     }
                     StateGuardClause::DeclaredIndexed { minimum } => {
-                        let predicates = self.dependency_predicates(cancel)?;
-                        let ids: Vec<_> = predicates
-                            .into_iter()
-                            .filter(|p| p.definition.target == request.record)
-                            .map(|p| p.definition.id)
-                            .collect();
-                        if ids.len() > 64 {
+                        let ids = self.state_indexed_ids(&request.record, &mut budget, cancel)?;
+                        if ids.len().saturating_add(budget.work.indexed_queries)
+                            > limits.maximum_indexed_queries
+                        {
                             return Err(StateError::Limit.into());
                         }
                         if ids.len() < usize::from(*minimum) {
@@ -341,7 +474,7 @@ impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
                                     request,
                                     &id,
                                     &view.state.binding,
-                                    authority,
+                                    (authority, &mut budget),
                                     cancel,
                                 )?);
                             }
@@ -353,7 +486,7 @@ impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
                             request,
                             id,
                             &view.state.binding,
-                            authority,
+                            (authority, &mut budget),
                             cancel,
                         )?);
                         true
@@ -363,14 +496,23 @@ impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
                         let mut ids = Vec::new();
                         let mut examined = 0usize;
                         loop {
+                            let remaining = limits
+                                .maximum_dependencies
+                                .saturating_sub(budget.work.dependencies)
+                                .saturating_sub(examined);
+                            if remaining == 0 {
+                                return Err(StateError::Limit.into());
+                            }
                             let page = self.dependency_sources(
                                 &request.record,
                                 cursor.as_ref(),
-                                64,
+                                remaining.min(64),
                                 cancel,
                             )?;
                             examined = examined.saturating_add(page.examined);
-                            if examined > 64 {
+                            if examined.saturating_add(budget.work.dependencies)
+                                > limits.maximum_dependencies
+                            {
                                 return Err(StateError::Limit.into());
                             }
                             ids.extend(page.edges.into_iter().map(|e| e.definition.id));
@@ -387,7 +529,7 @@ impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
                                     request,
                                     &id,
                                     &view.state.binding,
-                                    authority,
+                                    (authority, &mut budget),
                                     cancel,
                                 )?);
                             }
@@ -428,6 +570,7 @@ impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
             }
         }
         Ok(StateGuardEvaluation {
+            work: budget.work,
             binding: view.state.binding,
             indexed,
             dependencies,
@@ -439,25 +582,52 @@ impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
         authority: Arc<dyn StateAuthorizer>,
         cancel: &CancellationToken,
     ) -> Result<StateGuardEvidence, TransactionError> {
+        self.check_state_transition_with_limits(
+            request,
+            authority,
+            StateGuardLimits::default(),
+            cancel,
+        )
+    }
+    pub fn check_state_transition_with_limits(
+        &mut self,
+        request: StateGuardRequest,
+        authority: Arc<dyn StateAuthorizer>,
+        limits: StateGuardLimits,
+        cancel: &CancellationToken,
+    ) -> Result<StateGuardEvidence, TransactionError> {
+        limits
+            .validate()
+            .map_err(|e| guard_error(&request, None, e.into()))?;
+        if self.state_guards.len() >= limits.maximum_checks {
+            return Err(guard_error(&request, None, StateError::Limit.into()));
+        }
         let evaluation = self
-            .evaluate_state_guard(&request, authority.as_ref(), cancel)
+            .evaluate_state_guard(&request, authority.as_ref(), limits, cancel)
             .map_err(|e| guard_error(&request, None, e))?;
         if self.state_guards.len() >= 64
-            || self.tracked_bytes().saturating_add(8192) > self.limits.maximum_bytes()
+            || self
+                .tracked_bytes()
+                .saturating_add(evaluation.work.working_bytes)
+                > self.limits.maximum_bytes()
         {
-            return Err(StateError::Limit.into());
+            return Err(guard_error(&request, None, StateError::Limit.into()));
         }
         self.state_guards.try_reserve(1)?;
-        self.read_bytes = self.read_bytes.saturating_add(8192);
+        self.read_bytes = self
+            .read_bytes
+            .saturating_add(evaluation.work.working_bytes);
         let evidence = StateGuardEvidence {
             request: request.clone(),
             binding: evaluation.binding.clone(),
+            work: evaluation.work,
             transaction: self.identity().id().clone(),
         };
         self.state_guards.push(StateGuardCheck {
             request,
             evaluation,
             authority,
+            limits,
         });
         Ok(evidence)
     }
@@ -467,7 +637,12 @@ impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
     ) -> Result<(), TransactionError> {
         for guard in std::mem::take(&mut self.state_guards) {
             let evaluated = self
-                .evaluate_state_guard(&guard.request, guard.authority.as_ref(), cancel)
+                .evaluate_state_guard(
+                    &guard.request,
+                    guard.authority.as_ref(),
+                    guard.limits,
+                    cancel,
+                )
                 .map_err(|e| guard_error(&guard.request, None, e))?;
             if evaluated.binding != guard.evaluation.binding
                 || evaluated.dependencies != guard.evaluation.dependencies
