@@ -68,6 +68,71 @@ impl DependencyTopology {
             shape,
         })
     }
+
+    pub fn with_evidence(
+        edges: &[DependencyEdge],
+        records: &[DependencyRecord],
+        links: &[(DependencyRecord, DependencyRecord)],
+        cancel: &CancellationToken,
+    ) -> Result<Self, DependencyError> {
+        let mut value = Self::new(edges, cancel)?;
+        if records.len() > 4096 || links.len() > 8192 {
+            return Err(DependencyError::Limit);
+        }
+        let scope = edges
+            .first()
+            .map(|e| e.definition.id.scope())
+            .or_else(|| records.first().map(DependencyRecord::scope))
+            .or_else(|| links.first().map(|p| p.0.scope()));
+        for record in records.iter().chain(links.iter().flat_map(|(a, b)| [a, b])) {
+            cancel.check().map_err(|_| DependencyError::Cancelled)?;
+            record.validate()?;
+            if Some(record.scope()) != scope {
+                return Err(DependencyError::Scope);
+            }
+            value.outgoing.entry(record.clone()).or_default();
+            value.incoming.entry(record.clone()).or_insert(0);
+            if value.outgoing.len() > 4096 {
+                return Err(DependencyError::Limit);
+            }
+        }
+        for (source, target) in links {
+            cancel.check().map_err(|_| DependencyError::Cancelled)?;
+            if value
+                .outgoing
+                .get_mut(source)
+                .ok_or(DependencyError::Invalid)?
+                .insert(target.clone())
+            {
+                *value
+                    .incoming
+                    .get_mut(target)
+                    .ok_or(DependencyError::Invalid)? += 1;
+                value.shape.edges = value
+                    .shape
+                    .edges
+                    .checked_add(1)
+                    .ok_or(DependencyError::Limit)?;
+            }
+        }
+        if value.shape.edges > 8192 {
+            return Err(DependencyError::Limit);
+        }
+        value.shape.nodes = value.outgoing.len();
+        value.shape.maximum_fan_out = value.shape.maximum_fan_out.max(
+            value
+                .outgoing
+                .values()
+                .map(std::collections::BTreeSet::len)
+                .max()
+                .unwrap_or(0),
+        );
+        value.shape.maximum_fan_in = value
+            .shape
+            .maximum_fan_in
+            .max(value.incoming.values().copied().max().unwrap_or(0));
+        Ok(value)
+    }
     fn ordered_shape(
         &self,
         cancel: &CancellationToken,

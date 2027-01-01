@@ -99,6 +99,7 @@ impl TransactionCoordinator {
             });
         }
         transaction.validate_dependency_mutations(cancel)?;
+        transaction.validate_predicate_mutations(cancel)?;
         transaction.propagate_dependencies(cancel)?;
         transaction.validate_dependency_reactivations(cancel)?;
         transaction.validate_lifecycle_guards(cancel)?;

@@ -9,6 +9,7 @@ use orven_dependency::{
 };
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum DependencyOperation {
+    ReadPredicateSource,
     Reactivate,
     Insert,
     Remove,
@@ -23,6 +24,7 @@ pub struct DependencyRequirement {
     pub branch: orven_branch::BranchIdentity,
     pub edge: Option<DependencyId>,
     pub record: Option<DependencyRecord>,
+    pub collection: Option<orven_core::CollectionId>,
 }
 impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
     pub(crate) fn authorize_dependency(
@@ -34,6 +36,9 @@ impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
     ) -> Result<(), TransactionError> {
         self.check_document_database()?;
         if !authorize(&DependencyRequirement {
+            collection: record
+                .map(|r| r.reference().map(|v| v.collection().clone()))
+                .transpose()?,
             operation,
             branch: self.identity().branch().clone(),
             edge: id.cloned(),
@@ -131,7 +136,10 @@ impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
         cancel: &CancellationToken,
     ) -> Result<(Self, DependencyEdge), TransactionError> {
         self.authorize_dependency_definition(DependencyOperation::Insert, &definition, authorize)?;
-        if self.dependency_edge(&definition.id, cancel)?.is_some()
+        if self
+            .dependency_predicate_policy_version(&definition.id, 1, cancel)?
+            .is_some()
+            || self.dependency_edge(&definition.id, cancel)?.is_some()
             || self
                 .dependency_policy_version(&definition.id, 1, cancel)?
                 .is_some()

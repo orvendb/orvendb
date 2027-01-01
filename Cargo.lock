@@ -246,6 +246,8 @@ name = "orven-dependency"
 version = "0.1.0-dev.0"
 dependencies = [
  "orven-core",
+ "orven-document",
+ "orven-index",
  "orven-lifecycle",
  "serde",
  "serde_json",

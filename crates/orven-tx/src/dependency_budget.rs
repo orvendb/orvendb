@@ -21,6 +21,26 @@ impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
         for reservation in &self.dependency_reservations {
             affected.extend(reservation.targets.iter().cloned());
         }
+        let tree = crate::dependency_root("predicates")?;
+        let ids: Vec<_> = self
+            .writes
+            .iter()
+            .filter(|w| w.root == tree)
+            .map(|w| w.key.clone())
+            .collect();
+        for key in ids {
+            let name = std::str::from_utf8(&key).map_err(|_| DependencyError::Encoding)?;
+            let id = orven_dependency::DependencyId::new(
+                crate::dependency_scope(self.identity().branch())?,
+                name,
+            )?;
+            let before = crate::DocumentSnapshot::new(self.reader, &self.pin)?
+                .dependency_predicate(&id, cancel)?;
+            let after = self.dependency_predicate(&id, cancel)?;
+            for predicate in before.into_iter().chain(after) {
+                affected.insert(predicate.definition.target);
+            }
+        }
         affected.extend(
             self.dependency_reactivations
                 .iter()

@@ -7,6 +7,7 @@ use orven_core::{Revision, cancellation::CancellationToken, page::PageReader};
 use orven_dependency::{DependencyEdge, DependencyError, DependencyRecord, DependencyValue};
 use std::collections::BTreeSet;
 pub(crate) struct DependencyReactivation {
+    predicates: Vec<crate::DependencyPredicateObservation>,
     pub(crate) record: DependencyRecord,
     document: Revision,
     edges: Vec<DependencyEdge>,
@@ -67,6 +68,15 @@ impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
                 authorize,
             )?;
         }
+        let mut predicate_evidence = self.predicate_observations(cancel)?;
+        for observed in &mut predicate_evidence {
+            self.authorize_dependency_predicate(
+                DependencyOperation::ReadSource,
+                &observed.predicate.definition,
+                authorize,
+            )?;
+            observed.examined = 0;
+        }
         let evaluated = self.dependency_graph_evaluation(cancel)?;
         let reference = record.reference()?;
         let document = self
@@ -97,10 +107,16 @@ impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
                     .ok_or(DependencyError::Evidence)
             })
             .collect::<Result<_, _>>()?;
-        let bytes = edges.iter().try_fold(1024usize, |n, e| {
-            e.encode()
-                .map(|b| n.saturating_add(b.len().saturating_mul(3)))
-        })?;
+        let bytes = edges.iter().try_fold(
+            predicate_evidence.iter().fold(1024usize, |n, o| {
+                n.saturating_add(o.records.len().saturating_mul(256))
+                    .saturating_add(4096)
+            }),
+            |n, e| {
+                e.encode()
+                    .map(|b| n.saturating_add(b.len().saturating_mul(3)))
+            },
+        )?;
         if self.dependency_reactivations.len() >= self.limits.maximum_keys()
             || self.tracked_bytes().saturating_add(bytes) > self.limits.maximum_bytes()
         {
@@ -109,6 +125,7 @@ impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
         self.dependency_reactivations.try_reserve(1)?;
         self.read_bytes = self.read_bytes.saturating_add(bytes);
         self.dependency_reactivations.push(DependencyReactivation {
+            predicates: predicate_evidence,
             record: record.clone(),
             document,
             edges,
@@ -129,6 +146,13 @@ impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
     ) -> Result<(), TransactionError> {
         for guard in std::mem::take(&mut self.dependency_reactivations) {
             cancel.check()?;
+            let mut predicates = self.predicate_observations(cancel)?;
+            for observed in &mut predicates {
+                observed.examined = 0;
+            }
+            if predicates != guard.predicates {
+                return Err(DependencyError::Evidence.into());
+            }
             let current =
                 required_edges(self.dependency_graph_edges(cancel)?, &guard.record, cancel)?;
             if current != guard.edges {

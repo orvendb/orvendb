@@ -1,3 +1,8 @@
+mod predicate_evidence;
+mod predicate_mutation;
+mod predicate_plan;
+mod predicate_storage;
+pub use predicate_evidence::DependencyPredicateObservation;
 mod dependency_events;
 pub use dependency_events::{DependencyEventCursor, DependencyEventPage};
 mod dependency_budget;

@@ -6,7 +6,7 @@ use orven_core::{cancellation::CancellationToken, page::PageReader};
 use orven_dependency::DependencyValue;
 use orven_dependency::{
     DependencyError, DependencyId, DependencyNode, DependencyObservation, DependencyRecord,
-    evaluate_dependency_graph,
+    evaluate_dependency_graph_seeded,
 };
 use orven_lifecycle::EffectiveValidity;
 use std::collections::BTreeMap;
@@ -51,9 +51,16 @@ impl<R: PageReader + ?Sized> DocumentSnapshot<'_, '_, R> {
             }
             edges.push(edge);
         }
-        evaluate_dependency_graph(
+        let limits = self.dependency_graph_limits(cancel)?;
+        let observations = self.predicate_observations(cancel)?;
+        let plan =
+            crate::predicate_plan::make_predicate_plan(&edges, &observations, limits, cancel)?;
+        evaluate_dependency_graph_seeded(
             &edges,
-            self.dependency_graph_limits(cancel)?,
+            &plan.records,
+            &plan.links,
+            &plan.seeds,
+            limits,
             cancel,
             |record| {
                 let reference = record.reference()?;
