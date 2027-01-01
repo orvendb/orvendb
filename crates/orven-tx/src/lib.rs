@@ -1,3 +1,7 @@
+mod temporal_error;
+pub use temporal_error::TemporalError;
+mod temporal_plan;
+pub use temporal_plan::MergePlan;
 mod temporal_conflicts;
 mod temporal_policy;
 mod temporal_schema_conflicts;
