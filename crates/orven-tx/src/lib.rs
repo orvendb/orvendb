@@ -1,3 +1,7 @@
+mod temporal_authority;
+pub use temporal_authority::{TemporalAuthorizer, TemporalOperation, TemporalRequirement};
+mod temporal_execute;
+pub use temporal_execute::PendingReconciliation;
 mod temporal_resolution;
 pub use temporal_resolution::{MergeChoice, MergeResolution};
 mod temporal_error;

@@ -43,6 +43,9 @@ impl PreparedTransaction {
         cancel: &CancellationToken,
     ) -> Result<crate::group_commit::GroupEntry, TransactionError> {
         self.recheck(cancel)?;
+        if !self.lifecycle_commit.temporal_authorities.is_empty() {
+            return Err(crate::TemporalError::InvalidResolution.into());
+        }
         let Self {
             lifecycle_commit,
             registry,
