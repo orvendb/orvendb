@@ -1,3 +1,5 @@
+mod audit;
+pub use audit::StateAudit;
 mod budget;
 pub use budget::{StateGuardLimits, StateGuardWork};
 mod failure;

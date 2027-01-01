@@ -6,6 +6,7 @@ use orven_core::{cancellation::CancellationToken, page::PageReader};
 use orven_state::{RecordState, StateError, StateGuardLimits, StateGuardRejection, StateValue};
 use std::sync::Arc;
 pub(crate) struct StateTransitionChange {
+    pub actor: String,
     pub lifecycle_after: Option<orven_lifecycle::RecordLifecycle>,
     pub before: StateRecordView,
     pub after: RecordState,
@@ -34,6 +35,10 @@ impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
                 StateGuardRejection::StaleEvidence,
             )
             .into());
+        }
+        let actor = authority.actor().ok_or(StateError::Denied)?.to_owned();
+        if actor.is_empty() || actor.len() > 128 || actor.chars().any(char::is_control) {
+            return Err(StateError::Denied.into());
         }
         let reference = request.record.reference()?;
         let prior_guard = self
@@ -101,8 +106,21 @@ impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
         self.apply_state_effect(&request, effect, cancel)?;
         let lifecycle_after =
             self.record_lifecycle(reference.collection(), reference.record(), cancel)?;
+        self.append_state_audit(
+            &orven_state::StateAudit {
+                before: before.state.clone(),
+                after: after.clone(),
+                rule: Some(request.transition.clone()),
+                actor: actor.clone(),
+                transaction: self.identity().id().as_str().into(),
+                origin_branch: self.identity().branch().id().as_str().into(),
+                at_micros: self.clock().effective_time().unix_micros(),
+            },
+            cancel,
+        )?;
         self.state_transitions.try_reserve(1)?;
         self.state_transitions.push(StateTransitionChange {
+            actor,
             lifecycle_after,
             before,
             after: after.clone(),
@@ -146,6 +164,9 @@ impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
         let transitions = std::mem::take(&mut self.state_transitions);
         for transition in &transitions {
             cancel.check()?;
+            if transition.authority.actor() != Some(transition.actor.as_str()) {
+                return Err(StateError::Denied.into());
+            }
             let reference = transition.request.record.reference()?;
             let actual = self
                 .inspect_record_state(reference.collection(), reference.record(), cancel)?

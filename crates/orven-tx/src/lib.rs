@@ -1,3 +1,4 @@
+mod state_audit;
 mod state_effects;
 mod state_eligibility;
 mod state_execution;
