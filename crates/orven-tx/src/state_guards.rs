@@ -27,6 +27,7 @@ impl StateGuardRequest {
         operation: StateOperation,
     ) -> StateRequirement {
         StateRequirement {
+            destination: None,
             validity: None,
             operation,
             branch: branch.clone(),

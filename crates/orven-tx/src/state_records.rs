@@ -21,6 +21,12 @@ impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
         }) {
             return Err(StateError::Conflict.into());
         }
+        if self.state_migrations.iter().any(|m| {
+            m.before.record.collection() == collection.as_str()
+                && m.before.record.record() == id.as_str()
+        }) {
+            return Err(StateError::Conflict.into());
+        }
         let metadata = self.record_state(collection, id, cancel)?;
         if let Some(meta) = &metadata {
             let version = self
@@ -168,6 +174,11 @@ impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
             )?;
             if let Some(previous) = previous {
                 if (previous.state != record.state || previous.binding != record.binding)
+                    && !self.state_migrations.iter().any(|m| {
+                        m.after == record
+                            && m.before.state == previous.state
+                            && m.before.binding == previous.binding
+                    })
                     && !self.state_transitions.iter().any(|t| {
                         t.after == record
                             && t.before.state.state == previous.state

@@ -49,6 +49,7 @@ impl Default for TransactionLimits {
 }
 
 pub struct Transaction<'reader, 'source, R: PageReader + ?Sized> {
+    pub(crate) state_migrations: Vec<crate::state_migration::StateMigrationChange>,
     pub(crate) state_event_sequence: Option<(u64, u32)>,
     pub(crate) state_transitions: Vec<crate::state_execution::StateTransitionChange>,
     pub(crate) state_guards: Vec<crate::state_guards::StateGuardCheck>,

@@ -8,6 +8,7 @@ use orven_state::{
 };
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum StateOperation {
+    MigrateState,
     PreviewDefinition,
     ApplyValidity,
     ExecuteTransition,
@@ -21,6 +22,7 @@ pub enum StateOperation {
 }
 #[derive(Clone, Debug)]
 pub struct StateRequirement {
+    pub destination: Option<orven_state::StateMachineBinding>,
     pub validity: Option<orven_state::StateValidityEffect>,
     pub transition: Option<orven_state::StateTransitionId>,
     pub binding: Option<orven_state::StateMachineBinding>,
@@ -46,6 +48,7 @@ impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
         self.check_document_database()?;
         check_id(id, self.identity().branch())?;
         if !authorize(&StateRequirement {
+            destination: None,
             validity: None,
             transition: None,
             binding: None,

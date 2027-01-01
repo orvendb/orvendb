@@ -98,6 +98,7 @@ impl TransactionCoordinator {
                 error
             });
         }
+        transaction.validate_state_migrations(cancel)?;
         transaction.validate_state_transition_fences(cancel)?;
         transaction.validate_state_definitions(cancel)?;
         transaction.validate_state_records(cancel)?;
@@ -226,6 +227,7 @@ impl TransactionCoordinator {
         let roots = orven_catalog::CatalogRoots::load(reader, pin.root(), cancel)?;
         cancel.check()?;
         Ok(Transaction {
+            state_migrations: Vec::new(),
             state_event_sequence: None,
             state_transitions: Vec::new(),
             state_guards: Vec::new(),
