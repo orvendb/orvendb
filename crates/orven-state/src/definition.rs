@@ -19,12 +19,24 @@ impl StateName {
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct StateDefinition {
+    #[serde(default)]
+    pub terminal: bool,
     pub name: StateName,
 }
 impl StateDefinition {
+    pub fn permits_exit(&self, explicit_terminal_exit: bool) -> bool {
+        !self.terminal || explicit_terminal_exit
+    }
+    pub fn terminal(name: &str) -> Result<Self, StateError> {
+        Ok(Self {
+            name: StateName::new(name)?,
+            terminal: true,
+        })
+    }
     pub fn new(name: &str) -> Result<Self, StateError> {
         Ok(Self {
             name: StateName::new(name)?,
+            terminal: false,
         })
     }
 }
