@@ -97,7 +97,7 @@ impl<R: PageReader + ?Sized> DocumentSnapshot<'_, '_, R> {
             orven_lifecycle::evaluate_validity(&doc, meta.as_ref(), policy.as_ref(), time.context)?;
         Ok(Some((doc, status)))
     }
-    pub fn lifecycle_status(
+    pub(crate) fn base_lifecycle_status(
         &self,
         collection: &CollectionId,
         id: &RecordId,
@@ -121,7 +121,7 @@ impl<R: PageReader + ?Sized> DocumentSnapshot<'_, '_, R> {
     }
 }
 impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
-    pub fn lifecycle_status(
+    pub(crate) fn base_lifecycle_status(
         &mut self,
         collection: &CollectionId,
         id: &RecordId,
@@ -187,5 +187,27 @@ impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
         } else {
             Ok(None)
         }
+    }
+}
+
+impl<R: PageReader + ?Sized> DocumentSnapshot<'_, '_, R> {
+    pub fn lifecycle_status(
+        &self,
+        collection: &CollectionId,
+        id: &RecordId,
+        time: &LifecycleReadTime,
+        cancel: &CancellationToken,
+    ) -> Result<Option<EffectiveValidity>, TransactionError> {
+        self.base_lifecycle_status(collection, id, time, cancel)
+    }
+}
+impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
+    pub fn lifecycle_status(
+        &mut self,
+        collection: &CollectionId,
+        id: &RecordId,
+        cancel: &CancellationToken,
+    ) -> Result<Option<EffectiveValidity>, TransactionError> {
+        self.base_lifecycle_status(collection, id, cancel)
     }
 }

@@ -1,0 +1,91 @@
+use crate::{
+    Transaction, TransactionError, dependency_state::state_key, dependency_storage::dependency_root,
+};
+use orven_core::{cancellation::CancellationToken, page::PageReader};
+use orven_dependency::{
+    DependencyError, DependencyObservation, DependencyState, DependencyValue,
+    evaluate_dependency_graph,
+};
+impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
+    pub(crate) fn dependency_graph_evaluation(
+        &mut self,
+        cancel: &CancellationToken,
+    ) -> Result<
+        std::collections::BTreeMap<
+            orven_dependency::DependencyRecord,
+            orven_dependency::DependencyNode,
+        >,
+        TransactionError,
+    > {
+        let edges = self.dependency_graph_edges(cancel)?;
+        let limits = self.dependency_graph_limits(cancel)?;
+        evaluate_dependency_graph(&edges, limits, cancel, |record| {
+            let reference = record.reference()?;
+            let present = self
+                .collection(
+                    orven_catalog::CollectionSelector::Id(reference.collection()),
+                    cancel,
+                )?
+                .is_some();
+            let document = if present {
+                self.document(
+                    reference.collection(),
+                    reference.record(),
+                    orven_document::ValueLimits::default(),
+                    cancel,
+                )?
+            } else {
+                None
+            };
+            let validity = if present {
+                self.base_lifecycle_status(reference.collection(), reference.record(), cancel)?
+            } else {
+                None
+            };
+            Ok((
+                DependencyObservation {
+                    present: document.is_some(),
+                    revision: document.as_ref().map(|d| d.revision()),
+                    validity,
+                },
+                self.dependency_state(record, cancel)?,
+            ))
+        })
+    }
+    pub(crate) fn propagate_dependencies(
+        &mut self,
+        cancel: &CancellationToken,
+    ) -> Result<(), TransactionError> {
+        let evaluated = self.dependency_graph_evaluation(cancel)?;
+        let maximum = self.dependency_graph_limits(cancel)?.maximum_affected;
+        let mut updates = Vec::new();
+        for (record, node) in evaluated {
+            if !node.observation.present
+                || node.failures.is_empty()
+                || node
+                    .previous
+                    .as_ref()
+                    .is_some_and(|s| s.failures == node.failures)
+            {
+                continue;
+            }
+            updates.push(DependencyState {
+                record,
+                revision: crate::catalog::catalog_revision()?.to_bytes(),
+                failures: node.failures,
+            });
+            if updates.len() > maximum {
+                return Err(DependencyError::FanOut.into());
+            }
+        }
+        for state in updates {
+            self.stage_internal(
+                &dependency_root("states")?,
+                &state_key(&state.record),
+                Some(&state.encode()?),
+                cancel,
+            )?;
+        }
+        Ok(())
+    }
+}

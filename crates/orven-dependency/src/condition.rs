@@ -14,7 +14,7 @@ pub struct DependencyObservation {
     pub revision: Option<Revision>,
     pub validity: Option<EffectiveValidity>,
 }
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub enum DependencyEvaluation {
     Satisfied,
     MissingSource,

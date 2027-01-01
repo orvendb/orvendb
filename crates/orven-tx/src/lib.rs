@@ -1,4 +1,6 @@
 mod dependency_impact;
+mod dependency_propagation;
+mod dependency_state;
 pub use dependency_impact::DependencySourceChange;
 mod dependency_inspection;
 pub use dependency_inspection::{DependencyInspectionLimits, DependencyIntegrityReport};

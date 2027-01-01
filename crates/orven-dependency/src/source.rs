@@ -27,6 +27,13 @@ impl DependencyRecord {
         record.validate()?;
         Ok(record)
     }
+    pub fn validate_scope(&self, scope: &DependencyScope) -> Result<(), DependencyError> {
+        self.validate()?;
+        if self.scope() != scope {
+            return Err(DependencyError::Scope);
+        }
+        Ok(())
+    }
     pub fn scope(&self) -> &DependencyScope {
         &self.scope
     }

@@ -99,6 +99,7 @@ impl TransactionCoordinator {
             });
         }
         transaction.validate_dependency_mutations(cancel)?;
+        transaction.propagate_dependencies(cancel)?;
         transaction.validate_lifecycle_guards(cancel)?;
         transaction.maintain_indexes(cancel)?;
         Ok(crate::ValidatedTransaction {
