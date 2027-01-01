@@ -107,6 +107,7 @@ impl TransactionCoordinator {
         transaction.propagate_dependencies(cancel)?;
         transaction.validate_dependency_reactivations(cancel)?;
         transaction.validate_state_guards(cancel)?;
+        transaction.validate_state_transition_sources(cancel)?;
         transaction.validate_state_transitions(cancel)?;
         transaction.validate_lifecycle_guards(cancel)?;
         transaction.maintain_indexes(cancel)?;
