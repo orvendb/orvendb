@@ -1,6 +1,7 @@
 use crate::StateTransitionId;
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum StateGuardRejection {
+    IllegalTransition,
     Condition,
     Field,
     Time,

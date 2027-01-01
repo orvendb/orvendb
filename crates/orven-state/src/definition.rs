@@ -64,6 +64,27 @@ impl StateMachineDefinition {
         value.validate()?;
         Ok(value)
     }
+    pub fn transition(
+        &self,
+        id: &crate::StateTransitionId,
+        from: &StateName,
+    ) -> Result<&crate::StateTransition, StateError> {
+        let rejected =
+            || StateError::rejected(id, None, crate::StateGuardRejection::IllegalTransition);
+        if id.machine != self.id || &id.from != from {
+            return Err(rejected());
+        }
+        let rule = self
+            .transitions
+            .iter()
+            .find(|rule| &rule.id == id)
+            .ok_or_else(rejected)?;
+        let source = self.state(from).ok_or_else(rejected)?;
+        if !source.permits_exit(rule.terminal_exit) {
+            return Err(StateError::Terminal);
+        }
+        Ok(rule)
+    }
     pub fn state(&self, name: &StateName) -> Option<&StateDefinition> {
         self.states.iter().find(|s| &s.name == name)
     }

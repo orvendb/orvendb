@@ -389,7 +389,12 @@ impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
             return Err(StateError::Denied.into());
         }
         if view.state.deleted || view.state.state != request.transition.from {
-            return Err(StateError::Guard.into());
+            return Err(StateError::rejected(
+                &request.transition,
+                None,
+                StateGuardRejection::IllegalTransition,
+            )
+            .into());
         }
         if self
             .state_machine_retirement(
@@ -405,10 +410,7 @@ impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
         let rule = view
             .machine
             .definition
-            .transitions
-            .iter()
-            .find(|t| t.id == request.transition)
-            .ok_or(StateError::Missing)?
+            .transition(&request.transition, &view.state.state)?
             .clone();
         if rule.guard.all.len() > limits.maximum_clauses {
             return Err(StateError::Limit.into());
