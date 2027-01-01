@@ -1,3 +1,5 @@
+mod migration;
+pub use migration::StateMigration;
 mod request;
 pub use request::StateRequestReceipt;
 mod audit;
