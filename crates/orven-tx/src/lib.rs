@@ -1,4 +1,5 @@
 mod temporal_error;
+mod temporal_freshness;
 pub use temporal_error::TemporalError;
 mod temporal_plan;
 pub use temporal_plan::MergePlan;
