@@ -88,6 +88,12 @@ impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
         if version.binding() != binding {
             return Err(StateError::Encoding.into());
         }
+        if self
+            .state_machine_retirement(&binding.id, binding.policy.version(), cancel)?
+            .is_some()
+        {
+            return Err(StateError::Retired.into());
+        }
         Ok(Some(version))
     }
     pub fn record_state(
@@ -185,6 +191,12 @@ impl<R: PageReader + ?Sized> DocumentSnapshot<'_, '_, R> {
             .ok_or(StateError::Encoding)?;
         if version.binding() != binding {
             return Err(StateError::Encoding.into());
+        }
+        if self
+            .state_machine_retirement(&binding.id, binding.policy.version(), cancel)?
+            .is_some()
+        {
+            return Err(StateError::Retired.into());
         }
         Ok(Some(version))
     }

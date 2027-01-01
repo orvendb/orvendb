@@ -1,3 +1,5 @@
+mod retirement;
+pub use retirement::StateRetirement;
 mod record;
 pub use record::RecordState;
 mod version;

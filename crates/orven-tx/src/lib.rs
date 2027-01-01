@@ -1,4 +1,5 @@
 mod state_lookup;
+mod state_retirement;
 pub use state_lookup::StateRecordView;
 mod state_config;
 mod state_records;
