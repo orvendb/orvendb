@@ -4,6 +4,8 @@ use serde::{Deserialize, Serialize};
 #[serde(deny_unknown_fields)]
 pub enum StateGuardClause {
     Dependency(orven_dependency::DependencyId),
+    Indexed(orven_dependency::DependencyId),
+    DeclaredIndexed { minimum: u16 },
     DeclaredDependencies { minimum: u16 },
     Time(crate::StateTimeGuard),
     Field(crate::StateFieldGuard),
@@ -24,7 +26,7 @@ impl Default for StateGuard {
 impl StateGuard {
     pub fn rebind(&mut self, scope: crate::StateScope) -> Result<(), StateError> {
         for clause in &mut self.all {
-            if let StateGuardClause::Dependency(id) = clause {
+            if let StateGuardClause::Dependency(id) | StateGuardClause::Indexed(id) = clause {
                 *id = id.rebind(scope.clone()).map_err(|_| StateError::Scope)?;
             }
         }
@@ -39,14 +41,15 @@ impl StateGuard {
         }
         for clause in &self.all {
             match clause {
-                StateGuardClause::Dependency(id) => {
+                StateGuardClause::Dependency(id) | StateGuardClause::Indexed(id) => {
                     use orven_dependency::DependencyValue;
                     id.validate().map_err(|_| StateError::Scope)?;
                     if id.scope() != machine.scope() {
                         return Err(StateError::Scope);
                     }
                 }
-                StateGuardClause::DeclaredDependencies { minimum } => {
+                StateGuardClause::DeclaredDependencies { minimum }
+                | StateGuardClause::DeclaredIndexed { minimum } => {
                     if *minimum == 0 || *minimum > 64 {
                         return Err(StateError::Limit);
                     }

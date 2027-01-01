@@ -41,6 +41,7 @@ pub(crate) struct StateDependencyEvidence {
     revision: Revision,
 }
 pub(crate) struct StateGuardEvaluation {
+    pub indexed: Vec<crate::DependencyPredicateObservation>,
     pub dependencies: Vec<StateDependencyEvidence>,
     pub binding: StateMachineBinding,
 }
@@ -115,6 +116,43 @@ impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
             self.guard_state_deadline(&request.transition, Some(end))?;
         }
         Ok(StateDependencyEvidence { edge, revision })
+    }
+    fn evaluate_state_indexed(
+        &mut self,
+        request: &StateGuardRequest,
+        id: &orven_dependency::DependencyId,
+        authority: &dyn StateAuthorizer,
+        cancel: &CancellationToken,
+    ) -> Result<crate::DependencyPredicateObservation, TransactionError> {
+        let predicate = self
+            .dependency_predicate(id, cancel)?
+            .ok_or(StateError::Missing)?;
+        if predicate.definition.target != request.record {
+            return Err(StateError::Scope.into());
+        }
+        if !authority.authorize(&StateRequirement {
+            operation: StateOperation::ReadIndexed,
+            branch: self.identity().branch().clone(),
+            machine: request.transition.machine.clone(),
+            record: Some(request.record.clone()),
+            dependency: Some(id.clone()),
+            indexed: Some(predicate.definition.source.clone()),
+        }) {
+            return Err(StateError::Denied.into());
+        }
+        if self
+            .dependency_predicate_policy_version(id, predicate.policy.version(), cancel)?
+            .as_ref()
+            != Some(&predicate)
+        {
+            return Err(StateError::Conflict.into());
+        }
+        let mut observed = self.evaluate_dependency_predicate(&predicate, cancel)?;
+        if !observed.is_satisfied() {
+            return Err(StateError::Guard.into());
+        }
+        observed.examined = 0;
+        Ok(observed)
     }
     pub(crate) fn evaluate_state_guard(
         &mut self,
@@ -195,10 +233,36 @@ impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
         let expected = previous.as_ref().and_then(|d| d.body()).map(|b| b.value());
         let staged = view.document.body().ok_or(StateError::Guard)?.value();
         let mut dependencies = Vec::new();
+        let mut indexed = Vec::new();
         for clause in &rule.guard.all {
             cancel.check()?;
             let pass = match clause {
                 StateGuardClause::Truth(value) => *value,
+                StateGuardClause::Indexed(id) => {
+                    indexed.push(self.evaluate_state_indexed(request, id, authority, cancel)?);
+                    true
+                }
+                StateGuardClause::DeclaredIndexed { minimum } => {
+                    let predicates = self.dependency_predicates(cancel)?;
+                    let ids: Vec<_> = predicates
+                        .into_iter()
+                        .filter(|p| p.definition.target == request.record)
+                        .map(|p| p.definition.id)
+                        .collect();
+                    if ids.len() > 64 {
+                        return Err(StateError::Limit.into());
+                    }
+                    if ids.len() < usize::from(*minimum) {
+                        false
+                    } else {
+                        for id in ids {
+                            indexed.push(
+                                self.evaluate_state_indexed(request, &id, authority, cancel)?,
+                            );
+                        }
+                        true
+                    }
+                }
                 StateGuardClause::Dependency(id) => {
                     dependencies
                         .push(self.evaluate_state_dependency(request, id, authority, cancel)?);
@@ -252,6 +316,7 @@ impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
         }
         Ok(StateGuardEvaluation {
             binding: view.state.binding,
+            indexed,
             dependencies,
         })
     }
@@ -290,6 +355,7 @@ impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
                 self.evaluate_state_guard(&guard.request, guard.authority.as_ref(), cancel)?;
             if evaluated.binding != guard.evaluation.binding
                 || evaluated.dependencies != guard.evaluation.dependencies
+                || evaluated.indexed != guard.evaluation.indexed
             {
                 return Err(StateError::Conflict.into());
             }
