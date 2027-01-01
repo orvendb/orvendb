@@ -1,3 +1,5 @@
+mod source;
+pub use source::{DependencyRecord, DependencySource};
 mod codec;
 mod error;
 mod identity;
