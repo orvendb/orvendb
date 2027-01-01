@@ -282,6 +282,25 @@ impl BoundScript<'_, '_> {
         {
             return direct("incompatible_scope");
         }
+        let dependency_delta = if baseline.dependency_context.managed()
+            || catalog.dependency_cache_key(cancel)?.managed()
+        {
+            let composed = baseline.compose_changes(
+                catalog,
+                changes,
+                crate::DeltaCompositionLimits {
+                    maximum_entries: limits.maximum_scanned_records,
+                    ..Default::default()
+                },
+                cancel,
+            )?;
+            if let crate::DeltaComposition::Direct(reason) = composed {
+                return direct(reason);
+            }
+            Some(composed)
+        } else {
+            None
+        };
         if baseline
             .shared_scan_eligibility(self, catalog, semantics, cancel)?
             .eligible
@@ -292,15 +311,18 @@ impl BoundScript<'_, '_> {
                 changed_records: 0,
             });
         }
-        let composed = baseline.compose_changes(
-            catalog,
-            changes,
-            crate::DeltaCompositionLimits {
-                maximum_entries: limits.maximum_scanned_records,
-                ..crate::DeltaCompositionLimits::default()
-            },
-            cancel,
-        )?;
+        let composed = match dependency_delta {
+            Some(delta) => delta,
+            None => baseline.compose_changes(
+                catalog,
+                changes,
+                crate::DeltaCompositionLimits {
+                    maximum_entries: limits.maximum_scanned_records,
+                    ..Default::default()
+                },
+                cancel,
+            )?,
+        };
         let mut delta_memory = crate::query_memory::QueryMemory::new(limits.maximum_memory_bytes);
         delta_memory.set(
             crate::query_memory::MemoryClass::Cache,

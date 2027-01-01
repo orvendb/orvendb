@@ -111,7 +111,13 @@ impl QueryBaseline {
                     keys.insert(id);
                 }
             }
-            let derived = batch.dependency_derived_delta(limits.maximum_records, cancel)?;
+            let derived = match batch.dependency_derived_delta(limits.maximum_records, cancel) {
+                Ok(delta) => delta,
+                Err(error) if error.kind() == orven_core::ErrorKind::Cancelled => {
+                    return Err(error.into());
+                }
+                Err(_) => return Ok(DeltaComposition::Direct("dependency_delta_unavailable")),
+            };
             if !derived.complete {
                 return Ok(DeltaComposition::Direct("dependency_graph_changed"));
             }
