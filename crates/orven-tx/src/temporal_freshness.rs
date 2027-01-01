@@ -2,6 +2,7 @@ use crate::{MergePlan, TemporalError, TransactionError};
 use orven_core::cancellation::CancellationToken;
 impl MergePlan {
     pub fn check_fresh(&self, cancel: &CancellationToken) -> Result<(), TransactionError> {
+        cancel.check()?;
         self.registry
             .check_head(&self.source_head, cancel)
             .map_err(|_| TemporalError::StalePlan)?;

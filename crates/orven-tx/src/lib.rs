@@ -1,3 +1,5 @@
+mod temporal_resolution;
+pub use temporal_resolution::{MergeChoice, MergeResolution};
 mod temporal_error;
 mod temporal_freshness;
 pub use temporal_error::TemporalError;
