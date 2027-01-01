@@ -39,9 +39,19 @@ impl StateValue for StateTransitionId {
         self.to.validate()
     }
 }
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
+pub enum StateValidityEffect {
+    #[default]
+    Preserve,
+    Suspend,
+    Expire,
+    Archive,
+}
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct StateTransition {
+    #[serde(default)]
+    pub validity: StateValidityEffect,
     #[serde(default)]
     pub guard: crate::StateGuard,
     pub id: StateTransitionId,
@@ -52,6 +62,7 @@ impl StateTransition {
     pub fn new(id: StateTransitionId) -> Result<Self, StateError> {
         id.validate()?;
         Ok(Self {
+            validity: StateValidityEffect::Preserve,
             guard: crate::StateGuard::default(),
             id,
             terminal_exit: false,

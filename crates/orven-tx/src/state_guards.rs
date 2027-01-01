@@ -27,6 +27,7 @@ impl StateGuardRequest {
         operation: StateOperation,
     ) -> StateRequirement {
         StateRequirement {
+            validity: None,
             operation,
             branch: branch.clone(),
             machine: binding.id.clone(),

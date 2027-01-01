@@ -19,7 +19,7 @@ pub use record::RecordState;
 mod version;
 pub use version::{StateMachineBinding, StateMachineVersion};
 mod transition;
-pub use transition::{StateTransition, StateTransitionId};
+pub use transition::{StateTransition, StateTransitionId, StateValidityEffect};
 mod definition;
 pub use definition::{StateDefinition, StateMachineDefinition, StateName};
 mod codec;

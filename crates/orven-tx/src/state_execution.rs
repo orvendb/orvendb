@@ -6,6 +6,7 @@ use orven_core::{cancellation::CancellationToken, page::PageReader};
 use orven_state::{RecordState, StateError, StateGuardLimits, StateGuardRejection, StateValue};
 use std::sync::Arc;
 pub(crate) struct StateTransitionChange {
+    pub lifecycle_after: Option<orven_lifecycle::RecordLifecycle>,
     pub before: StateRecordView,
     pub after: RecordState,
     pub request: StateGuardRequest,
@@ -34,6 +35,11 @@ impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
             )
             .into());
         }
+        let reference = request.record.reference()?;
+        let prior_guard = self
+            .lifecycle_guards
+            .iter()
+            .any(|(c, r, _)| c == reference.collection() && r == reference.record());
         let evaluation = self.evaluate_state_guard(
             &request,
             authority.as_ref(),
@@ -50,6 +56,16 @@ impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
             StateOperation::ExecuteTransition,
         )) {
             return Err(StateError::Denied.into());
+        }
+        let effect = before
+            .machine
+            .definition
+            .transition(&request.transition, &before.state.state)?
+            .validity;
+        self.authorize_state_effect(&request, &before.state.binding, effect, authority.as_ref())?;
+        if effect != orven_state::StateValidityEffect::Preserve && !prior_guard {
+            self.lifecycle_guards
+                .retain(|(c, r, _)| c != reference.collection() || r != reference.record());
         }
         let body = before.document.body().ok_or(StateError::Guard)?.clone();
         let bytes = body
@@ -82,8 +98,12 @@ impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
             Some(&after.encode()?),
             cancel,
         )?;
+        self.apply_state_effect(&request, effect, cancel)?;
+        let lifecycle_after =
+            self.record_lifecycle(reference.collection(), reference.record(), cancel)?;
         self.state_transitions.try_reserve(1)?;
         self.state_transitions.push(StateTransitionChange {
+            lifecycle_after,
             before,
             after: after.clone(),
             request,
@@ -144,6 +164,26 @@ impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
                 ))
             {
                 return Err(StateError::Denied.into());
+            }
+            let effect = transition
+                .before
+                .machine
+                .definition
+                .transition(
+                    &transition.request.transition,
+                    &transition.before.state.state,
+                )?
+                .validity;
+            self.authorize_state_effect(
+                &transition.request,
+                &transition.before.state.binding,
+                effect,
+                transition.authority.as_ref(),
+            )?;
+            if self.record_lifecycle(reference.collection(), reference.record(), cancel)?
+                != transition.lifecycle_after
+            {
+                return Err(StateError::Conflict.into());
             }
             let evaluated = self.evaluate_state_guard_subject(
                 &transition.request,
