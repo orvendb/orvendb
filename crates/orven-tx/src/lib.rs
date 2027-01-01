@@ -1,3 +1,5 @@
+mod state_preview;
+pub use state_preview::{StateUpdateCursor, StateUpdatePreview};
 mod state_events;
 mod state_requests;
 pub use state_events::{StateEventCursor, StateEventPage};

@@ -8,6 +8,7 @@ use orven_state::{
 };
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum StateOperation {
+    PreviewDefinition,
     ApplyValidity,
     ExecuteTransition,
     RequireCapability,
