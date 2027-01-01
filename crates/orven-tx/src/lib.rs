@@ -1,3 +1,5 @@
+mod state_eligibility;
+pub use state_eligibility::StateEligibility;
 mod state_guards;
 pub use state_guards::{StateAuthorizer, StateGuardEvidence, StateGuardRequest};
 mod state_lookup;
