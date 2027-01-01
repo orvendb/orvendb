@@ -137,14 +137,25 @@ impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
                 cancel,
             )?;
             if let Some(previous) = previous {
-                if previous.state != record.state || previous.binding != record.binding {
+                if (previous.state != record.state || previous.binding != record.binding)
+                    && !self.state_transitions.iter().any(|t| {
+                        t.after == record
+                            && t.before.state.state == previous.state
+                            && t.before.state.binding == previous.binding
+                    })
+                {
                     return Err(StateError::Conflict.into());
                 }
             } else {
                 let active = self
                     .state_machine(reference.collection(), cancel)?
                     .ok_or(StateError::Conflict)?;
-                if active.binding() != record.binding || active.definition.initial != record.state {
+                if active.binding() != record.binding
+                    || (active.definition.initial != record.state
+                        && !self.state_transitions.iter().any(|t| {
+                            t.after == record && t.before.state.state == active.definition.initial
+                        }))
+                {
                     return Err(StateError::Conflict.into());
                 }
             }

@@ -7,6 +7,9 @@ use orven_state::{
 };
 use std::sync::Arc;
 pub trait StateAuthorizer: Send + Sync {
+    fn actor(&self) -> Option<&str> {
+        None
+    }
     fn authorize(&self, requirement: &StateRequirement) -> bool;
 }
 #[derive(Clone, Debug)]
@@ -17,7 +20,7 @@ pub struct StateGuardRequest {
     pub expected_state: Revision,
 }
 impl StateGuardRequest {
-    fn requirement(
+    pub(crate) fn requirement(
         &self,
         branch: &orven_branch::BranchIdentity,
         binding: &StateMachineBinding,
@@ -331,6 +334,16 @@ impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
         limits: StateGuardLimits,
         cancel: &CancellationToken,
     ) -> Result<StateGuardEvaluation, TransactionError> {
+        self.evaluate_state_guard_subject(request, authority, limits, None, cancel)
+    }
+    pub(crate) fn evaluate_state_guard_subject(
+        &mut self,
+        request: &StateGuardRequest,
+        authority: &dyn StateAuthorizer,
+        limits: StateGuardLimits,
+        subject: Option<&crate::StateRecordView>,
+        cancel: &CancellationToken,
+    ) -> Result<StateGuardEvaluation, TransactionError> {
         cancel.check()?;
         limits.validate()?;
         let mut budget = GuardBudget {
@@ -356,9 +369,12 @@ impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
             &mut |r| authority.authorize(r),
         )?;
         let reference = request.record.reference()?;
-        let view = self
-            .inspect_record_state(reference.collection(), reference.record(), cancel)?
-            .ok_or(StateError::Missing)?;
+        let view = match subject {
+            Some(view) => view.clone(),
+            None => self
+                .inspect_record_state(reference.collection(), reference.record(), cancel)?
+                .ok_or(StateError::Missing)?,
+        };
         if view.document.revision() != request.expected_document
             || view.state.revision != request.expected_state.to_bytes()
             || view.state.binding.id != request.transition.machine
@@ -417,9 +433,10 @@ impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
         if !source.permits_exit(rule.terminal_exit) {
             return Err(StateError::Terminal.into());
         }
-        if self
-            .effective_document(reference.collection(), reference.record(), cancel)?
-            .is_none()
+        if subject.is_none()
+            && self
+                .effective_document(reference.collection(), reference.record(), cancel)?
+                .is_none()
         {
             return Err(StateError::Guard.into());
         }

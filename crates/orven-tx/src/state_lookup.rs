@@ -6,6 +6,7 @@ use orven_core::{CollectionId, RecordId, cancellation::CancellationToken, page::
 use orven_state::{
     RecordState, StateError, StateMachineBinding, StateMachineId, StateMachineVersion,
 };
+#[derive(Clone)]
 pub struct StateRecordView {
     pub state: RecordState,
     pub machine: StateMachineVersion,
