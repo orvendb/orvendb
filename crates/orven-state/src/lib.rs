@@ -1,3 +1,5 @@
+mod version;
+pub use version::{StateMachineBinding, StateMachineVersion};
 mod transition;
 pub use transition::{StateTransition, StateTransitionId};
 mod definition;
