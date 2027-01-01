@@ -1,3 +1,5 @@
+mod target;
+pub use target::DependencyTarget;
 mod source;
 pub use source::{DependencyRecord, DependencySource};
 mod codec;
