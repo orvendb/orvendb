@@ -1,3 +1,5 @@
+mod temporal_index;
+pub use temporal_index::IndexDefinitionDifference;
 mod temporal_schema;
 pub use temporal_schema::{DefinitionDifferenceKind, SchemaDifference};
 mod temporal_diff;
