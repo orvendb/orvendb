@@ -11,3 +11,6 @@ pub use record::{
 pub use request::{
     DecisionMutation, DecisionMutationKind, DecisionRequest, DecisionSnapshot, DecisionSource,
 };
+
+mod status;
+pub use status::{DecisionMutationOutcome, DecisionOutcome, DecisionStatus};

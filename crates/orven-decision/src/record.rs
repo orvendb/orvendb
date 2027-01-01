@@ -21,11 +21,27 @@ pub struct DecisionRecord {
     pub destination_roots: Vec<DecisionRootBinding>,
     pub base: Option<DecisionSnapshot>,
     pub retired: bool,
+    pub status: crate::DecisionStatus,
+    pub outcome: Option<crate::DecisionOutcome>,
 }
 impl DecisionRecord {
     pub fn validate(&self) -> Result<(), DecisionError> {
         if self.format != 1 {
             return Err(DecisionError::Encoding);
+        }
+        if (self.status == crate::DecisionStatus::Committed) != self.outcome.is_some()
+            || (self.retired && !self.status.terminal())
+        {
+            return Err(DecisionError::Encoding);
+        }
+        if let Some(outcome) = &self.outcome {
+            outcome
+                .transaction
+                .parse::<orven_core::identifier::TransactionId>()
+                .map_err(|_| DecisionError::Encoding)?;
+            if outcome.request_revision != self.request_revision || outcome.mutations.len() > 512 {
+                return Err(DecisionError::Encoding);
+            }
         }
         self.id.validate()?;
         self.request.validate(self.id.scope())?;
