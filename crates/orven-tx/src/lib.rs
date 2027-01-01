@@ -1,3 +1,5 @@
+mod temporal_document;
+pub use temporal_document::HistoricalDocument;
 mod state_commit;
 mod state_diagnostics;
 pub use state_diagnostics::{StateDurableDiagnostics, StateRuntimeDiagnostics};
