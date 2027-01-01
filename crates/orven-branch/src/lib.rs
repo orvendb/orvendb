@@ -1,3 +1,4 @@
+mod common_ancestor;
 mod history_page;
 pub use history_page::{HistoryCursor, HistoryView, TemporalHistoryPage};
 mod history_read;
