@@ -1,3 +1,5 @@
+mod history_expiry;
+pub use history_expiry::{HistoryExpiryCandidate, HistoryExpiryCursor, HistoryExpiryPage};
 mod history_retention;
 pub use history_retention::{HistoryOperation, HistoryRequirement, HistoryRetention};
 mod common_ancestor;
