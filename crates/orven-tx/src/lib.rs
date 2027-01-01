@@ -1,3 +1,5 @@
+mod predicate_guards;
+pub use predicate_guards::DependencyPredicateEvidence;
 mod predicate_evidence;
 mod predicate_mutation;
 mod predicate_plan;
