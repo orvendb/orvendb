@@ -1,3 +1,5 @@
+mod state_delta;
+pub use state_delta::StateChangeEligibility;
 mod state_explanation;
 pub use state_explanation::StateTransitionExplanation;
 mod state_rollback;

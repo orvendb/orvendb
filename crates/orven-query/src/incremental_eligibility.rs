@@ -21,6 +21,7 @@ impl BoundScript<'_, '_> {
             .lifecycle_cache_key(cancel)?
             .requires_time_evaluation()
             || self.time_dependent_query(catalog.statement(), cancel)?
+            || self.state_dependent_query(catalog.statement(), cancel)?
         {
             Some("time_dependent_lifecycle_requires_direct_evaluation")
         } else if statement.is_none_or(|s| s.using().is_some()) {
