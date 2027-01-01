@@ -25,7 +25,7 @@ pub struct DependencyState {
 }
 impl DependencyState {
     pub fn status(&self) -> EffectiveValidity {
-        EffectiveValidity::ConditionBlocked
+        failure_status(&self.failures)
     }
     pub fn decode_in_scope(bytes: &[u8], scope: DependencyScope) -> Result<Self, DependencyError> {
         let mut state = Self::decode(bytes)?;
@@ -75,7 +75,7 @@ impl DependencyNode {
             return Some(prior.status());
         }
         if !self.failures.is_empty() {
-            return Some(EffectiveValidity::ConditionBlocked);
+            return Some(failure_status(&self.failures));
         }
         Some(base)
     }
@@ -136,4 +136,15 @@ pub fn evaluate_dependency_graph<E: From<DependencyError>>(
         );
     }
     Ok(result)
+}
+
+fn failure_status(failures: &[DependencyFailure]) -> EffectiveValidity {
+    if failures
+        .iter()
+        .any(|f| f.action == DependencyInvalidation::Suspend)
+    {
+        EffectiveValidity::Suspended
+    } else {
+        EffectiveValidity::ConditionBlocked
+    }
 }
