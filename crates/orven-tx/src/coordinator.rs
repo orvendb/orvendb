@@ -98,6 +98,7 @@ impl TransactionCoordinator {
                 error
             });
         }
+        transaction.validate_state_definitions(cancel)?;
         transaction.validate_state_records(cancel)?;
         transaction.validate_dependency_mutations(cancel)?;
         transaction.validate_predicate_mutations(cancel)?;

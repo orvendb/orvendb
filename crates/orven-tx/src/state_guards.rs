@@ -203,6 +203,7 @@ impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
         {
             return Err(StateError::Retired.into());
         }
+        self.validate_state_definition_types(&view.machine.definition, cancel)?;
         let rule = view
             .machine
             .definition

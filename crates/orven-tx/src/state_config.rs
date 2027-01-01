@@ -48,6 +48,64 @@ impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
         }
         Ok(())
     }
+    pub(crate) fn validate_state_definition_types(
+        &mut self,
+        definition: &StateMachineDefinition,
+        cancel: &CancellationToken,
+    ) -> Result<(), TransactionError> {
+        definition.validate()?;
+        let fields: Vec<_> = definition
+            .transitions
+            .iter()
+            .flat_map(|t| &t.guard.all)
+            .filter_map(|c| match c {
+                orven_state::StateGuardClause::Field(f) => Some(f),
+                _ => None,
+            })
+            .collect();
+        if fields.is_empty() {
+            return Ok(());
+        }
+        let schema = self
+            .active_schema(&definition.id.collection()?, cancel)?
+            .ok_or(StateError::Invalid)?;
+        for field in fields {
+            cancel.check()?;
+            if field.path.len() != 1 {
+                return Err(StateError::Invalid.into());
+            }
+            let name = field.path.first().ok_or(StateError::Invalid)?;
+            let declared = schema
+                .definition()
+                .fields()
+                .get(name)
+                .ok_or(StateError::Invalid)?;
+            if declared.kind.label() != field.kind.label() {
+                return Err(StateError::Invalid.into());
+            }
+        }
+        Ok(())
+    }
+    pub(crate) fn validate_state_definitions(
+        &mut self,
+        cancel: &CancellationToken,
+    ) -> Result<(), TransactionError> {
+        let root = state_root("versions")?;
+        let scope = crate::dependency_scope(self.identity().branch())?;
+        let definitions = self
+            .writes
+            .iter()
+            .filter(|w| w.root == root)
+            .map(|w| {
+                let bytes = w.after().ok_or(StateError::Invalid)?;
+                StateMachineVersion::decode_in_scope(bytes, scope.clone())
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        for version in definitions {
+            self.validate_state_definition_types(&version.definition, cancel)?;
+        }
+        Ok(())
+    }
     pub fn configure_state_machine(
         mut self,
         definition: StateMachineDefinition,
@@ -59,6 +117,7 @@ impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
         self.authorize_state(StateOperation::Configure, &definition.id, None, authorize)?;
         let collection = definition.id.collection()?;
         self.document_metadata(&collection, cancel)?;
+        self.validate_state_definition_types(&definition, cancel)?;
         if self
             .state_machine(&collection, cancel)?
             .is_some_and(|v| v.definition.id != definition.id)
