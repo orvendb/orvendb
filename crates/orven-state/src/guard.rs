@@ -3,6 +3,8 @@ use serde::{Deserialize, Serialize};
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub enum StateGuardClause {
+    Dependency(orven_dependency::DependencyId),
+    DeclaredDependencies { minimum: u16 },
     Time(crate::StateTimeGuard),
     Field(crate::StateFieldGuard),
     Truth(bool),
@@ -20,6 +22,15 @@ impl Default for StateGuard {
     }
 }
 impl StateGuard {
+    pub fn rebind(&mut self, scope: crate::StateScope) -> Result<(), StateError> {
+        for clause in &mut self.all {
+            if let StateGuardClause::Dependency(id) = clause {
+                *id = id.rebind(scope.clone()).map_err(|_| StateError::Scope)?;
+            }
+        }
+        Ok(())
+    }
+
     pub fn validate_for(&self, machine: &StateMachineId) -> Result<(), StateError> {
         use crate::StateValue;
         machine.validate()?;
@@ -28,6 +39,18 @@ impl StateGuard {
         }
         for clause in &self.all {
             match clause {
+                StateGuardClause::Dependency(id) => {
+                    use orven_dependency::DependencyValue;
+                    id.validate().map_err(|_| StateError::Scope)?;
+                    if id.scope() != machine.scope() {
+                        return Err(StateError::Scope);
+                    }
+                }
+                StateGuardClause::DeclaredDependencies { minimum } => {
+                    if *minimum == 0 || *minimum > 64 {
+                        return Err(StateError::Limit);
+                    }
+                }
                 StateGuardClause::Field(f) => f.validate()?,
                 StateGuardClause::Time(t) => t.validate()?,
                 StateGuardClause::Truth(_) => {}

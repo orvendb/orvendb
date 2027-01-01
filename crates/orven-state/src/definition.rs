@@ -72,6 +72,7 @@ impl StateMachineDefinition {
         self.id = self.id.rebind(scope.clone())?;
         for transition in &mut self.transitions {
             transition.id = transition.id.clone().rebind(scope.clone())?;
+            transition.guard.rebind(scope.clone())?;
         }
         Ok(self)
     }

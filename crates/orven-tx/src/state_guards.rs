@@ -35,7 +35,13 @@ pub(crate) struct StateDeadline {
     pub rule: StateTransitionId,
     pub before: orven_core::clock::Timestamp,
 }
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) struct StateDependencyEvidence {
+    edge: orven_dependency::DependencyEdge,
+    revision: Revision,
+}
 pub(crate) struct StateGuardEvaluation {
+    pub dependencies: Vec<StateDependencyEvidence>,
     pub binding: StateMachineBinding,
 }
 pub(crate) struct StateGuardCheck {
@@ -71,6 +77,45 @@ impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
         Ok(())
     }
 
+    fn evaluate_state_dependency(
+        &mut self,
+        request: &StateGuardRequest,
+        id: &orven_dependency::DependencyId,
+        authority: &dyn StateAuthorizer,
+        cancel: &CancellationToken,
+    ) -> Result<StateDependencyEvidence, TransactionError> {
+        let edge = self
+            .dependency_edge(id, cancel)?
+            .ok_or(StateError::Missing)?;
+        if edge.definition.target.record != request.record {
+            return Err(StateError::Scope.into());
+        }
+        self.authorize_state(
+            StateOperation::ReadDependency,
+            &request.transition.machine,
+            Some(&edge.definition.source.record),
+            &mut |r| authority.authorize(r),
+        )?;
+        if !self.evaluate_dependency(id, cancel)?.is_satisfied() {
+            return Err(StateError::Guard.into());
+        }
+        let source = edge.definition.source.record.reference()?;
+        let observed = self
+            .effective_document(source.collection(), source.record(), cancel)?
+            .ok_or(StateError::Guard)?;
+        let revision = observed.revision();
+        if self
+            .dependency_policy_version(id, edge.policy.version(), cancel)?
+            .as_ref()
+            != Some(&edge)
+        {
+            return Err(StateError::Conflict.into());
+        }
+        if let Some(end) = self.lifecycle_commit.deadline {
+            self.guard_state_deadline(&request.transition, Some(end))?;
+        }
+        Ok(StateDependencyEvidence { edge, revision })
+    }
     pub(crate) fn evaluate_state_guard(
         &mut self,
         request: &StateGuardRequest,
@@ -149,10 +194,44 @@ impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
         )?;
         let expected = previous.as_ref().and_then(|d| d.body()).map(|b| b.value());
         let staged = view.document.body().ok_or(StateError::Guard)?.value();
+        let mut dependencies = Vec::new();
         for clause in &rule.guard.all {
             cancel.check()?;
             let pass = match clause {
                 StateGuardClause::Truth(value) => *value,
+                StateGuardClause::Dependency(id) => {
+                    dependencies
+                        .push(self.evaluate_state_dependency(request, id, authority, cancel)?);
+                    true
+                }
+                StateGuardClause::DeclaredDependencies { minimum } => {
+                    let mut cursor = None;
+                    let mut ids = Vec::new();
+                    let mut examined = 0usize;
+                    loop {
+                        let page =
+                            self.dependency_sources(&request.record, cursor.as_ref(), 64, cancel)?;
+                        examined = examined.saturating_add(page.examined);
+                        if examined > 64 {
+                            return Err(StateError::Limit.into());
+                        }
+                        ids.extend(page.edges.into_iter().map(|e| e.definition.id));
+                        cursor = page.next;
+                        if cursor.is_none() {
+                            break;
+                        }
+                    }
+                    if ids.len() < usize::from(*minimum) {
+                        false
+                    } else {
+                        for id in ids {
+                            dependencies.push(
+                                self.evaluate_state_dependency(request, &id, authority, cancel)?,
+                            );
+                        }
+                        true
+                    }
+                }
                 StateGuardClause::Time(guard) => {
                     let pass = guard.evaluate(self.clock())?;
                     if pass {
@@ -173,6 +252,7 @@ impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
         }
         Ok(StateGuardEvaluation {
             binding: view.state.binding,
+            dependencies,
         })
     }
     pub fn check_state_transition(
@@ -208,7 +288,9 @@ impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
         for guard in std::mem::take(&mut self.state_guards) {
             let evaluated =
                 self.evaluate_state_guard(&guard.request, guard.authority.as_ref(), cancel)?;
-            if evaluated.binding != guard.evaluation.binding {
+            if evaluated.binding != guard.evaluation.binding
+                || evaluated.dependencies != guard.evaluation.dependencies
+            {
                 return Err(StateError::Conflict.into());
             }
         }
