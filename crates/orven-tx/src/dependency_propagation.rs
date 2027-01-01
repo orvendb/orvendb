@@ -78,6 +78,8 @@ impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
                 return Err(DependencyError::FanOut.into());
             }
         }
+        let edges = self.dependency_graph_edges(cancel)?;
+        self.reserve_dependency_propagation(&edges, &updates, cancel)?;
         for state in updates {
             self.stage_internal(
                 &dependency_root("states")?,

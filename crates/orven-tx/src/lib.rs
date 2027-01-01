@@ -1,3 +1,4 @@
+mod dependency_budget;
 mod dependency_impact;
 mod dependency_propagation;
 mod dependency_reads;
