@@ -43,6 +43,8 @@ impl StateDefinition {
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct StateMachineDefinition {
+    #[serde(default)]
+    pub transitions: Vec<crate::StateTransition>,
     pub id: StateMachineId,
     pub states: Vec<StateDefinition>,
     pub initial: StateName,
@@ -54,6 +56,7 @@ impl StateMachineDefinition {
         initial: StateName,
     ) -> Result<Self, StateError> {
         let value = Self {
+            transitions: Vec::new(),
             id,
             states,
             initial,
@@ -66,7 +69,10 @@ impl StateMachineDefinition {
     }
     pub fn rebind(mut self, scope: crate::StateScope) -> Result<Self, StateError> {
         self.validate()?;
-        self.id = self.id.rebind(scope)?;
+        self.id = self.id.rebind(scope.clone())?;
+        for transition in &mut self.transitions {
+            transition.id = transition.id.clone().rebind(scope.clone())?;
+        }
         Ok(self)
     }
 }
@@ -75,6 +81,12 @@ impl StateValue for StateMachineDefinition {
     fn validate(&self) -> Result<(), StateError> {
         self.id.validate()?;
         self.initial.validate()?;
+        if self.transitions.len() > 256 {
+            return Err(StateError::Limit);
+        }
+        for transition in &self.transitions {
+            transition.id.validate()?;
+        }
         if self.states.is_empty() || self.states.len() > 64 {
             return Err(StateError::Limit);
         }

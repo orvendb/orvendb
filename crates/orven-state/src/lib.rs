@@ -1,3 +1,5 @@
+mod transition;
+pub use transition::{StateTransition, StateTransitionId};
 mod definition;
 pub use definition::{StateDefinition, StateMachineDefinition, StateName};
 mod codec;
