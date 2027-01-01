@@ -1,3 +1,5 @@
+mod history_reachability;
+pub use history_reachability::HistoricReachability;
 mod history_deletion;
 mod history_holds;
 mod history_publication;

@@ -25,7 +25,7 @@ fn prefix(reference: &SnapshotReference) -> Vec<u8> {
     key.push(0);
     key
 }
-fn key(reference: &SnapshotReference, name: &str) -> Result<Vec<u8>, BranchError> {
+pub(crate) fn key(reference: &SnapshotReference, name: &str) -> Result<Vec<u8>, BranchError> {
     crate::checkpoint::checkpoint_key(name)?;
     let mut key = prefix(reference);
     key.extend_from_slice(name.as_bytes());
