@@ -1,3 +1,6 @@
+mod dependency_evaluation;
+mod dependency_mutation;
+pub use dependency_mutation::{DependencyOperation, DependencyRequirement};
 mod dependency_indexes;
 mod dependency_storage;
 pub use dependency_indexes::{DependencyCursor, DependencyDirection, DependencyPage};
