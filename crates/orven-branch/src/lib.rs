@@ -1,4 +1,5 @@
 mod history_index;
+mod history_time;
 pub use history_index::HistoryPage;
 mod history;
 pub use history::CommitHistory;

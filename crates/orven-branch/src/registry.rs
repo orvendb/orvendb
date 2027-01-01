@@ -370,7 +370,7 @@ impl<R: PageReader + ?Sized> CatalogEdit<'_, '_, R> {
         self.record_history_head(
             identity,
             replacement.metadata().head(),
-            Some(now),
+            Some(previous.recorded_at.map_or(now, |old| old.max(now))),
             Some(previous.snapshot.reference().clone()),
             cancel,
         )?;
@@ -431,7 +431,7 @@ impl<R: PageReader + ?Sized> CatalogEdit<'_, '_, R> {
         self.record_history_head(
             &prepared.identity,
             &head,
-            Some(now),
+            Some(previous.recorded_at.map_or(now, |old| old.max(now))),
             Some(previous.snapshot.reference().clone()),
             cancel,
         )?;

@@ -45,6 +45,7 @@ impl<R: PageReader + ?Sized> CatalogEdit<'_, '_, R> {
             self.tree
                 .insert(&reverse, LeafValue::Inline(&target), cancel)?;
         }
+        self.index_history_time(entry, cancel)?;
         Ok(())
     }
 }
