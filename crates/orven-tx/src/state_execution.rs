@@ -19,13 +19,20 @@ impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
         authority: Arc<dyn StateAuthorizer>,
         cancel: &CancellationToken,
     ) -> Result<(Self, RecordState), TransactionError> {
-        if self.state_transitions.len() >= 32
-            || self
-                .state_transitions
-                .iter()
-                .any(|t| t.request.record == request.record)
+        if self.state_transitions.len() >= 32 {
+            return Err(StateError::Limit.into());
+        }
+        if self
+            .state_transitions
+            .iter()
+            .any(|t| t.request.record == request.record)
         {
-            return Err(StateError::Conflict.into());
+            return Err(StateError::rejected(
+                &request.transition,
+                None,
+                StateGuardRejection::StaleEvidence,
+            )
+            .into());
         }
         let evaluation = self.evaluate_state_guard(
             &request,
@@ -84,6 +91,33 @@ impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
             evaluation,
         });
         Ok((self, after))
+    }
+    pub(crate) fn validate_state_transition_fences(
+        &mut self,
+        cancel: &CancellationToken,
+    ) -> Result<(), TransactionError> {
+        let fences: Vec<_> = self
+            .state_transitions
+            .iter()
+            .map(|t| (t.request.clone(), t.after.clone()))
+            .collect();
+        for (request, after) in fences {
+            cancel.check()?;
+            let reference = request.record.reference()?;
+            if self
+                .record_state(reference.collection(), reference.record(), cancel)?
+                .as_ref()
+                != Some(&after)
+            {
+                return Err(StateError::rejected(
+                    &request.transition,
+                    None,
+                    StateGuardRejection::StaleEvidence,
+                )
+                .into());
+            }
+        }
+        Ok(())
     }
     pub(crate) fn validate_state_transitions(
         &mut self,
