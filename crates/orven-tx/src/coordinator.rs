@@ -16,6 +16,7 @@ use crate::{
 
 #[derive(Clone)]
 pub struct TransactionCoordinator {
+    pub(crate) state_counters: Arc<crate::state_diagnostics::StateCounters>,
     pub(crate) registry: RootRegistry,
     clock_tracker: Arc<orven_lifecycle::ClockTracker>,
     admission: Arc<Mutex<AdmissionState>>,
@@ -98,11 +99,18 @@ impl TransactionCoordinator {
                 error
             });
         }
+        transaction.validate_state_migrations(cancel)?;
+        transaction.validate_state_transition_fences(cancel)?;
+        transaction.validate_state_definitions(cancel)?;
+        transaction.validate_state_records(cancel)?;
         transaction.validate_dependency_mutations(cancel)?;
         transaction.validate_predicate_mutations(cancel)?;
         transaction.validate_dependency_predicate_guards(cancel)?;
         transaction.propagate_dependencies(cancel)?;
         transaction.validate_dependency_reactivations(cancel)?;
+        transaction.validate_state_guards(cancel)?;
+        transaction.validate_state_transition_sources(cancel)?;
+        transaction.validate_state_transitions(cancel)?;
         transaction.validate_lifecycle_guards(cancel)?;
         transaction.maintain_indexes(cancel)?;
         Ok(crate::ValidatedTransaction {
@@ -127,6 +135,7 @@ impl TransactionCoordinator {
             return Err(TransactionError::Limit);
         }
         Ok(Self {
+            state_counters: Arc::new(crate::state_diagnostics::StateCounters::default()),
             registry,
             clock_tracker: Arc::new(orven_lifecycle::ClockTracker::default()),
             admission: Arc::new(Mutex::new(AdmissionState {
@@ -220,6 +229,12 @@ impl TransactionCoordinator {
         let roots = orven_catalog::CatalogRoots::load(reader, pin.root(), cancel)?;
         cancel.check()?;
         Ok(Transaction {
+            mutation_epoch: 0,
+            state_counters: self.state_counters.clone(),
+            state_migrations: Vec::new(),
+            state_event_sequence: None,
+            state_transitions: Vec::new(),
+            state_guards: Vec::new(),
             dependency_predicate_guards: Vec::new(),
             dependency_event_sequence: None,
             dependency_reactivations: Vec::new(),
@@ -227,6 +242,8 @@ impl TransactionCoordinator {
             dependency_guards: Vec::new(),
             dependency_generation: 0,
             lifecycle_commit: crate::lifecycle_commit::LifecycleCommitCheck {
+                state_authorities: Vec::new(),
+                state_deadline: None,
                 source: None,
                 tracker: self.clock_tracker.clone(),
                 context: clock,

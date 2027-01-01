@@ -20,7 +20,18 @@ impl<R: PageReader + ?Sized> DocumentSnapshot<'_, '_, R> {
         predicate: &DependencyPredicate,
         cancel: &CancellationToken,
     ) -> Result<DependencyPredicateObservation, TransactionError> {
+        self.evaluate_dependency_predicate_bounded(predicate, 4096, cancel)
+    }
+    pub fn evaluate_dependency_predicate_bounded(
+        &self,
+        predicate: &DependencyPredicate,
+        maximum_entries: usize,
+        cancel: &CancellationToken,
+    ) -> Result<DependencyPredicateObservation, TransactionError> {
         use orven_dependency::DependencyValue;
+        if !(1..=4096).contains(&maximum_entries) {
+            return Err(DependencyError::Limit.into());
+        }
         predicate.validate()?;
         if predicate.definition.id.scope() != &crate::dependency_scope(self.branch())? {
             return Err(DependencyError::Scope.into());
@@ -51,9 +62,19 @@ impl<R: PageReader + ?Sized> DocumentSnapshot<'_, '_, R> {
         let mut examined = 0usize;
         loop {
             cancel.check()?;
-            let page = indexes.scan(&source.index, &bounds, 256, cursor.as_ref(), cancel)?;
+            let remaining = maximum_entries.saturating_sub(examined);
+            if remaining == 0 {
+                return Err(DependencyError::Limit.into());
+            }
+            let page = indexes.scan(
+                &source.index,
+                &bounds,
+                remaining.min(256),
+                cursor.as_ref(),
+                cancel,
+            )?;
             examined = examined.saturating_add(page.entries.len());
-            if examined > 4096 {
+            if examined > maximum_entries {
                 return Err(DependencyError::Limit.into());
             }
             for entry in page.entries {
@@ -103,7 +124,18 @@ impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
         predicate: &DependencyPredicate,
         cancel: &CancellationToken,
     ) -> Result<DependencyPredicateObservation, TransactionError> {
+        self.evaluate_dependency_predicate_bounded(predicate, 4096, cancel)
+    }
+    pub fn evaluate_dependency_predicate_bounded(
+        &mut self,
+        predicate: &DependencyPredicate,
+        maximum_entries: usize,
+        cancel: &CancellationToken,
+    ) -> Result<DependencyPredicateObservation, TransactionError> {
         use orven_dependency::DependencyValue;
+        if !(1..=4096).contains(&maximum_entries) {
+            return Err(DependencyError::Limit.into());
+        }
         predicate.validate()?;
         if predicate.definition.id.scope() != &crate::dependency_scope(self.identity().branch())? {
             return Err(DependencyError::Scope.into());
@@ -127,7 +159,8 @@ impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
             });
         }
         let snapshot = DocumentSnapshot::new(self.reader, &self.pin)?;
-        let mut observed = snapshot.evaluate_dependency_predicate(predicate, cancel)?;
+        let mut observed =
+            snapshot.evaluate_dependency_predicate_bounded(predicate, maximum_entries, cancel)?;
         if observed.reason == DependencyEvaluation::IndexChanged {
             return Ok(observed);
         }
@@ -143,7 +176,7 @@ impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
             .map(|w| w.key.clone())
             .collect();
         observed.examined = observed.examined.saturating_add(writes.len());
-        if observed.examined > 4096 {
+        if observed.examined > maximum_entries {
             return Err(DependencyError::Limit.into());
         }
         for key in writes {

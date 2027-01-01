@@ -84,3 +84,9 @@ impl From<std::collections::TryReserveError> for ExecutionError {
 pub(crate) fn failure(code: crate::ErrorCode) -> ExecutionError {
     LanguageError::new(code, crate::Span::at(0, 0)).into()
 }
+
+impl From<orven_tx::state::StateError> for ExecutionError {
+    fn from(error: orven_tx::state::StateError) -> Self {
+        orven_tx::TransactionError::from(error).into()
+    }
+}

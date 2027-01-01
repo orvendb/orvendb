@@ -84,6 +84,7 @@ pub struct ScriptRuntime<'reader, 'source, 'a, 'store, R: PageReader + ?Sized, I
     pub journal: &'a mut Journal<I>,
     pub allocator: &'a AppendAllocator<'store>,
     pub clock: std::sync::Arc<dyn AuthoritativeClock>,
+    pub state_authority: Option<std::sync::Arc<dyn orven_tx::StateAuthorizer>>,
 }
 impl BoundScript<'_, '_> {
     pub fn execute_script<
@@ -122,6 +123,7 @@ impl BoundScript<'_, '_> {
             journal,
             allocator,
             clock,
+            state_authority,
         } = runtime;
         let (reader, registry, coordinator, allocator, clock) =
             (*reader, *registry, *coordinator, *allocator, clock.clone());
@@ -341,6 +343,56 @@ impl BoundScript<'_, '_> {
                                     .ok_or_else(|| failure(ErrorCode::InvalidTransactionHandle))?,
                                 lease,
                             ));
+                        }
+                    }
+                    P::StateTransition(_) => {
+                        let authority = state_authority
+                            .clone()
+                            .ok_or(orven_tx::state::StateError::Denied)?;
+                        if let Some(lease) = lease.as_mut() {
+                            lease.check(self, &pinned, cancel)?;
+                        }
+                        if let Some(mut lease) = lease {
+                            let (transaction, change) = self.stage_state_transition(
+                                &pinned,
+                                lease.transaction,
+                                authority,
+                                cancel,
+                            )?;
+                            lease.transaction = transaction;
+                            result.document = Some(change);
+                            result.prepare_output(self, statement.span())?;
+                            handles.push((
+                                handle
+                                    .ok_or_else(|| failure(ErrorCode::InvalidTransactionHandle))?,
+                                lease,
+                            ));
+                            result.status = StatementStatus::Staged;
+                        } else {
+                            let tx = pinned.begin_write(
+                                coordinator,
+                                TransactionLimits::default(),
+                                clock.as_ref(),
+                                cancel,
+                            )?;
+                            result.transaction = Some(tx.identity().id().as_str().into());
+                            let (tx, change) =
+                                self.stage_state_transition(&pinned, tx, authority, cancel)?;
+                            result.document = Some(change);
+                            result.prepare_output(self, statement.span())?;
+                            if tx.write_set().is_empty() {
+                                tx.abort()?;
+                                result.status = StatementStatus::Read;
+                            } else {
+                                let receipt = journal.commit(
+                                    coordinator
+                                        .validate(tx.with_commit_clock(clock.clone()), cancel)?
+                                        .prepare(allocator, cancel)?,
+                                    allocator,
+                                    cancel,
+                                )?;
+                                result.finalize(&receipt);
+                            }
                         }
                     }
                     P::BranchCreate(_) => {

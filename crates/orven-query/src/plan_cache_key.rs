@@ -84,6 +84,7 @@ impl BoundScript<'_, '_> {
         let lifecycle = catalog.lifecycle_cache_key(cancel)?;
         if lifecycle.requires_time_evaluation()
             || self.time_dependent_query(catalog.statement(), cancel)?
+            || self.state_dependent_query(catalog.statement(), cancel)?
         {
             hash.update(
                 catalog

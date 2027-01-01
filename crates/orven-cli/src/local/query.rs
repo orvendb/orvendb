@@ -1,3 +1,15 @@
+struct LocalStateAuthority {
+    store: orven_core::identifier::StoreId,
+    database: orven_core::scope::DatabaseScope,
+}
+impl orven_query::native_tx::StateAuthorizer for LocalStateAuthority {
+    fn actor(&self) -> Option<&str> {
+        Some("local-owner")
+    }
+    fn authorize(&self, r: &orven_query::native_tx::StateRequirement) -> bool {
+        r.branch.store_id() == &self.store && r.branch.database() == &self.database
+    }
+}
 use super::{
     LocalError,
     args::QueryArgs,
@@ -89,6 +101,14 @@ fn aggregate_json(value: orven_core::value::DocumentValue) -> Result<Value, Loca
         .ok_or_else(|| LocalError::input("aggregate output encoding failed"))
 }
 pub fn result_json(result: StatementResult) -> Result<Value, LocalError> {
+    let state = match &result.document {
+        Some(orven_query::StagedDocumentChange::StateTransition {
+            state, replayed, ..
+        }) => Some(
+            json!({"name":state.state.as_str(),"revision":orven_core::Revision::from_bytes(state.revision).to_string(),"document_revision":orven_core::Revision::from_bytes(state.document).to_string(),"rule_version":state.binding.policy.version(),"replayed":replayed}),
+        ),
+        _ => None,
+    };
     let row = result.row.map(row_json).transpose()?;
     let rows = result
         .rows
@@ -112,7 +132,7 @@ pub fn result_json(result: StatementResult) -> Result<Value, LocalError> {
         None => None,
     };
     Ok(
-        json!({"statement":result.statement,"operation":result.operation.spelling(),"status":result.status,"row":row,"rows":rows,"aggregate":aggregate,"has_more":result.next_cursor.is_some(),"explain":result.explanation,"statistics":result.statistics,"documents":result.documents,"affected":result.affected,"transaction":result.transaction,"branch":result.branch.map(|b|b.id().as_str().to_owned()),"catalog":catalog,"receipt":result.receipt}),
+        json!({"statement":result.statement,"state":state,"operation":result.operation.spelling(),"status":result.status,"row":row,"rows":rows,"aggregate":aggregate,"has_more":result.next_cursor.is_some(),"explain":result.explanation,"statistics":result.statistics,"documents":result.documents,"affected":result.affected,"transaction":result.transaction,"branch":result.branch.map(|b|b.id().as_str().to_owned()),"catalog":catalog,"receipt":result.receipt}),
     )
 }
 pub fn run(path: &Path, args: &QueryArgs) -> Result<Value, LocalError> {
@@ -201,6 +221,10 @@ fn run_inner(path: &Path, args: &QueryArgs) -> Result<Value, LocalError> {
                 }
                 let coordinator = scope.coordinator()?;
                 let mut runtime = ScriptRuntime {
+                    state_authority: Some(std::sync::Arc::new(LocalStateAuthority {
+                        store: allocator.store_id().clone(),
+                        database: database.scope().clone(),
+                    })),
                     reader: scope.reader,
                     registry: &scope.registry,
                     coordinator: &coordinator,

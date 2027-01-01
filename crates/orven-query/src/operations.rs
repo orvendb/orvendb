@@ -11,6 +11,7 @@ pub struct DocumentCreate {
     pub document: ExprId,
 }
 pub enum ParsedOperation {
+    StateTransition(crate::StateTransitionCall),
     Pending,
     BranchCreate(crate::BranchCreate),
     CollectionCreate(CollectionCreate),
@@ -39,6 +40,9 @@ pub(crate) fn describe(
     };
     crate::lexer::check_cancel(cancel, arena.syntax(root)?.span().start())?;
     Ok(match operation {
+        Operation::StateTransition => {
+            ParsedOperation::StateTransition(arena.state_transition_call(root)?)
+        }
         Operation::BranchCreate => ParsedOperation::BranchCreate(arena.branch_create(root)?),
         Operation::DocumentRead => {
             ParsedOperation::DocumentRead(arena.document_read(root, cancel, false)?)

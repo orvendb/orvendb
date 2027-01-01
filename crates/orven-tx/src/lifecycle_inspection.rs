@@ -10,8 +10,23 @@ fn details(
     meta: Option<&RecordLifecycle>,
     cause: Option<orven_lifecycle::LifecycleCause>,
     at: i64,
+    state: Option<&orven_state::RecordState>,
 ) -> V {
     let mut fields = BTreeMap::from([
+        (
+            "businessState".into(),
+            state.map_or(V::Null, |s| V::String(s.state.as_str().into())),
+        ),
+        (
+            "businessStateRevision".into(),
+            state.map_or(V::Null, |s| {
+                V::String(orven_core::Revision::from_bytes(s.revision).to_string())
+            }),
+        ),
+        (
+            "stateVersion".into(),
+            state.map_or(V::Null, |s| V::Unsigned(s.binding.policy.version())),
+        ),
         ("status".into(), V::String(format!("{status:?}"))),
         ("valid".into(), V::Boolean(status.is_active())),
         ("atMicros".into(), V::Integer(at)),
@@ -85,6 +100,7 @@ impl<R: PageReader + ?Sized> DocumentSnapshot<'_, '_, R> {
             meta.as_ref(),
             cause,
             time.context().effective_time().unix_micros(),
+            self.record_state(collection, id, cancel)?.as_ref(),
         )))
     }
 }
@@ -118,6 +134,7 @@ impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
             meta.as_ref(),
             cause,
             self.clock().effective_time().unix_micros(),
+            self.record_state(collection, id, cancel)?.as_ref(),
         )))
     }
 }

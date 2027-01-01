@@ -8,6 +8,7 @@ pub enum TargetKind {
 }
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Operation {
+    StateTransition,
     CollectionCreate,
     CollectionDrop,
     SchemaDefine,
@@ -29,6 +30,7 @@ pub enum Operation {
 impl Operation {
     pub fn parse(name: &str) -> Option<Self> {
         Some(match name {
+            "state.transition" => Self::StateTransition,
             "collection.create" => Self::CollectionCreate,
             "collection.drop" => Self::CollectionDrop,
             "schema.define" => Self::SchemaDefine,
@@ -51,6 +53,7 @@ impl Operation {
     }
     pub const fn spelling(self) -> &'static str {
         match self {
+            Self::StateTransition => "state.transition",
             Self::CollectionCreate => "collection.create",
             Self::CollectionDrop => "collection.drop",
             Self::SchemaDefine => "schema.define",
@@ -83,7 +86,8 @@ impl Operation {
     pub const fn allows_using(self) -> bool {
         matches!(
             self,
-            Self::DocumentCreate
+            Self::StateTransition
+                | Self::DocumentCreate
                 | Self::DocumentRead
                 | Self::DocumentUpdate
                 | Self::DocumentDelete

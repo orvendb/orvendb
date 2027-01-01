@@ -14,6 +14,7 @@ use orven_document::{
     generate_record_id,
 };
 
+#[derive(Clone)]
 pub struct PendingDocumentWrite {
     transaction: TransactionId,
     branch: orven_branch::BranchIdentity,
@@ -224,6 +225,7 @@ impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
             document.identity().collection().as_str(),
         )?;
         self.sync_lifecycle_document(document, allow_interval_change, lifecycle_reason, cancel)?;
+        self.sync_state_document(document, cancel)?;
         self.stage_internal(
             &key,
             document.identity().record().as_str().as_bytes(),

@@ -6,8 +6,11 @@ use orven_core::{
     page::PageReader,
 };
 use orven_lifecycle::{ClockTracker, LifecycleError};
+use orven_state::StateValue;
 use std::sync::Arc;
 pub(crate) struct LifecycleCommitCheck {
+    pub(crate) state_authorities: Vec<crate::state_commit::StateCommitAuthority>,
+    pub(crate) state_deadline: Option<crate::state_guards::StateDeadline>,
     pub(crate) source: Option<Arc<dyn AuthoritativeClock>>,
     pub(crate) tracker: Arc<ClockTracker>,
     pub(crate) context: ClockContext,
@@ -16,14 +19,40 @@ pub(crate) struct LifecycleCommitCheck {
 }
 impl LifecycleCommitCheck {
     pub(crate) fn recheck(&self) -> Result<(), TransactionError> {
+        for authority in &self.state_authorities {
+            authority.recheck()?;
+        }
         if self.required {
             let now = match self.context {
                 ClockContext::Authoritative(floor) => {
-                    let source = self.source.as_ref().ok_or(LifecycleError::Disallowed)?;
+                    let source =
+                        self.source
+                            .as_ref()
+                            .ok_or_else(|| match &self.state_deadline {
+                                Some(state) => {
+                                    TransactionError::from(orven_state::StateError::rejected(
+                                        &state.rule,
+                                        None,
+                                        orven_state::StateGuardRejection::Clock,
+                                    ))
+                                }
+                                None => LifecycleError::Disallowed.into(),
+                            })?;
                     self.tracker.capture(source.as_ref(), Some(floor))?.time()
                 }
                 _ => self.context.effective_time(),
             };
+            if let Some(state) = &self.state_deadline
+                && state.before.is_some_and(|before| now >= before)
+            {
+                state.rule.validate()?;
+                return Err(orven_state::StateError::rejected(
+                    &state.rule,
+                    None,
+                    orven_state::StateGuardRejection::Time,
+                )
+                .into());
+            }
             if self.deadline.is_some_and(|end| now >= end) {
                 return Err(LifecycleError::Expired.into());
             }

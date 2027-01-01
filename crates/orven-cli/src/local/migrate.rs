@@ -54,6 +54,7 @@ fn run_args(path: &Path, args: &MigrateArgs, apply: bool) -> Result<Value, Local
             with_scope(allocator, database.scope(), |scope| {
                 let coordinator = scope.coordinator()?;
                 let mut runtime = ScriptRuntime {
+                    state_authority: None,
                     reader: scope.reader,
                     registry: &scope.registry,
                     coordinator: &coordinator,

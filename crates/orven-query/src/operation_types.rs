@@ -47,7 +47,7 @@ impl<R: PageReader + ?Sized> PinnedCatalog<'_, '_, R> {
             }
             return Ok(InferredType {
                 kind: Some(crate::lifecycle_context::metadata_type(path)),
-                nullable: false,
+                nullable: matches!(path.segments().first(),Some(PathSegment::Field(name)) if matches!(name.as_str(),"state"|"stateVersion"|"stateRevision")),
                 may_be_missing: false,
             });
         }
@@ -459,6 +459,9 @@ impl BoundScript<'_, '_> {
                         return Err(self.bad(*id).into());
                     }
                 }
+            }
+            P::StateTransition(_) => {
+                result.result = ResultType::Mutation;
             }
             P::DocumentDelete(request) => {
                 result.result = ResultType::Mutation;

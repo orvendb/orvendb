@@ -23,6 +23,7 @@ pub(crate) struct DeltaSeed {
     pub(crate) numeric_type: Option<crate::ValueType>,
 }
 pub struct QueryBaseline {
+    pub(crate) state_context: crate::StateCacheKey,
     pub(crate) dependency_context: crate::DependencyCacheKey,
     pub(crate) lifecycle_time: orven_tx::LifecycleReadTime,
     pub(crate) lifecycle_context: crate::LifecycleCacheKey,
@@ -133,6 +134,7 @@ impl BoundScript<'_, '_> {
             });
         }
         Ok(QueryBaseline {
+            state_context: catalog.state_cache_key(cancel)?,
             dependency_context: catalog.dependency_cache_key(cancel)?,
             lifecycle_time: catalog.lifecycle_time().clone(),
             lifecycle_context: catalog.lifecycle_cache_key(cancel)?,
@@ -243,6 +245,13 @@ impl BoundScript<'_, '_> {
                     changed_records: 0,
                 })
         };
+        if !baseline
+            .state_context
+            .same_policy(&catalog.state_cache_key(cancel)?)
+            || self.state_dependent_query(catalog.statement(), cancel)?
+        {
+            return direct("state_policy_or_metadata_requires_direct_evaluation");
+        }
         if catalog
             .lifecycle_cache_key(cancel)?
             .requires_time_evaluation()

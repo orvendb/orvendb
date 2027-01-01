@@ -40,10 +40,30 @@ impl BoundScript<'_, '_> {
         statement: usize,
         cancel: &CancellationToken,
     ) -> Result<bool, ExecutionError> {
-        let read = self.read_request(statement)?;
-        if read.include_invalid {
-            return Ok(true);
-        }
+        Ok(self.read_request(statement)?.include_invalid
+            || self.metadata_dependent_query(
+                statement,
+                &["VALID", "valid", "lifecycle"],
+                cancel,
+            )?)
+    }
+    pub(crate) fn state_dependent_query(
+        &self,
+        statement: usize,
+        cancel: &CancellationToken,
+    ) -> Result<bool, ExecutionError> {
+        self.metadata_dependent_query(
+            statement,
+            &["state", "stateVersion", "stateRevision"],
+            cancel,
+        )
+    }
+    fn metadata_dependent_query(
+        &self,
+        statement: usize,
+        fields: &[&str],
+        cancel: &CancellationToken,
+    ) -> Result<bool, ExecutionError> {
         let Some(body) = self
             .script
             .statements()
@@ -61,7 +81,7 @@ impl BoundScript<'_, '_> {
                 return Err(crate::execution_error::failure(crate::ErrorCode::Limit));
             }
             match self.script.arena().syntax(id)?.kind(){
-                crate::ExprKind::Path(p) if p.root()==crate::PathRoot::Metadata && p.segments().first().is_some_and(|s|matches!(s,crate::PathSegment::Field(n) if matches!(n.as_str(),"VALID"|"valid"|"lifecycle")))=>return Ok(true),
+                crate::ExprKind::Path(p) if p.root()==crate::PathRoot::Metadata && p.segments().first().is_some_and(|s|matches!(s,crate::PathSegment::Field(n) if fields.contains(&n.as_str())))=>return Ok(true),
                 crate::ExprKind::Group(i)|crate::ExprKind::Unary{operand:i,..}|crate::ExprKind::Call{argument:i,..}=>stack.push(*i),
                 crate::ExprKind::Binary{left,right,..}=>{stack.push(*left);stack.push(*right);},
                 crate::ExprKind::Array(a)=>stack.extend(a.iter().copied()),

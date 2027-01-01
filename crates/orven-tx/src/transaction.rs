@@ -49,6 +49,12 @@ impl Default for TransactionLimits {
 }
 
 pub struct Transaction<'reader, 'source, R: PageReader + ?Sized> {
+    pub(crate) mutation_epoch: u64,
+    pub(crate) state_counters: std::sync::Arc<crate::state_diagnostics::StateCounters>,
+    pub(crate) state_migrations: Vec<crate::state_migration::StateMigrationChange>,
+    pub(crate) state_event_sequence: Option<(u64, u32)>,
+    pub(crate) state_transitions: Vec<crate::state_execution::StateTransitionChange>,
+    pub(crate) state_guards: Vec<crate::state_guards::StateGuardCheck>,
     pub(crate) dependency_predicate_guards: Vec<crate::DependencyPredicateObservation>,
     pub(crate) dependency_event_sequence: Option<(u64, u32)>,
     pub(crate) dependency_reactivations:

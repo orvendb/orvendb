@@ -72,6 +72,12 @@ impl QueryBaseline {
         let mut branch_hops = 0;
         let mut memory_bytes = 0usize;
         for batch in changes {
+            if !batch
+                .state_change_eligibility(limits.maximum_records, cancel)?
+                .compatible
+            {
+                return Ok(DeltaComposition::Direct("state_policy_changed"));
+            }
             crate::lexer::check_cancel(cancel, 0)?;
             if !batch.before_head().root().same_version(root)
                 || batch.commit_sequence().get() <= sequence
