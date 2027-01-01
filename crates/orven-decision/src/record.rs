@@ -101,3 +101,12 @@ pub fn fresh_decision_revision() -> Result<[u8; 16], DecisionError> {
     getrandom::fill(&mut bytes).map_err(|_| DecisionError::Invalid)?;
     Ok(bytes)
 }
+
+impl DecisionRecord {
+    pub fn check_deadline(&self, now: i64) -> Result<(), DecisionError> {
+        if now >= self.request.deadline {
+            return Err(DecisionError::Expired);
+        }
+        Ok(())
+    }
+}

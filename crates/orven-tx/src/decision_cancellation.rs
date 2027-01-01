@@ -34,6 +34,10 @@ impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
             requirements.push((actor.clone(), request));
         }
         Ok(DecisionCommitCheck {
+            clock: self.lifecycle_commit.source.clone(),
+            tracker: self.lifecycle_commit.tracker.clone(),
+            floor: self.clock().effective_time(),
+            deadline: None,
             registry: registry.clone(),
             authority,
             actor,

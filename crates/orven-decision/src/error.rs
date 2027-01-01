@@ -1,6 +1,7 @@
 use orven_core::ErrorKind;
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum DecisionError {
+    ClockRequired,
     Invalid,
     Scope,
     Limit,
@@ -17,6 +18,7 @@ pub enum DecisionError {
 impl DecisionError {
     pub fn code(self) -> &'static str {
         match self {
+            Self::ClockRequired => "decision_authoritative_clock_required",
             Self::Invalid => "decision_invalid",
             Self::Scope => "decision_scope",
             Self::Limit => "decision_limit",
@@ -33,7 +35,7 @@ impl DecisionError {
     }
     pub fn kind(self) -> ErrorKind {
         match self {
-            Self::Invalid => ErrorKind::InvalidInput,
+            Self::ClockRequired | Self::Invalid => ErrorKind::InvalidInput,
             Self::Scope | Self::Denied => ErrorKind::PermissionDenied,
             Self::Limit => ErrorKind::ResourceExhausted,
             Self::Encoding => ErrorKind::Corruption,

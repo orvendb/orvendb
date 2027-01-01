@@ -122,7 +122,7 @@ impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
         }) {
             return Err(DecisionError::Conflict.into());
         }
-        let now = self.clock().effective_time().unix_micros();
+        let now = self.decision_now()?.unix_micros();
         if request.deadline <= now {
             return Err(DecisionError::Expired.into());
         }
@@ -185,14 +185,20 @@ impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
             Some(record.id.name().as_bytes()),
             cancel,
         )?;
-        self.guard_decision_check(DecisionCommitCheck {
+        let mut check = DecisionCommitCheck {
+            clock: self.lifecycle_commit.source.clone(),
+            tracker: self.lifecycle_commit.tracker.clone(),
+            floor: self.clock().effective_time(),
+            deadline: None,
             registry: registry.clone(),
             authority,
             actor: actor.clone(),
             requirements: vec![(actor, requirement)],
             pins,
             heads,
-        })?;
+        };
+        self.decision_deadline(&mut check, record.request.deadline)?;
+        self.guard_decision_check(check)?;
         Ok((self, DecisionCreation::Staged(pending)))
     }
 }

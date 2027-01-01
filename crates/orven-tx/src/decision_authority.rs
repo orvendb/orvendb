@@ -4,6 +4,10 @@ use orven_core::{cancellation::CancellationToken, page::PageReader};
 use orven_decision::{DecisionAuthorizer, DecisionError, DecisionRequirement};
 use std::sync::Arc;
 pub(crate) struct DecisionCommitCheck {
+    pub clock: Option<Arc<dyn orven_core::clock::AuthoritativeClock>>,
+    pub tracker: Arc<orven_lifecycle::ClockTracker>,
+    pub floor: orven_core::clock::Timestamp,
+    pub deadline: Option<orven_core::clock::Timestamp>,
     pub registry: RootRegistry,
     pub authority: Arc<dyn DecisionAuthorizer>,
     pub actor: String,
@@ -20,6 +24,16 @@ impl DecisionCommitCheck {
                 .any(|(actor, requirement)| !self.authority.authorize(actor, requirement))
         {
             return Err(DecisionError::Denied.into());
+        }
+        if let Some(deadline) = self.deadline {
+            let clock = self.clock.as_ref().ok_or(DecisionError::ClockRequired)?;
+            let now = self
+                .tracker
+                .capture(clock.as_ref(), Some(self.floor))?
+                .time();
+            if now >= deadline {
+                return Err(DecisionError::Expired.into());
+            }
         }
         let cancel = CancellationToken::default();
         for head in &self.heads {
@@ -58,6 +72,41 @@ impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
         self.read_bytes = self.read_bytes.saturating_add(bytes);
         self.lifecycle_commit.decision_checks.try_reserve(1)?;
         self.lifecycle_commit.decision_checks.push(check);
+        Ok(())
+    }
+}
+
+impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
+    pub(crate) fn decision_now(&self) -> Result<orven_core::clock::Timestamp, TransactionError> {
+        if !matches!(
+            self.clock(),
+            orven_core::clock::ClockContext::Authoritative(_)
+        ) {
+            return Err(DecisionError::ClockRequired.into());
+        }
+        let clock = self
+            .lifecycle_commit
+            .source
+            .as_ref()
+            .ok_or(DecisionError::ClockRequired)?;
+        Ok(self
+            .lifecycle_commit
+            .tracker
+            .capture(clock.as_ref(), Some(self.clock().effective_time()))?
+            .time())
+    }
+    pub(crate) fn decision_deadline(
+        &self,
+        check: &mut DecisionCommitCheck,
+        deadline: i64,
+    ) -> Result<(), TransactionError> {
+        let now = self.decision_now()?;
+        if now.unix_micros() >= deadline {
+            return Err(DecisionError::Expired.into());
+        }
+        check.floor = now;
+        check.clock = self.lifecycle_commit.source.clone();
+        check.deadline = Some(orven_core::clock::Timestamp::from_unix_micros(deadline));
         Ok(())
     }
 }
