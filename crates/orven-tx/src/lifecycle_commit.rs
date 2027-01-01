@@ -21,16 +21,33 @@ impl LifecycleCommitCheck {
         if self.required {
             let now = match self.context {
                 ClockContext::Authoritative(floor) => {
-                    let source = self.source.as_ref().ok_or(LifecycleError::Disallowed)?;
+                    let source =
+                        self.source
+                            .as_ref()
+                            .ok_or_else(|| match &self.state_deadline {
+                                Some(state) => {
+                                    TransactionError::from(orven_state::StateError::rejected(
+                                        &state.rule,
+                                        None,
+                                        orven_state::StateGuardRejection::Clock,
+                                    ))
+                                }
+                                None => LifecycleError::Disallowed.into(),
+                            })?;
                     self.tracker.capture(source.as_ref(), Some(floor))?.time()
                 }
                 _ => self.context.effective_time(),
             };
             if let Some(state) = &self.state_deadline
-                && now >= state.before
+                && state.before.is_some_and(|before| now >= before)
             {
                 state.rule.validate()?;
-                return Err(orven_state::StateError::Guard.into());
+                return Err(orven_state::StateError::rejected(
+                    &state.rule,
+                    None,
+                    orven_state::StateGuardRejection::Time,
+                )
+                .into());
             }
             if self.deadline.is_some_and(|end| now >= end) {
                 return Err(LifecycleError::Expired.into());

@@ -2,7 +2,8 @@ use crate::{DocumentSnapshot, StateOperation, StateRequirement, Transaction, Tra
 use orven_core::{Revision, cancellation::CancellationToken, page::PageReader};
 use orven_dependency::DependencyRecord;
 use orven_state::{
-    StateError, StateGuardClause, StateMachineBinding, StateTransitionId, StateValue,
+    StateError, StateGuardClause, StateGuardRejection, StateMachineBinding, StateTransitionId,
+    StateValue,
 };
 use std::sync::Arc;
 pub trait StateAuthorizer: Send + Sync {
@@ -54,9 +55,31 @@ impl StateGuardEvidence {
         &self.transaction
     }
 }
+fn guard_error(
+    request: &StateGuardRequest,
+    clause: Option<usize>,
+    error: TransactionError,
+) -> TransactionError {
+    let reason = match &error {
+        TransactionError::State(error) => match error {
+            StateError::Rejected(_) | StateError::Encoding => return error.clone().into(),
+            StateError::Invalid => StateGuardRejection::Type,
+            StateError::Scope => StateGuardRejection::Scope,
+            StateError::Limit => StateGuardRejection::Budget,
+            StateError::Conflict => StateGuardRejection::StaleEvidence,
+            StateError::Missing => StateGuardRejection::Missing,
+            StateError::Retired => StateGuardRejection::Retired,
+            StateError::Terminal => StateGuardRejection::Terminal,
+            StateError::Denied => StateGuardRejection::Actor,
+            StateError::Guard => StateGuardRejection::Condition,
+        },
+        _ => return error,
+    };
+    StateError::rejected(&request.transition, clause, reason).into()
+}
 pub(crate) struct StateDeadline {
     pub rule: StateTransitionId,
-    pub before: orven_core::clock::Timestamp,
+    pub before: Option<orven_core::clock::Timestamp>,
 }
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct StateDependencyEvidence {
@@ -80,12 +103,14 @@ impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
         end: Option<orven_core::clock::Timestamp>,
     ) -> Result<(), TransactionError> {
         self.guard_deadline(end);
-        if let Some(end) = end
-            && self
-                .lifecycle_commit
-                .state_deadline
-                .as_ref()
-                .is_none_or(|old| end < old.before)
+        if self
+            .lifecycle_commit
+            .state_deadline
+            .as_ref()
+            .is_none_or(|old| {
+                old.before.is_none()
+                    || end.is_some_and(|end| old.before.is_some_and(|before| end < before))
+            })
         {
             if self.lifecycle_commit.state_deadline.is_none() {
                 if self.tracked_bytes().saturating_add(4096) > self.limits.maximum_bytes() {
@@ -271,115 +296,135 @@ impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
         let staged = view.document.body().ok_or(StateError::Guard)?.value();
         let mut dependencies = Vec::new();
         let mut indexed = Vec::new();
-        for clause in &rule.guard.all {
+        for (index, clause) in rule.guard.all.iter().enumerate() {
             cancel.check()?;
-            let pass = match clause {
-                StateGuardClause::Truth(value) => *value,
-                StateGuardClause::Capability(capability) => {
-                    let mut requirement = request.requirement(
-                        self.identity().branch(),
-                        &view.state.binding,
-                        StateOperation::RequireCapability,
-                    );
-                    requirement.capability = Some(capability.clone());
-                    if !authority.authorize(&requirement) {
-                        return Err(StateError::Denied.into());
-                    }
-                    true
-                }
-                StateGuardClause::Indexed(id) => {
-                    indexed.push(self.evaluate_state_indexed(
-                        request,
-                        id,
-                        &view.state.binding,
-                        authority,
-                        cancel,
-                    )?);
-                    true
-                }
-                StateGuardClause::DeclaredIndexed { minimum } => {
-                    let predicates = self.dependency_predicates(cancel)?;
-                    let ids: Vec<_> = predicates
-                        .into_iter()
-                        .filter(|p| p.definition.target == request.record)
-                        .map(|p| p.definition.id)
-                        .collect();
-                    if ids.len() > 64 {
-                        return Err(StateError::Limit.into());
-                    }
-                    if ids.len() < usize::from(*minimum) {
-                        false
-                    } else {
-                        for id in ids {
-                            indexed.push(self.evaluate_state_indexed(
-                                request,
-                                &id,
-                                &view.state.binding,
-                                authority,
-                                cancel,
-                            )?);
+            let pass = (|| -> Result<bool, TransactionError> {
+                Ok(match clause {
+                    StateGuardClause::Truth(value) => *value,
+                    StateGuardClause::Capability(capability) => {
+                        let mut requirement = request.requirement(
+                            self.identity().branch(),
+                            &view.state.binding,
+                            StateOperation::RequireCapability,
+                        );
+                        requirement.capability = Some(capability.clone());
+                        if !authority.authorize(&requirement) {
+                            return Err(StateError::Denied.into());
                         }
                         true
                     }
-                }
-                StateGuardClause::Dependency(id) => {
-                    dependencies.push(self.evaluate_state_dependency(
-                        request,
-                        id,
-                        &view.state.binding,
-                        authority,
-                        cancel,
-                    )?);
-                    true
-                }
-                StateGuardClause::DeclaredDependencies { minimum } => {
-                    let mut cursor = None;
-                    let mut ids = Vec::new();
-                    let mut examined = 0usize;
-                    loop {
-                        let page =
-                            self.dependency_sources(&request.record, cursor.as_ref(), 64, cancel)?;
-                        examined = examined.saturating_add(page.examined);
-                        if examined > 64 {
+                    StateGuardClause::Indexed(id) => {
+                        indexed.push(self.evaluate_state_indexed(
+                            request,
+                            id,
+                            &view.state.binding,
+                            authority,
+                            cancel,
+                        )?);
+                        true
+                    }
+                    StateGuardClause::DeclaredIndexed { minimum } => {
+                        let predicates = self.dependency_predicates(cancel)?;
+                        let ids: Vec<_> = predicates
+                            .into_iter()
+                            .filter(|p| p.definition.target == request.record)
+                            .map(|p| p.definition.id)
+                            .collect();
+                        if ids.len() > 64 {
                             return Err(StateError::Limit.into());
                         }
-                        ids.extend(page.edges.into_iter().map(|e| e.definition.id));
-                        cursor = page.next;
-                        if cursor.is_none() {
-                            break;
+                        if ids.len() < usize::from(*minimum) {
+                            false
+                        } else {
+                            for id in ids {
+                                indexed.push(self.evaluate_state_indexed(
+                                    request,
+                                    &id,
+                                    &view.state.binding,
+                                    authority,
+                                    cancel,
+                                )?);
+                            }
+                            true
                         }
                     }
-                    if ids.len() < usize::from(*minimum) {
-                        false
-                    } else {
-                        for id in ids {
-                            dependencies.push(self.evaluate_state_dependency(
-                                request,
-                                &id,
-                                &view.state.binding,
-                                authority,
-                                cancel,
-                            )?);
-                        }
+                    StateGuardClause::Dependency(id) => {
+                        dependencies.push(self.evaluate_state_dependency(
+                            request,
+                            id,
+                            &view.state.binding,
+                            authority,
+                            cancel,
+                        )?);
                         true
                     }
-                }
-                StateGuardClause::Time(guard) => {
-                    let pass = guard.evaluate(self.clock())?;
-                    if pass {
-                        self.guard_state_deadline(
-                            &request.transition,
-                            guard
-                                .before
-                                .map(orven_core::clock::Timestamp::from_unix_micros),
-                        )?;
+                    StateGuardClause::DeclaredDependencies { minimum } => {
+                        let mut cursor = None;
+                        let mut ids = Vec::new();
+                        let mut examined = 0usize;
+                        loop {
+                            let page = self.dependency_sources(
+                                &request.record,
+                                cursor.as_ref(),
+                                64,
+                                cancel,
+                            )?;
+                            examined = examined.saturating_add(page.examined);
+                            if examined > 64 {
+                                return Err(StateError::Limit.into());
+                            }
+                            ids.extend(page.edges.into_iter().map(|e| e.definition.id));
+                            cursor = page.next;
+                            if cursor.is_none() {
+                                break;
+                            }
+                        }
+                        if ids.len() < usize::from(*minimum) {
+                            false
+                        } else {
+                            for id in ids {
+                                dependencies.push(self.evaluate_state_dependency(
+                                    request,
+                                    &id,
+                                    &view.state.binding,
+                                    authority,
+                                    cancel,
+                                )?);
+                            }
+                            true
+                        }
                     }
-                    pass
-                }
-                StateGuardClause::Field(guard) => guard.evaluate(expected, staged)?,
-            };
+                    StateGuardClause::Time(guard) => {
+                        let pass = guard.evaluate(self.clock())?;
+                        if pass {
+                            self.guard_state_deadline(
+                                &request.transition,
+                                guard
+                                    .before
+                                    .map(orven_core::clock::Timestamp::from_unix_micros),
+                            )?;
+                        }
+                        pass
+                    }
+                    StateGuardClause::Field(guard) => guard.evaluate(expected, staged)?,
+                })
+            })()
+            .map_err(|error| guard_error(request, Some(index), error))?;
             if !pass {
-                return Err(StateError::Guard.into());
+                let reason = match clause {
+                    StateGuardClause::Field(_) => StateGuardRejection::Field,
+                    StateGuardClause::Time(_) => StateGuardRejection::Time,
+                    StateGuardClause::Dependency(_)
+                    | StateGuardClause::DeclaredDependencies { .. } => {
+                        StateGuardRejection::Dependency
+                    }
+                    StateGuardClause::Indexed(_) | StateGuardClause::DeclaredIndexed { .. } => {
+                        StateGuardRejection::Indexed
+                    }
+                    StateGuardClause::Capability(_) => StateGuardRejection::Actor,
+                    StateGuardClause::Truth(_) => StateGuardRejection::Condition,
+                };
+                return Err(StateError::rejected(&request.transition, Some(index), reason).into());
             }
         }
         Ok(StateGuardEvaluation {
@@ -394,7 +439,9 @@ impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
         authority: Arc<dyn StateAuthorizer>,
         cancel: &CancellationToken,
     ) -> Result<StateGuardEvidence, TransactionError> {
-        let evaluation = self.evaluate_state_guard(&request, authority.as_ref(), cancel)?;
+        let evaluation = self
+            .evaluate_state_guard(&request, authority.as_ref(), cancel)
+            .map_err(|e| guard_error(&request, None, e))?;
         if self.state_guards.len() >= 64
             || self.tracked_bytes().saturating_add(8192) > self.limits.maximum_bytes()
         {
@@ -419,13 +466,19 @@ impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
         cancel: &CancellationToken,
     ) -> Result<(), TransactionError> {
         for guard in std::mem::take(&mut self.state_guards) {
-            let evaluated =
-                self.evaluate_state_guard(&guard.request, guard.authority.as_ref(), cancel)?;
+            let evaluated = self
+                .evaluate_state_guard(&guard.request, guard.authority.as_ref(), cancel)
+                .map_err(|e| guard_error(&guard.request, None, e))?;
             if evaluated.binding != guard.evaluation.binding
                 || evaluated.dependencies != guard.evaluation.dependencies
                 || evaluated.indexed != guard.evaluation.indexed
             {
-                return Err(StateError::Conflict.into());
+                return Err(StateError::rejected(
+                    &guard.request.transition,
+                    None,
+                    StateGuardRejection::StaleEvidence,
+                )
+                .into());
             }
         }
         Ok(())

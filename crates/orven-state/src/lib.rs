@@ -1,3 +1,5 @@
+mod failure;
+pub use failure::{StateGuardFailure, StateGuardRejection};
 mod capability;
 pub use capability::StateCapability;
 mod time;
