@@ -60,10 +60,14 @@ impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
         check.recheck()?;
         let bytes = check
             .requirements
-            .len()
-            .saturating_mul(2048)
-            .saturating_add(check.pins.len().saturating_mul(1024))
-            .saturating_add(1024);
+            .iter()
+            .try_fold(
+                1024usize,
+                |total, (_, requirement)| -> Result<usize, TransactionError> {
+                    Ok(total.saturating_add(requirement.memory_bytes()?))
+                },
+            )?
+            .saturating_add(check.pins.len().saturating_mul(1024));
         if self.lifecycle_commit.decision_checks.len() >= 128
             || self.tracked_bytes().saturating_add(bytes) > self.limits.maximum_bytes()
         {

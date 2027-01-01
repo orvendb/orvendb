@@ -72,6 +72,8 @@ impl DecisionMutation {
 #[serde(deny_unknown_fields)]
 pub struct DecisionRequest {
     #[serde(default)]
+    pub approvals: crate::ApprovalPolicy,
+    #[serde(default)]
     pub evidence: Vec<crate::DecisionEvidence>,
     pub idempotency_key: String,
     pub deadline: i64,
@@ -82,6 +84,7 @@ pub struct DecisionRequest {
 impl DecisionRequest {
     pub fn validate(&self, scope: &DecisionScope) -> Result<(), DecisionError> {
         scope.validate().map_err(|_| DecisionError::Scope)?;
+        self.approvals.validate()?;
         if self.evidence.len() > 64 {
             return Err(DecisionError::Limit);
         }
@@ -142,5 +145,24 @@ impl DecisionRequest {
             }
         }
         Ok(())
+    }
+}
+
+impl DecisionRequest {
+    pub fn new(
+        idempotency_key: String,
+        deadline: i64,
+        source: Option<DecisionSource>,
+        mutations: Vec<DecisionMutation>,
+    ) -> Self {
+        Self {
+            idempotency_key,
+            deadline,
+            source,
+            mutations,
+            supersedes: None,
+            evidence: Vec::new(),
+            approvals: crate::ApprovalPolicy::default(),
+        }
     }
 }

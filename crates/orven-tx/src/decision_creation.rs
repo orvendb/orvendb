@@ -77,7 +77,9 @@ impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
             operation: DecisionOperation::Create,
             scope: scope.clone(),
             decision: None,
-            resource: None,
+            resource: Some(orven_decision::DecisionResource::Proposal {
+                request: Box::new(request.clone()),
+            }),
             capability: None,
         };
         if !authority.authorize(&actor, &requirement) {
