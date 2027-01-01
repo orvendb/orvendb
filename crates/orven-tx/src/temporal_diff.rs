@@ -5,7 +5,9 @@ use orven_document::{StoredDocument, ValueLimits};
 pub enum RecordDifferenceKind {
     Added,
     Deleted,
+    Updated,
 }
+#[derive(Clone)]
 pub struct RecordDifference {
     pub kind: RecordDifferenceKind,
     pub collection: CollectionId,
@@ -40,7 +42,7 @@ impl<R: PageReader + ?Sized> DocumentSnapshot<'_, '_, R> {
         }
         self.record(collection, id, ValueLimits::default(), cancel)
     }
-    pub fn deleted_record_difference(
+    pub fn record_difference(
         &self,
         other: &Self,
         collection: &CollectionId,
@@ -50,13 +52,17 @@ impl<R: PageReader + ?Sized> DocumentSnapshot<'_, '_, R> {
         self.comparison_scope(other)?;
         let before = self.comparison_record(collection, id, cancel)?;
         let after = other.comparison_record(collection, id, cancel)?;
-        if before.as_ref().is_none_or(StoredDocument::is_deleted)
-            || after.as_ref().is_some_and(|d| !d.is_deleted())
-        {
-            return Ok(None);
-        }
+        let kind = match (
+            before.as_ref().is_some_and(|d| !d.is_deleted()),
+            after.as_ref().is_some_and(|d| !d.is_deleted()),
+        ) {
+            (false, true) => RecordDifferenceKind::Added,
+            (true, false) => RecordDifferenceKind::Deleted,
+            (true, true) if before != after => RecordDifferenceKind::Updated,
+            _ => return Ok(None),
+        };
         Ok(Some(RecordDifference {
-            kind: RecordDifferenceKind::Deleted,
+            kind,
             collection: collection.clone(),
             record: id.clone(),
             before_branch: self.branch().clone(),
@@ -72,22 +78,19 @@ impl<R: PageReader + ?Sized> DocumentSnapshot<'_, '_, R> {
         id: &RecordId,
         cancel: &CancellationToken,
     ) -> Result<Option<RecordDifference>, TransactionError> {
-        self.comparison_scope(other)?;
-        let before = self.comparison_record(collection, id, cancel)?;
-        let after = other.comparison_record(collection, id, cancel)?;
-        if before.as_ref().is_some_and(|d| !d.is_deleted())
-            || after.as_ref().is_none_or(StoredDocument::is_deleted)
-        {
-            return Ok(None);
-        }
-        Ok(Some(RecordDifference {
-            kind: RecordDifferenceKind::Added,
-            collection: collection.clone(),
-            record: id.clone(),
-            before_branch: self.branch().clone(),
-            after_branch: other.branch().clone(),
-            before,
-            after,
-        }))
+        Ok(self
+            .record_difference(other, collection, id, cancel)?
+            .filter(|d| d.kind == RecordDifferenceKind::Added))
+    }
+    pub fn deleted_record_difference(
+        &self,
+        other: &Self,
+        collection: &CollectionId,
+        id: &RecordId,
+        cancel: &CancellationToken,
+    ) -> Result<Option<RecordDifference>, TransactionError> {
+        Ok(self
+            .record_difference(other, collection, id, cancel)?
+            .filter(|d| d.kind == RecordDifferenceKind::Deleted))
     }
 }
