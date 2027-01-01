@@ -1,3 +1,5 @@
+mod temporal_schema;
+pub use temporal_schema::{DefinitionDifferenceKind, SchemaDifference};
 mod temporal_diff;
 pub use temporal_diff::{RecordDifference, RecordDifferenceKind};
 mod temporal_document;
