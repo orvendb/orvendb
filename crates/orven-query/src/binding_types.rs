@@ -145,6 +145,14 @@ impl BoundScript<'_, '_> {
         if matches!(value_data, orven_core::value::DocumentValue::Null) {
             return Ok(());
         }
+        if matches!(path.segments().first(),Some(PathSegment::Field(n)) if n.as_str()=="stateVersion")
+        {
+            return if matches!(value_data, orven_core::value::DocumentValue::Unsigned(_)) {
+                Ok(())
+            } else {
+                Err(self.bad(value))
+            };
+        }
         let orven_core::value::DocumentValue::String(text) = value_data else {
             return Err(self.bad(value));
         };
@@ -156,6 +164,9 @@ impl BoundScript<'_, '_> {
             [PathSegment::Field(name)] if name.as_str() == "revision" => {
                 text.parse::<orven_core::Revision>()
                     .map_err(|_| self.bad(value))?;
+            }
+            [PathSegment::Field(name)] if name.as_str() == "state" => {
+                orven_tx::state::StateName::new(text).map_err(|_| self.bad(value))?;
             }
             _ => return Err(self.bad(value)),
         }

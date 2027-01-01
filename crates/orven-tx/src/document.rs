@@ -14,6 +14,7 @@ use orven_document::{
     generate_record_id,
 };
 
+#[derive(Clone)]
 pub struct PendingDocumentWrite {
     transaction: TransactionId,
     branch: orven_branch::BranchIdentity,

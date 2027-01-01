@@ -2,7 +2,62 @@ use crate::{StateAuthorizer, StateGuardRequest, StateOperation, Transaction, Tra
 use orven_core::{cancellation::CancellationToken, page::PageReader};
 use orven_state::{RecordState, StateError, StateGuardClause, StateRequestReceipt, StateValue};
 use std::sync::Arc;
+fn request_key(
+    branch: &orven_branch::BranchIdentity,
+    record: &orven_dependency::DependencyRecord,
+    request_id: &str,
+) -> Result<Vec<u8>, StateError> {
+    if request_id.is_empty()
+        || request_id.len() > 64
+        || !request_id
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+    {
+        return Err(StateError::Invalid);
+    }
+    let mut key = branch.id().as_str().as_bytes().to_vec();
+    key.push(0);
+    key.extend(crate::dependency_storage::index_prefix(record));
+    key.extend_from_slice(request_id.as_bytes());
+    Ok(key)
+}
 impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
+    pub fn state_transition_request(
+        &mut self,
+        record: &orven_dependency::DependencyRecord,
+        request_id: &str,
+        authority: &dyn StateAuthorizer,
+        cancel: &CancellationToken,
+    ) -> Result<Option<StateRequestReceipt>, TransactionError> {
+        record.validate_scope(&crate::dependency_scope(self.identity().branch())?)?;
+        let key = request_key(self.identity().branch(), record, request_id)?;
+        let receipt = self
+            .read_bytes(&crate::state_root("requests")?, &key, 65536, cancel)?
+            .map(|b| StateRequestReceipt::decode(&b))
+            .transpose()?;
+        if let Some(receipt) = &receipt {
+            if &receipt.outcome.record != record {
+                return Err(StateError::Encoding.into());
+            }
+            if authority.actor() != Some(receipt.actor.as_str()) {
+                return Err(StateError::Denied.into());
+            }
+            let request = StateGuardRequest {
+                record: record.clone(),
+                transition: receipt.transition.clone(),
+                expected_document: orven_core::Revision::from_bytes(receipt.expected_document),
+                expected_state: orven_core::Revision::from_bytes(receipt.expected_state),
+            };
+            if !authority.authorize(&request.requirement(
+                self.identity().branch(),
+                &receipt.outcome.binding,
+                StateOperation::ExecuteTransition,
+            )) {
+                return Err(StateError::Denied.into());
+            }
+        }
+        Ok(receipt)
+    }
     pub fn execute_state_transition_idempotent(
         mut self,
         request: StateGuardRequest,
@@ -22,10 +77,7 @@ impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
             .record
             .validate_scope(&crate::dependency_scope(self.identity().branch())?)?;
         let actor = authority.actor().ok_or(StateError::Denied)?.to_owned();
-        let mut key = self.identity().branch().id().as_str().as_bytes().to_vec();
-        key.push(0);
-        key.extend(crate::dependency_storage::index_prefix(&request.record));
-        key.extend_from_slice(request_id.as_bytes());
+        let key = request_key(self.identity().branch(), &request.record, request_id)?;
         if let Some(bytes) =
             self.read_bytes(&crate::state_root("requests")?, &key, 65536, cancel)?
         {

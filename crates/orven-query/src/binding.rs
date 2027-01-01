@@ -431,6 +431,17 @@ impl<'a, 'source> BoundScript<'a, 'source> {
                     }
                 }
                 match statement.parsed() {
+                    P::StateTransition(request) => {
+                        self.string(request.id)?
+                            .parse::<orven_core::RecordId>()
+                            .map_err(|_| self.bad(request.id))?;
+                        self.index_name(request.action)?;
+                        self.revision(request.if_revision)?;
+                        self.revision(request.if_state_revision)?;
+                        if let Some(id) = request.request_id {
+                            self.index_name(id)?;
+                        }
+                    }
                     P::BranchCreate(request) => {
                         orven_branch::validate_branch_name(self.string(request.name)?)
                             .map_err(|_| self.bad(request.name))?;

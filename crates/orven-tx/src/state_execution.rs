@@ -6,6 +6,7 @@ use orven_core::{cancellation::CancellationToken, page::PageReader};
 use orven_state::{RecordState, StateError, StateGuardLimits, StateGuardRejection, StateValue};
 use std::sync::Arc;
 pub(crate) struct StateTransitionChange {
+    pub write: crate::PendingDocumentWrite,
     pub actor: String,
     pub lifecycle_after: Option<orven_lifecycle::RecordLifecycle>,
     pub before: StateRecordView,
@@ -15,6 +16,15 @@ pub(crate) struct StateTransitionChange {
     pub evaluation: crate::state_guards::StateGuardEvaluation,
 }
 impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
+    pub fn pending_state_transition(
+        &self,
+        record: &orven_dependency::DependencyRecord,
+    ) -> Option<&crate::PendingDocumentWrite> {
+        self.state_transitions
+            .iter()
+            .find(|t| &t.after.record == record)
+            .map(|t| &t.write)
+    }
     pub fn execute_state_transition(
         mut self,
         request: StateGuardRequest,
@@ -88,7 +98,8 @@ impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
             before.document.schema(),
             body,
         );
-        self.stage_document(&document, orven_document::ValueLimits::default(), cancel)?;
+        let write =
+            self.stage_document(&document, orven_document::ValueLimits::default(), cancel)?;
         let mut after = self
             .record_state(reference.collection(), reference.record(), cancel)?
             .ok_or(StateError::Missing)?;
@@ -120,6 +131,7 @@ impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
         )?;
         self.state_transitions.try_reserve(1)?;
         self.state_transitions.push(StateTransitionChange {
+            write,
             actor,
             lifecycle_after,
             before,

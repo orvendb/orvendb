@@ -460,6 +460,9 @@ impl BoundScript<'_, '_> {
                     }
                 }
             }
+            P::StateTransition(_) => {
+                result.result = ResultType::Mutation;
+            }
             P::DocumentDelete(request) => {
                 result.result = ResultType::Mutation;
                 if let Some(filter) = request.selection.predicate {

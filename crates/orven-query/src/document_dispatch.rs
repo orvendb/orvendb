@@ -18,6 +18,11 @@ use orven_tx::{
 use std::collections::BTreeMap;
 
 pub enum StagedDocumentChange {
+    StateTransition {
+        state: Box<orven_tx::state::RecordState>,
+        write: Option<PendingDocumentWrite>,
+        replayed: bool,
+    },
     Created(PendingDocumentWrite),
     Updated(PendingDocumentWrite),
     Deleted(PendingDocumentWrite),
@@ -26,6 +31,7 @@ pub enum StagedDocumentChange {
 impl StagedDocumentChange {
     pub fn writes(&self) -> &[PendingDocumentWrite] {
         match self {
+            Self::StateTransition { write, .. } => write.as_ref().map_or(&[], std::slice::from_ref),
             Self::Created(p) | Self::Updated(p) | Self::Deleted(p) => std::slice::from_ref(p),
             Self::CreatedMany(p) => p.writes(),
         }
