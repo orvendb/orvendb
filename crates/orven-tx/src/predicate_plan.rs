@@ -47,6 +47,19 @@ pub(crate) fn make_predicate_plan(
             .entry(d.source.index.collection()?)
             .or_insert(0usize) += 1;
         match &d.requirement {
+            DependencyPredicateRequirement::Absent => {
+                for name in observed.records.keys() {
+                    let scope = &d.source.scope;
+                    let reference = RecordReference::parse_parts(
+                        scope.store(),
+                        scope.namespace(),
+                        scope.database(),
+                        d.source.index.collection()?.as_str(),
+                        name,
+                    )?;
+                    records.insert(DependencyRecord::new(scope.clone(), &reference)?);
+                }
+            }
             DependencyPredicateRequirement::Field { record } => {
                 let scope = &d.source.scope;
                 let reference = RecordReference::parse_parts(
@@ -76,6 +89,17 @@ pub(crate) fn make_predicate_plan(
         let d = &p.definition;
         if let Some(anchor) = anchors.get(&d.id) {
             links.insert((anchor.clone(), d.target.clone()));
+        } else {
+            let collection = d.source.index.collection()?;
+            for source in records
+                .iter()
+                .filter(|r| r.collection() == collection.as_str())
+            {
+                links.insert((source.clone(), d.target.clone()));
+                if links.len() > limits.maximum_edges {
+                    return Err(DependencyError::Limit.into());
+                }
+            }
         }
         if links.len() > limits.maximum_edges {
             return Err(DependencyError::Limit.into());

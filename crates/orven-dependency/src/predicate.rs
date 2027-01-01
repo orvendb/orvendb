@@ -91,16 +91,19 @@ impl DependencyValue for DependencyIndexedSource {
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub enum DependencyPredicateRequirement {
+    Absent,
     Field { record: String },
 }
 impl DependencyPredicateRequirement {
     pub fn satisfied(&self, records: &std::collections::BTreeMap<String, [u8; 16]>) -> bool {
         match self {
             Self::Field { record } => records.contains_key(record),
+            Self::Absent => records.is_empty(),
         }
     }
     pub fn validate(&self) -> Result<(), DependencyError> {
         match self {
+            Self::Absent => {}
             Self::Field { record } => {
                 record
                     .parse::<orven_core::RecordId>()
@@ -139,14 +142,14 @@ impl DependencyValue for DependencyPredicateDefinition {
         if &self.source.scope != self.id.scope() {
             return Err(DependencyError::Scope);
         }
-        let DependencyPredicateRequirement::Field { record } = &self.requirement;
-        if self
-            .source
-            .index
-            .collection()
-            .map_err(|_| DependencyError::Invalid)?
-            .as_str()
-            == self.target.collection()
+        if let DependencyPredicateRequirement::Field { record } = &self.requirement
+            && self
+                .source
+                .index
+                .collection()
+                .map_err(|_| DependencyError::Invalid)?
+                .as_str()
+                == self.target.collection()
             && record == self.target.record()
         {
             return Err(DependencyError::Cycle);
