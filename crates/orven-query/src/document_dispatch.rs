@@ -291,7 +291,9 @@ impl BoundScript<'_, '_> {
         let record = tx
             .effective_document(collection, &id, cancel)?
             .ok_or_else(|| failure(ErrorCode::PreconditionFailed))?;
-        let metadata = RecordMetadata::new(id.clone(), record.revision());
+        let details = tx.lifecycle_inspection(collection, &id, cancel)?;
+        let metadata =
+            RecordMetadata::new(id.clone(), record.revision()).with_lifecycle(details.as_ref());
         let body = record
             .body()
             .ok_or(orven_document::DocumentError::Missing)?;
@@ -414,7 +416,9 @@ impl BoundScript<'_, '_> {
                 let record = tx
                     .document(collection.id(), &id, ValueLimits::default(), cancel)?
                     .ok_or_else(|| failure(ErrorCode::PreconditionFailed))?;
-                let metadata = RecordMetadata::new(id.clone(), record.revision());
+                let details = tx.lifecycle_inspection(collection.id(), &id, cancel)?;
+                let metadata = RecordMetadata::new(id.clone(), record.revision())
+                    .with_lifecycle(details.as_ref());
                 let body = record
                     .body()
                     .ok_or(orven_document::DocumentError::Missing)?;

@@ -19,6 +19,8 @@ impl ParameterProvider for BTreeMap<String, V> {
     }
 }
 pub struct RecordMetadata {
+    state: V,
+    state_version: V,
     lifecycle: V,
     valid: V,
     id: V,
@@ -27,6 +29,8 @@ pub struct RecordMetadata {
 impl RecordMetadata {
     pub fn new(id: RecordId, revision: Revision) -> Self {
         Self {
+            state: V::Null,
+            state_version: V::Null,
             lifecycle: V::Null,
             valid: V::Boolean(true),
             id: V::String(id.into_string()),
@@ -38,6 +42,12 @@ impl RecordMetadata {
     pub fn with_lifecycle(mut self, details: Option<&V>) -> Self {
         if let Some(details) = details {
             self.lifecycle = details.clone();
+            if let FieldValue::Present(value) = details.field("businessState") {
+                self.state = value.clone();
+            }
+            if let FieldValue::Present(value) = details.field("stateVersion") {
+                self.state_version = value.clone();
+            }
             if let FieldValue::Present(valid) = details.field("valid") {
                 self.valid = valid.clone();
             }
@@ -98,6 +108,8 @@ impl<'a> RecordContext<'a> {
         if root == PathRoot::Metadata {
             return match segments {
                 [PathSegment::Field(name)] => match name.as_str() {
+                    "state" => Ok(FieldValue::Present(&self.metadata.state)),
+                    "stateVersion" => Ok(FieldValue::Present(&self.metadata.state_version)),
                     "lifecycle" => Ok(FieldValue::Present(&self.metadata.lifecycle)),
                     "VALID" | "valid" => Ok(FieldValue::Present(&self.metadata.valid)),
                     "id" => Ok(FieldValue::Present(&self.metadata.id)),
