@@ -1,3 +1,5 @@
+mod history_page;
+pub use history_page::{HistoryCursor, HistoryView, TemporalHistoryPage};
 mod history_read;
 pub use history_read::HistoricalRoot;
 mod checkpoint;
