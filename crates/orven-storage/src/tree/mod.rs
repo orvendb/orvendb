@@ -1,4 +1,5 @@
 mod bounds;
+mod diff;
 mod edit;
 mod error;
 mod freeze;
