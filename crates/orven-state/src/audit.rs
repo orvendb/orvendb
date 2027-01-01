@@ -3,6 +3,8 @@ use serde::{Deserialize, Serialize};
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct StateAudit {
+    #[serde(default)]
+    pub simulated: bool,
     pub before: RecordState,
     pub after: RecordState,
     pub rule: Option<StateTransitionId>,

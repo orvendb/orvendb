@@ -16,6 +16,17 @@ pub(crate) struct StateTransitionChange {
     pub evaluation: crate::state_guards::StateGuardEvaluation,
 }
 impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
+    pub fn simulate_state_transition(
+        self,
+        request: StateGuardRequest,
+        authority: Arc<dyn StateAuthorizer>,
+        cancel: &CancellationToken,
+    ) -> Result<(Self, RecordState), TransactionError> {
+        if !matches!(self.clock(), orven_core::clock::ClockContext::Simulated(_)) {
+            return Err(StateError::Denied.into());
+        }
+        self.execute_state_transition(request, authority, cancel)
+    }
     pub fn pending_state_transition(
         &self,
         record: &orven_dependency::DependencyRecord,
@@ -31,6 +42,9 @@ impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
         authority: Arc<dyn StateAuthorizer>,
         cancel: &CancellationToken,
     ) -> Result<(Self, RecordState), TransactionError> {
+        if matches!(self.clock(), orven_core::clock::ClockContext::Pinned(_)) {
+            return Err(StateError::Denied.into());
+        }
         if self.state_transitions.len() >= 32 {
             return Err(StateError::Limit.into());
         }
@@ -119,6 +133,7 @@ impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
             self.record_lifecycle(reference.collection(), reference.record(), cancel)?;
         self.append_state_audit(
             &orven_state::StateAudit {
+                simulated: matches!(self.clock(), orven_core::clock::ClockContext::Simulated(_)),
                 before: before.state.clone(),
                 after: after.clone(),
                 rule: Some(request.transition.clone()),

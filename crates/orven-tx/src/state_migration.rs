@@ -139,6 +139,10 @@ impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
             )?;
             self.append_state_audit(
                 &StateAudit {
+                    simulated: matches!(
+                        self.clock(),
+                        orven_core::clock::ClockContext::Simulated(_)
+                    ),
                     before: change.before.clone(),
                     after: change.after.clone(),
                     rule: None,
