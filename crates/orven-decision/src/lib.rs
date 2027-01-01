@@ -37,4 +37,4 @@ mod policy_evidence;
 pub use policy_evidence::{DecisionPolicyEvidence, decision_policy_root};
 
 mod approval;
-pub use approval::{ApprovalPolicy, ApprovalRequirement};
+pub use approval::{ApprovalPolicy, ApprovalRequirement, DecisionApproval};

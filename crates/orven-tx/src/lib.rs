@@ -1,3 +1,4 @@
+mod decision_approvals;
 mod decision_budget;
 mod decision_cancellation;
 mod decision_count;

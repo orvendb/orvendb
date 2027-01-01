@@ -11,6 +11,8 @@ pub struct DecisionRootBinding {
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct DecisionRecord {
+    #[serde(default)]
+    pub approvals: Vec<crate::DecisionApproval>,
     pub format: u16,
     pub id: DecisionId,
     pub revision: [u8; 16],
@@ -42,6 +44,25 @@ impl DecisionRecord {
             if outcome.request_revision != self.request_revision || outcome.mutations.len() > 512 {
                 return Err(DecisionError::Encoding);
             }
+        }
+        if self.approvals.len() > 64 {
+            return Err(DecisionError::Limit);
+        }
+        for approval in &self.approvals {
+            approval.validate(&self.request.approvals)?;
+            if approval.request_revision != self.request_revision {
+                return Err(DecisionError::Encoding);
+            }
+        }
+        if matches!(
+            self.status,
+            crate::DecisionStatus::Approved | crate::DecisionStatus::Committed
+        ) && !self.request.approvals.satisfied(
+            &self.approvals,
+            &self.proposer,
+            self.request_revision,
+        )? {
+            return Err(DecisionError::Encoding);
         }
         self.id.validate()?;
         self.request.validate(self.id.scope())?;

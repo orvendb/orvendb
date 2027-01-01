@@ -166,7 +166,13 @@ impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
         } else {
             None
         };
+        let initial_status = if request.approvals.requirements.is_empty() {
+            DecisionStatus::Approved
+        } else {
+            DecisionStatus::Pending
+        };
         let record = DecisionRecord {
+            approvals: Vec::new(),
             format: 1,
             id: DecisionId::generate(scope)?,
             revision: fresh_decision_revision()?,
@@ -177,7 +183,7 @@ impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
             destination_roots: destination_roots(self.roots())?,
             base,
             retired: false,
-            status: DecisionStatus::Pending,
+            status: initial_status,
             outcome: None,
         };
         self.stage_decision_pins(&record, true)?;
