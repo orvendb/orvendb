@@ -1,3 +1,5 @@
+mod dependency_inspection;
+pub use dependency_inspection::{DependencyInspectionLimits, DependencyIntegrityReport};
 mod dependency_reservation;
 pub use dependency_reservation::DependencyReservation;
 mod dependency_evaluation;

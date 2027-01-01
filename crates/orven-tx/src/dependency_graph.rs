@@ -49,6 +49,7 @@ impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
         let shape = topology.analyze(cancel)?;
         let limits = self.dependency_graph_limits(cancel)?;
         limits.check_shape(shape)?;
+        topology.validate_reservations(limits.maximum_affected, cancel)?;
         let mut affected = std::collections::BTreeSet::new();
         let mut seeds = Vec::new();
         for edge in previous.iter().chain(after) {
