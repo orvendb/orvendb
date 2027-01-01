@@ -29,3 +29,6 @@ pub use evidence::DecisionEvidence;
 
 mod budget;
 pub use budget::{BudgetConstraint, BudgetEvidence, decision_numeric_order};
+
+mod indexed_evidence;
+pub use indexed_evidence::IndexedDecisionEvidence;

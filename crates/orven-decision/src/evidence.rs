@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub enum DecisionEvidence {
+    Count(Box<crate::IndexedDecisionEvidence>),
     Budget(Box<crate::BudgetEvidence>),
     Exists {
         scope: DecisionScope,
@@ -24,6 +25,7 @@ impl DecisionEvidence {
     pub fn scope(&self) -> &DecisionScope {
         match self {
             Self::Budget(evidence) => &evidence.constraint.source.scope,
+            Self::Count(evidence) => &evidence.source.scope,
             Self::Revision { scope, .. } | Self::Exists { scope, .. } => scope,
         }
     }
@@ -34,6 +36,7 @@ impl DecisionEvidence {
         }
         match self {
             Self::Budget(evidence) => evidence.validate(destination)?,
+            Self::Count(evidence) => evidence.validate(destination)?,
             Self::Revision {
                 collection, record, ..
             }

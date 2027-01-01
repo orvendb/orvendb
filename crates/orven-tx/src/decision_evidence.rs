@@ -73,6 +73,11 @@ impl<R: PageReader + ?Sized> DocumentSnapshot<'_, '_, R> {
     ) -> Result<(), TransactionError> {
         evidence.validate(&crate::dependency_scope(self.branch())?)?;
         match evidence {
+            DecisionEvidence::Count(indexed) => {
+                if self.decision_index_records(&indexed.source, now, cancel)? != indexed.records {
+                    return Err(DecisionError::Stale.into());
+                }
+            }
             DecisionEvidence::Budget(budget) => {
                 if self.decision_index_records(&budget.constraint.source, now, cancel)?
                     != budget.records
