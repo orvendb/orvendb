@@ -1,3 +1,5 @@
+mod event;
+pub use event::{DependencyEvent, DependencySequence};
 mod propagation;
 pub use propagation::{
     DependencyCause, DependencyFailure, DependencyNode, DependencyState, evaluate_dependency_graph,

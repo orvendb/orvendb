@@ -41,7 +41,7 @@ impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
             cancel.check()?;
             bytes =
                 bytes.saturating_add(state.encode()?.len().saturating_mul(3).saturating_add(512));
-            keys = keys.saturating_add(1);
+            keys = keys.saturating_add(2);
         }
         if keys > self.limits.maximum_keys()
             || self.tracked_bytes().saturating_add(bytes) > self.limits.maximum_bytes()

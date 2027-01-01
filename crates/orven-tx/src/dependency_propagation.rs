@@ -56,10 +56,14 @@ impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
         &mut self,
         cancel: &CancellationToken,
     ) -> Result<(), TransactionError> {
-        let evaluated = self.dependency_graph_evaluation(cancel)?;
+        let mut evaluated = self.dependency_graph_evaluation(cancel)?;
+        let edges = self.dependency_graph_edges(cancel)?;
+        let order =
+            orven_dependency::DependencyTopology::new(&edges, cancel)?.topological_order(cancel)?;
         let maximum = self.dependency_graph_limits(cancel)?.maximum_affected;
         let mut updates = Vec::new();
-        for (record, node) in evaluated {
+        for record in order {
+            let node = evaluated.remove(&record).ok_or(DependencyError::Evidence)?;
             if !node.observation.present
                 || node.failures.is_empty()
                 || node
@@ -78,9 +82,10 @@ impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
                 return Err(DependencyError::FanOut.into());
             }
         }
-        let edges = self.dependency_graph_edges(cancel)?;
         self.reserve_dependency_propagation(&edges, &updates, cancel)?;
         for state in updates {
+            let previous = self.dependency_state(&state.record, cancel)?;
+            self.append_dependency_event(previous, Some(state.clone()), cancel)?;
             self.stage_internal(
                 &dependency_root("states")?,
                 &state_key(&state.record),

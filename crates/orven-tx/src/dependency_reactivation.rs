@@ -114,6 +114,7 @@ impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
             edges,
             sources,
         });
+        self.append_dependency_event(Some(state), None, cancel)?;
         self.stage_internal(
             &dependency_root("states")?,
             &state_key(record),

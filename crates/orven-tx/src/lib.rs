@@ -1,3 +1,5 @@
+mod dependency_events;
+pub use dependency_events::{DependencyEventCursor, DependencyEventPage};
 mod dependency_budget;
 mod dependency_impact;
 mod dependency_propagation;

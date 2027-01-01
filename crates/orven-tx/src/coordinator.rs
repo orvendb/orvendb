@@ -218,6 +218,7 @@ impl TransactionCoordinator {
         let roots = orven_catalog::CatalogRoots::load(reader, pin.root(), cancel)?;
         cancel.check()?;
         Ok(Transaction {
+            dependency_event_sequence: None,
             dependency_reactivations: Vec::new(),
             dependency_reservations: Vec::new(),
             dependency_guards: Vec::new(),
