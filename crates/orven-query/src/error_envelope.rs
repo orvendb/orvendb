@@ -67,6 +67,7 @@ impl ExecutionError {
                 result.code = error.code();
                 result.retry = error.retry_guidance();
                 match error.as_ref() {
+                    T::State(error) => result.message = error.message(),
                     T::Dependency(error) => result.message = error.message(),
                     T::Lifecycle(error) => result.message = error.message(),
                     T::Document(error) => result.code = document_code(error),

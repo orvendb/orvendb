@@ -1,3 +1,8 @@
+mod state_config;
+mod state_storage;
+pub use orven_state as state;
+pub use state_config::{StateOperation, StateRequirement};
+pub use state_storage::state_root;
 mod dependency_delta;
 pub use dependency_delta::DependencyDerivedDelta;
 mod predicate_inspection;

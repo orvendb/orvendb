@@ -348,6 +348,7 @@ dependencies = [
  "orven-document",
  "orven-index",
  "orven-lifecycle",
+ "orven-state",
  "orven-storage",
 ]
 

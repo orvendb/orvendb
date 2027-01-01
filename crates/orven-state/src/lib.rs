@@ -1,3 +1,5 @@
+mod record;
+pub use record::RecordState;
 mod version;
 pub use version::{StateMachineBinding, StateMachineVersion};
 mod transition;

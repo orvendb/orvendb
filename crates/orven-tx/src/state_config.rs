@@ -1,0 +1,103 @@
+use crate::{
+    Transaction, TransactionError,
+    state_storage::{check_id, machine_key, state_root, version_key},
+};
+use orven_core::{Revision, cancellation::CancellationToken, page::PageReader};
+use orven_state::{
+    StateError, StateMachineDefinition, StateMachineId, StateMachineVersion, StateValue,
+};
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum StateOperation {
+    Configure,
+    ReadDefinition,
+}
+pub struct StateRequirement {
+    pub operation: StateOperation,
+    pub branch: orven_branch::BranchIdentity,
+    pub machine: StateMachineId,
+    pub record: Option<orven_dependency::DependencyRecord>,
+}
+impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
+    pub(crate) fn authorize_state(
+        &self,
+        operation: StateOperation,
+        id: &StateMachineId,
+        record: Option<&orven_dependency::DependencyRecord>,
+        authorize: &mut dyn FnMut(&StateRequirement) -> bool,
+    ) -> Result<(), TransactionError> {
+        self.check_document_database()?;
+        check_id(id, self.identity().branch())?;
+        if !authorize(&StateRequirement {
+            operation,
+            branch: self.identity().branch().clone(),
+            machine: id.clone(),
+            record: record.cloned(),
+        }) {
+            return Err(StateError::Denied.into());
+        }
+        Ok(())
+    }
+    pub fn configure_state_machine(
+        mut self,
+        definition: StateMachineDefinition,
+        expected: Option<Revision>,
+        authorize: &mut dyn FnMut(&StateRequirement) -> bool,
+        cancel: &CancellationToken,
+    ) -> Result<(Self, StateMachineVersion), TransactionError> {
+        definition.validate()?;
+        self.authorize_state(StateOperation::Configure, &definition.id, None, authorize)?;
+        let collection = definition.id.collection()?;
+        self.document_metadata(&collection, cancel)?;
+        if self
+            .state_machine(&collection, cancel)?
+            .is_some_and(|v| v.definition.id != definition.id)
+        {
+            return Err(StateError::Conflict.into());
+        }
+        let latest = self.state_binding("latest", &machine_key(&definition.id)?, cancel)?;
+        if latest.as_ref().map(|v| v.policy.revision()) != expected {
+            return Err(StateError::Conflict.into());
+        }
+        let version = match latest {
+            Some(binding) => {
+                if binding.id != definition.id {
+                    return Err(StateError::Encoding.into());
+                }
+                let old = self
+                    .state_machine_version(&binding.id, binding.policy.version(), cancel)?
+                    .ok_or(StateError::Encoding)?;
+                if old.binding() != binding {
+                    return Err(StateError::Encoding.into());
+                }
+                old.replacement(definition, crate::catalog::catalog_revision()?)?
+            }
+            None => StateMachineVersion::new(definition, crate::catalog::catalog_revision()?)?,
+        };
+        if self
+            .state_machine_version(&version.definition.id, version.policy.version(), cancel)?
+            .is_some()
+        {
+            return Err(StateError::Conflict.into());
+        }
+        let binding = version.binding().encode()?;
+        self.stage_internal(
+            &state_root("versions")?,
+            &version_key(&version.definition.id, version.policy.version())?,
+            Some(&version.encode()?),
+            cancel,
+        )?;
+        self.stage_internal(
+            &state_root("latest")?,
+            &machine_key(&version.definition.id)?,
+            Some(&binding),
+            cancel,
+        )?;
+        self.stage_internal(
+            &state_root("active")?,
+            collection.as_str().as_bytes(),
+            Some(&binding),
+            cancel,
+        )?;
+        Ok((self, version))
+    }
+}

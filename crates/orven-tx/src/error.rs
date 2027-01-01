@@ -3,6 +3,7 @@ use std::{collections::TryReserveError, error::Error as StdError, fmt};
 use orven_core::{Error, ErrorKind};
 
 pub enum TransactionError {
+    State(orven_state::StateError),
     Dependency(orven_dependency::DependencyError),
     Lifecycle(orven_lifecycle::LifecycleError),
     IsolationRequired,
@@ -66,6 +67,7 @@ impl TransactionError {
     }
     pub fn retry_guidance(&self) -> &'static str {
         match self {
+            Self::State(error) => error.retry_guidance(),
             Self::Dependency(error) => error.retry_guidance(),
             Self::Lifecycle(error) => error.retry_guidance(),
             Self::CommitIndeterminate { .. } | Self::GroupCommitIndeterminate { .. } => {
@@ -86,6 +88,7 @@ impl TransactionError {
     }
     pub fn kind(&self) -> ErrorKind {
         match self {
+            Self::State(error) => error.kind(),
             Self::Dependency(error) => error.kind(),
             Self::Lifecycle(error) => error.kind(),
             Self::IsolationRequired => ErrorKind::InvalidInput,
@@ -116,6 +119,7 @@ impl TransactionError {
 
     pub fn code(&self) -> &'static str {
         match self {
+            Self::State(error) => error.code(),
             Self::Dependency(error) => error.code(),
             Self::Lifecycle(error) => error.code(),
             Self::IsolationRequired => "transaction_validated_mode_required",
@@ -174,6 +178,7 @@ impl fmt::Display for TransactionError {
 impl StdError for TransactionError {
     fn source(&self) -> Option<&(dyn StdError + 'static)> {
         match self {
+            Self::State(error) => Some(error),
             Self::Dependency(error) => Some(error),
             Self::Lifecycle(error) => Some(error),
             Self::Index(error) => Some(error),
@@ -220,3 +225,5 @@ convert!(crate::journal::JournalError, Journal);
 convert!(orven_lifecycle::LifecycleError, Lifecycle);
 
 convert!(orven_dependency::DependencyError, Dependency);
+
+convert!(orven_state::StateError, State);
