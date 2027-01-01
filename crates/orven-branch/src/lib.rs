@@ -1,3 +1,5 @@
+mod checkpoint;
+pub use checkpoint::NamedCheckpoint;
 mod history_index;
 mod history_time;
 pub use history_index::HistoryPage;
