@@ -16,7 +16,7 @@ pub struct TemporalRequirement {
     pub branch: BranchIdentity,
     pub collection: CollectionId,
     pub record: Option<RecordId>,
-    pub field: Option<Vec<String>>,
+    pub field: Option<orven_document::FieldPath>,
     pub conflict: Option<MergeConflictKind>,
 }
 pub trait TemporalAuthorizer: Send + Sync {

@@ -1,3 +1,7 @@
+mod temporal_inspection;
+pub use temporal_inspection::{
+    HistoricalFieldDifference, HistoricalFieldInspection, InspectedValue,
+};
 mod temporal_authority;
 pub use temporal_authority::{TemporalAuthorizer, TemporalOperation, TemporalRequirement};
 mod temporal_execute;
