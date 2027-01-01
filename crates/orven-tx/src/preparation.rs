@@ -21,6 +21,7 @@ use crate::{
 
 #[must_use = "preparation does not publish or acknowledge a durable commit"]
 pub struct PreparedTransaction {
+    decision_pin_changes: Vec<crate::decision_retention::DecisionPinChange>,
     lifecycle_commit: crate::lifecycle_commit::LifecycleCommitCheck,
     pub(crate) allocations: Vec<orven_core::page::PageId>,
     registry: RootRegistry,
@@ -44,6 +45,7 @@ impl PreparedTransaction {
     ) -> Result<crate::group_commit::GroupEntry, TransactionError> {
         self.recheck(cancel)?;
         let Self {
+            decision_pin_changes,
             lifecycle_commit,
             registry,
             catalog,
@@ -61,6 +63,7 @@ impl PreparedTransaction {
         drop(catalog);
         let identity = admission.identity.clone();
         Ok(crate::group_commit::GroupEntry {
+            decision_pin_changes,
             lifecycle_commit,
             writes,
             registry,
@@ -215,6 +218,7 @@ impl<R: PageReader + ?Sized> ValidatedTransaction<'_, '_, R> {
             transaction,
         } = self;
         let Transaction {
+            decision_pin_changes,
             lifecycle_commit,
             reader,
             admission,
@@ -324,9 +328,13 @@ impl<R: PageReader + ?Sized> ValidatedTransaction<'_, '_, R> {
         add_allocations(&mut allocations, write.allocated_pages())?;
         let mut edit = catalog.edit(owner, EditLimits::default(), cancel)?;
         let head = edit.apply_write(write, cancel)?;
+        for change in &decision_pin_changes {
+            change.apply(&mut edit, cancel)?;
+        }
         let catalog = edit.prepare(allocator, cancel)?;
         add_allocations(&mut allocations, catalog.allocated_pages())?;
         let prepared = PreparedTransaction {
+            decision_pin_changes,
             lifecycle_commit,
             allocations,
             registry,

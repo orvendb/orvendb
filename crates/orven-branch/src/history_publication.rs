@@ -71,11 +71,12 @@ pub(crate) fn validate_removals(
             p.kind() == RootPinKind::Catalog
                 || p.snapshot() == removed.snapshot()
                 || p.root() == removed.root()
-        }) || prepared
-            .durable
-            .iter()
-            .any(|p| p.kind() == RootPinKind::DescendantBase && p.snapshot() == removed.snapshot())
-        {
+        }) || prepared.durable.iter().any(|p| {
+            matches!(
+                p.kind(),
+                RootPinKind::DescendantBase | RootPinKind::DecisionSource
+            ) && p.snapshot() == removed.snapshot()
+        }) {
             return Err(BranchError::SnapshotPinned);
         }
     }

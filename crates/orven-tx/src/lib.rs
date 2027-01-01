@@ -1,5 +1,6 @@
 mod decision_cancellation;
 mod decision_listing;
+mod decision_retention;
 pub use decision_listing::{DecisionCursor, DecisionPage};
 mod decision_authority;
 mod decision_creation;

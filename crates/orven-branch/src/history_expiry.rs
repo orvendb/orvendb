@@ -47,10 +47,12 @@ impl RootRegistry {
                 && (p.kind() == RootPinKind::Catalog
                     || p.snapshot() == Some(reference)
                     || p.root() == root)
-        }) || state
-            .durable
-            .iter()
-            .any(|p| p.kind() == RootPinKind::DescendantBase && p.snapshot() == Some(reference)))
+        }) || state.durable.iter().any(|p| {
+            matches!(
+                p.kind(),
+                RootPinKind::DescendantBase | RootPinKind::DecisionSource
+            ) && p.snapshot() == Some(reference)
+        }))
     }
     pub fn history_expiry_page<R: PageReader + ?Sized>(
         &self,

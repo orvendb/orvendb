@@ -1,3 +1,4 @@
+mod decision_pins;
 mod history_reachability;
 pub use history_reachability::HistoricReachability;
 mod history_deletion;

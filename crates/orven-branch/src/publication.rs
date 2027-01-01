@@ -8,6 +8,7 @@ fn retention_key(reference: &super::RootReference) -> Result<(u8, [u8; 16], &str
     let kind = match reference.kind() {
         super::RootPinKind::NamedSnapshot => 0,
         super::RootPinKind::DescendantBase => 1,
+        super::RootPinKind::DecisionSource => 2,
         _ => return Err(BranchError::InvalidMetadata),
     };
     Ok((

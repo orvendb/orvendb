@@ -7,6 +7,7 @@ use super::{BranchError, BranchIdentity, RootRegistry, registry::RegistryState};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum RootPinKind {
+    DecisionSource,
     Catalog,
     BranchHead,
     Reader,

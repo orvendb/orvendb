@@ -178,6 +178,7 @@ impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
             status: DecisionStatus::Pending,
             outcome: None,
         };
+        self.stage_decision_pins(&record, true)?;
         let pending = self.save_decision_record(&record, cancel)?;
         self.stage_internal(
             &decision_root("idempotency")?,

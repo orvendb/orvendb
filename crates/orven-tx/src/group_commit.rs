@@ -81,6 +81,7 @@ impl GroupCommitReceipt {
 }
 
 pub(crate) struct GroupEntry {
+    pub(crate) decision_pin_changes: Vec<crate::decision_retention::DecisionPinChange>,
     pub(crate) lifecycle_commit: crate::lifecycle_commit::LifecycleCommitCheck,
     pub(crate) writes: Vec<crate::WriteEntry>,
     pub(crate) registry: RootRegistry,
@@ -206,6 +207,9 @@ impl<I: JournalIo> Journal<I> {
                 entry.head.clone(),
                 cancel,
             )?;
+            for change in &entry.decision_pin_changes {
+                change.apply(&mut edit, cancel)?;
+            }
             let prepared = edit.prepare(allocator, cancel)?;
             if allocations.len() + entry.allocations.len() + prepared.allocated_pages().len()
                 > limits.pages

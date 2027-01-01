@@ -68,5 +68,6 @@ pub(crate) fn snapshot_references<R: PageReader + ?Sized>(
             break;
         }
     }
+    references.extend(super::decision_pins::decision_references(catalog, cancel)?);
     Ok(references)
 }
