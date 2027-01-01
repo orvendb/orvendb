@@ -23,3 +23,6 @@ pub use authority::{DecisionAuthorizer, DecisionOperation, DecisionRequirement, 
 
 mod summary;
 pub use summary::DecisionSummary;
+
+mod evidence;
+pub use evidence::DecisionEvidence;

@@ -71,6 +71,8 @@ impl DecisionMutation {
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct DecisionRequest {
+    #[serde(default)]
+    pub evidence: Vec<crate::DecisionEvidence>,
     pub idempotency_key: String,
     pub deadline: i64,
     pub source: Option<DecisionSource>,
@@ -80,6 +82,12 @@ pub struct DecisionRequest {
 impl DecisionRequest {
     pub fn validate(&self, scope: &DecisionScope) -> Result<(), DecisionError> {
         scope.validate().map_err(|_| DecisionError::Scope)?;
+        if self.evidence.len() > 64 {
+            return Err(DecisionError::Limit);
+        }
+        for evidence in &self.evidence {
+            evidence.validate(scope)?;
+        }
         if self.idempotency_key.is_empty()
             || self.idempotency_key.len() > 64
             || self.idempotency_key.chars().any(char::is_control)
