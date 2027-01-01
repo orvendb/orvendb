@@ -1,3 +1,5 @@
+mod dependency_reservation;
+pub use dependency_reservation::DependencyReservation;
 mod dependency_evaluation;
 mod dependency_graph;
 mod dependency_limits;

@@ -30,6 +30,10 @@ impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
         after: Option<&DependencyEdge>,
         cancel: &CancellationToken,
     ) -> Result<(), TransactionError> {
+        let previous = before
+            .map(|id| self.dependency_edge(id, cancel))
+            .transpose()?
+            .flatten();
         let mut edges = self.dependency_graph_edges(cancel)?;
         if let Some(before) = before {
             edges.retain(|e| &e.definition.id != before);
@@ -41,8 +45,48 @@ impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
             edges.try_reserve(1)?;
             edges.push(after.clone());
         }
-        let shape = DependencyTopology::new(&edges, cancel)?.analyze(cancel)?;
-        self.dependency_graph_limits(cancel)?.check_shape(shape)?;
+        let topology = DependencyTopology::new(&edges, cancel)?;
+        let shape = topology.analyze(cancel)?;
+        let limits = self.dependency_graph_limits(cancel)?;
+        limits.check_shape(shape)?;
+        let mut affected = std::collections::BTreeSet::new();
+        for edge in previous.iter().chain(after) {
+            affected.insert(edge.definition.target.record.clone());
+            for seed in [
+                &edge.definition.source.record,
+                &edge.definition.target.record,
+            ] {
+                affected.extend(topology.reserve_dependents(
+                    seed,
+                    limits.maximum_affected,
+                    cancel,
+                )?);
+            }
+            if affected.len() > limits.maximum_affected {
+                return Err(orven_dependency::DependencyError::FanOut.into());
+            }
+        }
+        if let Some(id) = after.map(|e| &e.definition.id).or(before) {
+            let bytes = affected.iter().fold(1024usize, |sum, r| {
+                sum.saturating_add(r.collection().len())
+                    .saturating_add(r.record().len())
+                    .saturating_add(1024)
+            });
+            if self.tracked_bytes().saturating_add(bytes) > self.limits().maximum_bytes()
+                || self.dependency_reservations.len() >= self.limits().maximum_keys()
+            {
+                return Err(orven_dependency::DependencyError::Limit.into());
+            }
+            self.dependency_reservations.try_reserve(1)?;
+            self.read_bytes += bytes;
+            self.dependency_reservations.retain(|r| &r.edge != id);
+            self.dependency_reservations
+                .push(crate::DependencyReservation {
+                    edge: id.clone(),
+                    affected: affected.into_iter().collect(),
+                    shape,
+                });
+        }
         Ok(())
     }
 }

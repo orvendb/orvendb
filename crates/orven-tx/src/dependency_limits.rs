@@ -64,7 +64,9 @@ impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
             return Err(DependencyError::Conflict.into());
         }
         let edges = self.dependency_graph_edges(cancel)?;
-        limits.check_shape(DependencyTopology::new(&edges, cancel)?.analyze(cancel)?)?;
+        let topology = DependencyTopology::new(&edges, cancel)?;
+        limits.check_shape(topology.analyze(cancel)?)?;
+        topology.validate_reservations(limits.maximum_affected, cancel)?;
         let config = DependencyGraphConfiguration {
             limits,
             revision: crate::catalog::catalog_revision()?.to_bytes(),

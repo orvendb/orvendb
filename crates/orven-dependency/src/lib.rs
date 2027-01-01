@@ -1,4 +1,5 @@
 mod limits;
+mod reservation;
 pub use limits::{DependencyGraphConfiguration, DependencyGraphLimits};
 mod topology;
 pub use topology::{DependencyGraphShape, DependencyTopology};

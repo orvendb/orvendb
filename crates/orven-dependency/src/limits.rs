@@ -28,6 +28,11 @@ impl DependencyGraphLimits {
         if shape.nodes > self.maximum_nodes || shape.edges > self.maximum_edges {
             return Err(DependencyError::Limit);
         }
+        if shape.maximum_fan_out > self.maximum_fan_out
+            || shape.maximum_fan_in > self.maximum_fan_in
+        {
+            return Err(DependencyError::FanOut);
+        }
         if shape.maximum_depth > self.maximum_depth {
             return Err(DependencyError::Depth);
         }

@@ -71,6 +71,8 @@ impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
             &edge.definition,
             authorize,
         )?;
+        self.authorize_dependency(DependencyOperation::InspectGraph, None, None, authorize)?;
+        self.check_dependency_change(Some(id), None, cancel)?;
         self.clear_dependency_indexes(&edge, cancel)?;
         Ok((self, edge))
     }
