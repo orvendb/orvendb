@@ -16,7 +16,13 @@ pub enum StateOperation {
     Configure,
     ReadDefinition,
 }
+#[derive(Clone, Debug)]
 pub struct StateRequirement {
+    pub transition: Option<orven_state::StateTransitionId>,
+    pub binding: Option<orven_state::StateMachineBinding>,
+    pub target: Option<orven_dependency::DependencyRecord>,
+    pub document_revision: Option<Revision>,
+    pub state_revision: Option<Revision>,
     pub capability: Option<orven_state::StateCapability>,
     pub dependency: Option<orven_dependency::DependencyId>,
     pub indexed: Option<orven_dependency::DependencyIndexedSource>,
@@ -36,6 +42,11 @@ impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
         self.check_document_database()?;
         check_id(id, self.identity().branch())?;
         if !authorize(&StateRequirement {
+            transition: None,
+            binding: None,
+            target: record.cloned(),
+            document_revision: None,
+            state_revision: None,
             capability: None,
             dependency: None,
             indexed: None,

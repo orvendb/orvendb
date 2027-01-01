@@ -15,6 +15,29 @@ pub struct StateGuardRequest {
     pub expected_document: Revision,
     pub expected_state: Revision,
 }
+impl StateGuardRequest {
+    fn requirement(
+        &self,
+        branch: &orven_branch::BranchIdentity,
+        binding: &StateMachineBinding,
+        operation: StateOperation,
+    ) -> StateRequirement {
+        StateRequirement {
+            operation,
+            branch: branch.clone(),
+            machine: binding.id.clone(),
+            transition: Some(self.transition.clone()),
+            binding: Some(binding.clone()),
+            target: Some(self.record.clone()),
+            record: Some(self.record.clone()),
+            document_revision: Some(self.expected_document),
+            state_revision: Some(self.expected_state),
+            capability: None,
+            dependency: None,
+            indexed: None,
+        }
+    }
+}
 pub struct StateGuardEvidence {
     request: StateGuardRequest,
     binding: StateMachineBinding,
@@ -82,6 +105,7 @@ impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
         &mut self,
         request: &StateGuardRequest,
         id: &orven_dependency::DependencyId,
+        binding: &StateMachineBinding,
         authority: &dyn StateAuthorizer,
         cancel: &CancellationToken,
     ) -> Result<StateDependencyEvidence, TransactionError> {
@@ -91,12 +115,16 @@ impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
         if edge.definition.target.record != request.record {
             return Err(StateError::Scope.into());
         }
-        self.authorize_state(
+        let mut requirement = request.requirement(
+            self.identity().branch(),
+            binding,
             StateOperation::ReadDependency,
-            &request.transition.machine,
-            Some(&edge.definition.source.record),
-            &mut |r| authority.authorize(r),
-        )?;
+        );
+        requirement.record = Some(edge.definition.source.record.clone());
+        requirement.dependency = Some(id.clone());
+        if !authority.authorize(&requirement) {
+            return Err(StateError::Denied.into());
+        }
         if !self.evaluate_dependency(id, cancel)?.is_satisfied() {
             return Err(StateError::Guard.into());
         }
@@ -121,6 +149,7 @@ impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
         &mut self,
         request: &StateGuardRequest,
         id: &orven_dependency::DependencyId,
+        binding: &StateMachineBinding,
         authority: &dyn StateAuthorizer,
         cancel: &CancellationToken,
     ) -> Result<crate::DependencyPredicateObservation, TransactionError> {
@@ -130,15 +159,14 @@ impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
         if predicate.definition.target != request.record {
             return Err(StateError::Scope.into());
         }
-        if !authority.authorize(&StateRequirement {
-            capability: None,
-            operation: StateOperation::ReadIndexed,
-            branch: self.identity().branch().clone(),
-            machine: request.transition.machine.clone(),
-            record: Some(request.record.clone()),
-            dependency: Some(id.clone()),
-            indexed: Some(predicate.definition.source.clone()),
-        }) {
+        let mut requirement = request.requirement(
+            self.identity().branch(),
+            binding,
+            StateOperation::ReadIndexed,
+        );
+        requirement.dependency = Some(id.clone());
+        requirement.indexed = Some(predicate.definition.source.clone());
+        if !authority.authorize(&requirement) {
             return Err(StateError::Denied.into());
         }
         if self
@@ -189,6 +217,13 @@ impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
             || view.state.binding.id != request.transition.machine
         {
             return Err(StateError::Conflict.into());
+        }
+        if !authority.authorize(&request.requirement(
+            self.identity().branch(),
+            &view.state.binding,
+            StateOperation::CheckTransition,
+        )) {
+            return Err(StateError::Denied.into());
         }
         if view.state.deleted || view.state.state != request.transition.from {
             return Err(StateError::Guard.into());
@@ -241,21 +276,25 @@ impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
             let pass = match clause {
                 StateGuardClause::Truth(value) => *value,
                 StateGuardClause::Capability(capability) => {
-                    if !authority.authorize(&StateRequirement {
-                        operation: StateOperation::RequireCapability,
-                        branch: self.identity().branch().clone(),
-                        machine: request.transition.machine.clone(),
-                        record: Some(request.record.clone()),
-                        dependency: None,
-                        indexed: None,
-                        capability: Some(capability.clone()),
-                    }) {
+                    let mut requirement = request.requirement(
+                        self.identity().branch(),
+                        &view.state.binding,
+                        StateOperation::RequireCapability,
+                    );
+                    requirement.capability = Some(capability.clone());
+                    if !authority.authorize(&requirement) {
                         return Err(StateError::Denied.into());
                     }
                     true
                 }
                 StateGuardClause::Indexed(id) => {
-                    indexed.push(self.evaluate_state_indexed(request, id, authority, cancel)?);
+                    indexed.push(self.evaluate_state_indexed(
+                        request,
+                        id,
+                        &view.state.binding,
+                        authority,
+                        cancel,
+                    )?);
                     true
                 }
                 StateGuardClause::DeclaredIndexed { minimum } => {
@@ -272,16 +311,25 @@ impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
                         false
                     } else {
                         for id in ids {
-                            indexed.push(
-                                self.evaluate_state_indexed(request, &id, authority, cancel)?,
-                            );
+                            indexed.push(self.evaluate_state_indexed(
+                                request,
+                                &id,
+                                &view.state.binding,
+                                authority,
+                                cancel,
+                            )?);
                         }
                         true
                     }
                 }
                 StateGuardClause::Dependency(id) => {
-                    dependencies
-                        .push(self.evaluate_state_dependency(request, id, authority, cancel)?);
+                    dependencies.push(self.evaluate_state_dependency(
+                        request,
+                        id,
+                        &view.state.binding,
+                        authority,
+                        cancel,
+                    )?);
                     true
                 }
                 StateGuardClause::DeclaredDependencies { minimum } => {
@@ -305,9 +353,13 @@ impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
                         false
                     } else {
                         for id in ids {
-                            dependencies.push(
-                                self.evaluate_state_dependency(request, &id, authority, cancel)?,
-                            );
+                            dependencies.push(self.evaluate_state_dependency(
+                                request,
+                                &id,
+                                &view.state.binding,
+                                authority,
+                                cancel,
+                            )?);
                         }
                         true
                     }
