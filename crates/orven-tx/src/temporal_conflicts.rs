@@ -93,3 +93,16 @@ impl ThreeWayChange {
         })
     }
 }
+
+impl ThreeWayChange {
+    pub fn delete_conflict(&self) -> Option<MergeConflict> {
+        (self.kind == ThreeWayKind::Diverged
+            && visible(&self.base)
+            && visible(&self.source) != visible(&self.destination))
+        .then(|| MergeConflict {
+            kind: MergeConflictKind::UpdateDelete,
+            record: Some(self.record.clone()),
+            detail: "One branch deleted a record independently modified on the other".into(),
+        })
+    }
+}
