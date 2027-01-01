@@ -16,6 +16,7 @@ use crate::{
 
 #[derive(Clone)]
 pub struct TransactionCoordinator {
+    pub(crate) state_counters: Arc<crate::state_diagnostics::StateCounters>,
     pub(crate) registry: RootRegistry,
     clock_tracker: Arc<orven_lifecycle::ClockTracker>,
     admission: Arc<Mutex<AdmissionState>>,
@@ -134,6 +135,7 @@ impl TransactionCoordinator {
             return Err(TransactionError::Limit);
         }
         Ok(Self {
+            state_counters: Arc::new(crate::state_diagnostics::StateCounters::default()),
             registry,
             clock_tracker: Arc::new(orven_lifecycle::ClockTracker::default()),
             admission: Arc::new(Mutex::new(AdmissionState {
@@ -227,6 +229,7 @@ impl TransactionCoordinator {
         let roots = orven_catalog::CatalogRoots::load(reader, pin.root(), cancel)?;
         cancel.check()?;
         Ok(Transaction {
+            state_counters: self.state_counters.clone(),
             state_migrations: Vec::new(),
             state_event_sequence: None,
             state_transitions: Vec::new(),

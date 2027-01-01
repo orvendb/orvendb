@@ -346,6 +346,22 @@ impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
         subject: Option<&crate::StateRecordView>,
         cancel: &CancellationToken,
     ) -> Result<StateGuardEvaluation, TransactionError> {
+        let counters = self.state_counters.clone();
+        crate::state_diagnostics::StateCounters::increment(&counters.guard_evaluations, 1);
+        let result = self.evaluate_state_guard_inner(request, authority, limits, subject, cancel);
+        if result.is_err() {
+            crate::state_diagnostics::StateCounters::increment(&counters.guard_rejections, 1);
+        }
+        result
+    }
+    fn evaluate_state_guard_inner(
+        &mut self,
+        request: &StateGuardRequest,
+        authority: &dyn StateAuthorizer,
+        limits: StateGuardLimits,
+        subject: Option<&crate::StateRecordView>,
+        cancel: &CancellationToken,
+    ) -> Result<StateGuardEvaluation, TransactionError> {
         cancel.check()?;
         limits.validate()?;
         let mut budget = GuardBudget {

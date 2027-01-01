@@ -45,6 +45,9 @@ impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
         authority: Arc<dyn StateAuthorizer>,
         cancel: &CancellationToken,
     ) -> Result<(Self, Vec<RecordState>), TransactionError> {
+        if matches!(self.clock(), orven_core::clock::ClockContext::Pinned(_)) {
+            return Err(StateError::Denied.into());
+        }
         mapping.validate()?;
         if records.is_empty() || records.len().saturating_add(self.state_migrations.len()) > 32 {
             return Err(StateError::Limit.into());
@@ -153,6 +156,7 @@ impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
                 },
                 cancel,
             )?;
+            crate::state_diagnostics::StateCounters::increment(&self.state_counters.migrations, 1);
             outcomes.push(change.after.clone());
             self.state_migrations.push(change);
         }

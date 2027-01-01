@@ -37,6 +37,25 @@ impl<R: PageReader + ?Sized> Transaction<'_, '_, R> {
             .map(|t| &t.write)
     }
     pub fn execute_state_transition(
+        self,
+        request: StateGuardRequest,
+        authority: Arc<dyn StateAuthorizer>,
+        cancel: &CancellationToken,
+    ) -> Result<(Self, RecordState), TransactionError> {
+        let counters = self.state_counters.clone();
+        crate::state_diagnostics::StateCounters::increment(&counters.attempts, 1);
+        let result = self.stage_state_transition_inner(request, authority, cancel);
+        crate::state_diagnostics::StateCounters::increment(
+            if result.is_err() {
+                &counters.rejected
+            } else {
+                &counters.staged
+            },
+            1,
+        );
+        result
+    }
+    fn stage_state_transition_inner(
         mut self,
         request: StateGuardRequest,
         authority: Arc<dyn StateAuthorizer>,

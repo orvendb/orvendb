@@ -1,3 +1,5 @@
+mod state_diagnostics;
+pub use state_diagnostics::{StateDurableDiagnostics, StateRuntimeDiagnostics};
 mod state_delta;
 pub use state_delta::StateChangeEligibility;
 mod state_explanation;
