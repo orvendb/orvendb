@@ -1,3 +1,5 @@
+mod policy;
+pub use policy::{DependencyEdge, DependencyPolicyVersion};
 mod definition;
 pub use definition::DependencyDefinition;
 mod action;
