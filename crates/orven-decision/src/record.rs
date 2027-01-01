@@ -1,0 +1,87 @@
+use crate::{DecisionError, DecisionId, DecisionRequest, DecisionSnapshot};
+use serde::{Deserialize, Serialize};
+pub const MAXIMUM_DECISION_BYTES: usize = 1_048_576;
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DecisionRootBinding {
+    pub kind: u8,
+    pub name: String,
+    pub local: [u8; 24],
+}
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DecisionRecord {
+    pub format: u16,
+    pub id: DecisionId,
+    pub revision: [u8; 16],
+    pub request_revision: [u8; 16],
+    pub proposer: String,
+    pub created_at: i64,
+    pub request: DecisionRequest,
+    pub destination_roots: Vec<DecisionRootBinding>,
+    pub base: Option<DecisionSnapshot>,
+    pub retired: bool,
+}
+impl DecisionRecord {
+    pub fn validate(&self) -> Result<(), DecisionError> {
+        if self.format != 1 {
+            return Err(DecisionError::Encoding);
+        }
+        self.id.validate()?;
+        self.request.validate(self.id.scope())?;
+        if self.proposer.is_empty()
+            || self.proposer.len() > 128
+            || self.proposer.chars().any(char::is_control)
+            || self.request.deadline <= self.created_at
+            || self.destination_roots.len() > 1024
+        {
+            return Err(DecisionError::Invalid);
+        }
+        if self.request.source.is_some() != self.base.is_some() {
+            return Err(DecisionError::Invalid);
+        }
+        if let Some(base) = &self.base {
+            base.validate()?;
+            if !base.scope.same_database(self.id.scope()) {
+                return Err(DecisionError::Scope);
+            }
+        }
+        let mut previous = None;
+        for root in &self.destination_roots {
+            if root.kind > 2
+                || root.name.is_empty()
+                || root.name.len() > 128
+                || (root.kind == 2 && root.name.starts_with("dc_"))
+            {
+                return Err(DecisionError::Invalid);
+            }
+            let key = (root.kind, root.name.as_str());
+            if previous.is_some_and(|p| p >= key) {
+                return Err(DecisionError::Invalid);
+            }
+            previous = Some(key);
+        }
+        Ok(())
+    }
+    pub fn encode(&self) -> Result<Vec<u8>, DecisionError> {
+        self.validate()?;
+        let bytes = serde_json::to_vec(self).map_err(|_| DecisionError::Encoding)?;
+        if bytes.len() > MAXIMUM_DECISION_BYTES {
+            return Err(DecisionError::Limit);
+        }
+        Ok(bytes)
+    }
+    pub fn decode(bytes: &[u8]) -> Result<Self, DecisionError> {
+        if bytes.len() > MAXIMUM_DECISION_BYTES {
+            return Err(DecisionError::Limit);
+        }
+        let record: Self = serde_json::from_slice(bytes).map_err(|_| DecisionError::Encoding)?;
+        record.validate()?;
+        Ok(record)
+    }
+}
+pub fn fresh_decision_revision() -> Result<[u8; 16], DecisionError> {
+    let mut bytes = [0; 16];
+    getrandom::fill(&mut bytes).map_err(|_| DecisionError::Invalid)?;
+    Ok(bytes)
+}

@@ -3,3 +3,11 @@ mod identity;
 pub use error::DecisionError;
 pub use identity::DecisionId;
 pub use orven_dependency::DependencyScope as DecisionScope;
+mod record;
+mod request;
+pub use record::{
+    DecisionRecord, DecisionRootBinding, MAXIMUM_DECISION_BYTES, fresh_decision_revision,
+};
+pub use request::{
+    DecisionMutation, DecisionMutationKind, DecisionRequest, DecisionSnapshot, DecisionSource,
+};
